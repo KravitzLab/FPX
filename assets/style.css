@@ -350,7 +350,7 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 .analysis-dashboard .spontaneous-panel .actions{margin-left:auto;gap:4px}
 .analysis-dashboard .spontaneous-panel .actions button{background:transparent;border-color:transparent;color:var(--muted);font-size:11px;padding:2px 4px}
 .analysis-dashboard .spontaneous-panel .actions button:hover:not(:disabled){color:var(--text);background:var(--panel2)}
-.analysis-dashboard .peak-view .metrics-compact{max-height:none;width:100%;overflow-x:auto}
+.analysis-dashboard .peak-view .metrics-compact{max-height:none;width:100%;overflow-x:auto;padding-bottom:12px;scrollbar-width:thin}
 #peak-metrics{width:100%;font-variant-numeric:tabular-nums}
 #peak-metrics th,#peak-metrics td{white-space:nowrap;text-align:center;font-size:10px;padding:3px 4px;line-height:1.2}
 #peak-metrics thead th{white-space:normal;min-width:60px;max-width:105px;overflow-wrap:anywhere}
@@ -458,7 +458,7 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 #more-metrics:hover{background:transparent;color:var(--accent2);text-decoration:underline}
 #metrics-dialog{width:min(850px,94vw);max-width:94vw;max-height:88vh;padding:16px}
 #metrics-dialog .splithead{margin-bottom:10px}
-#metrics-dialog .expanded-metrics-scroll{overflow:auto;max-height:70vh}
+#metrics-dialog .expanded-metrics-scroll{overflow:auto;max-height:70vh;padding-bottom:12px;scrollbar-width:thin}
 #expanded-metrics{width:100%;font-variant-numeric:tabular-nums}
 #expanded-metrics th,#expanded-metrics td{text-align:center;padding:7px 9px;white-space:nowrap;font-size:12px}
 #expanded-metrics th:first-child{text-align:left;white-space:normal}
