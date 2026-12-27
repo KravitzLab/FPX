@@ -72,8 +72,8 @@ console.log('Core, import, sample and pipeline tests passed.');
  console.log('Separate filter timeline and sandbox insertion tests passed.');
 }
 
-// Individual AUC values use exactly the same windows, interpolation and baseline
-// subtraction as the event-aligned average (not a second normalization).
+// Individual AUC values use exactly the same windows, interpolation and pre-event
+// Z-scoring as the event-aligned average (not a second normalization).
 {
  const rec=C.synthetic({duration:120,rate:20},91),out=C.run(rec,C.preset('Double + OLS')),x=C.eventTrials(rec,out.y,'Cue',3,5),m=C.epochs(rec,out.y,'Cue',3,5);
  assert.equal(x.rows.length,m.n);assert.equal(x.events.length,m.n);assert.deepEqual(m.trials.map(v=>v.time),x.events);assert.deepEqual(x.rel,m.rel);
@@ -83,8 +83,12 @@ console.log('Core, import, sample and pipeline tests passed.');
  const meanAUC=C.mean(m.trials.map(v=>v.auc));assert.equal(m.meanAUC,meanAUC);let area=0;for(let j=1;j<m.rel.length;j++)if(m.rel[j-1]>=0)area+=(m.curve[j-1]+m.curve[j])*(m.rel[j]-m.rel[j-1])/2;
  assert(Math.abs(meanAUC-area)<1e-9);
  assert.deepEqual(C.epochs(edge,out.y,'Cue',3,5).trials.map(t=>t.time),[12]);assert.deepEqual(C.epochs(rec,out.y,'missing',3,5).trials,[]);
- const t=C.range(0,50,.05),y=t.map(v=>v>=10&&v<=15?3+2*(v-10):v>=30&&v<=35?3-(v-30):3),fixture={t,events:{test:[0,10,30,50]}};
- const exact=C.epochs(fixture,y,'test',3,5);assert.equal(exact.n,2);assert.deepEqual(exact.trials.map(v=>v.time),[10,30]);assert(Math.abs(exact.trials[0].auc-25)<1e-9);assert(Math.abs(exact.trials[1].auc+12.5)<1e-9);assert(Math.abs(exact.trials[0].peak-10)<1e-9);assert(Math.abs(exact.trials[1].peak)<1e-9);
+ const t=C.range(0,50,.05),y=t.map((v,i)=>v>=10&&v<=15?3+2*(v-10):v>=30&&v<=35?3-(v-30):(v>=7&&v<10||v>=27&&v<30)?3+(i%2?1:-1):3),fixture={t,events:{test:[0,10,30,50]}};
+ const exact=C.epochs(fixture,y,'test',3,5),localSD=Math.sqrt(60/59);assert.equal(exact.n,2);assert.deepEqual(exact.trials.map(v=>v.time),[10,30]);assert(Math.abs(exact.trials[0].auc-25/localSD)<1e-9);assert(Math.abs(exact.trials[1].auc+12.5/localSD)<1e-9);assert(Math.abs(exact.trials[0].peak-10/localSD)<1e-9);assert(Math.abs(exact.trials[1].peak)<1e-9);
+ assert.equal(exact.normalization,'pre-event-z');assert.equal(exact.units,'Z');assert.equal(exact.baselineSeconds,3);assert.equal(exact.excludedBaseline,0);
+ const rows=C.eventTrials(fixture,y,'test',3,5).rows;for(const row of rows){const b=row.filter((_,i)=>exact.rel[i]<0);assert(Math.abs(C.mean(b))<1e-12);assert(Math.abs(C.sd(b)-1)<1e-12);}
+ const scaled=C.epochs(fixture,y.map(v=>100*v+7),'test',3,5);for(let i=0;i<exact.curve.length;i++)assert(Math.abs(exact.curve[i]-scaled.curve[i])<1e-10);
+ const flat=C.epochs(fixture,y.map(()=>3),'test',3,5);assert.equal(flat.n,0);assert.equal(flat.excludedBaseline,2);assert.equal(flat.curve,null);
  console.log('Evoked trial AUC, signed area, edge exclusion and alignment tests passed.');
 }
 

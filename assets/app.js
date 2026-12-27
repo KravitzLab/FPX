@@ -55,6 +55,9 @@ function positionFilterMenu(menu,button){
 }
 function repositionFilterMenu(){const m=document.querySelector('.filter-popover:popover-open');if(m)positionFilterMenu(m,m.parentElement.querySelector('.filter-options'));}
 document.addEventListener('scroll',repositionFilterMenu,true);window.addEventListener('resize',repositionFilterMenu);
+function repositionZInfo(){const menu=$('z-info-popover'),button=document.querySelector('#steps .z-info-button');if(button&&menu.matches(':popover-open'))positionFilterMenu(menu,button);}
+$('z-info-popover').addEventListener('toggle',repositionZInfo);
+document.addEventListener('scroll',repositionZInfo,true);window.addEventListener('resize',repositionZInfo);
 function workflowRows(steps){
  const {main,slots}=C.workflowLayout(steps);
  return slots.map((indices,gap)=>{
@@ -71,10 +74,10 @@ function controls(s){const p={...C.defaults[s.type],...s.params};switch(s.type){
  case 'filter':return select('mode',p.mode,[['low','Low-pass'],['high','High-pass'],['band','Band-pass']],'Type')+'<div class="fields two">'+num('cutoff',p.cutoff,p.mode==='band'?'Low (Hz)':'Cutoff (Hz)',.001,10000,.1)+num('order',p.order,'Order',1,4,1)+'</div>'+(p.mode==='band'?num('high',p.high,'High (Hz)',.001,10000,.1):'');
  case 'regress':return select('method',p.method,[['ols','OLS'],['irls','IRLS · Tukey'],['lowess','LOWESS']],'Method')+(p.method==='irls'&&(p.tuning!==C.defaults.regress.tuning||p.iterations!==C.defaults.regress.iterations)?'<div class="hint irls-legacy">Custom IRLS: c='+esc(p.tuning)+', max '+esc(p.iterations)+' iterations <button type="button" data-irls-defaults>Use defaults</button></div>':'');
  case 'dff':return select('mode',p.mode,[['prediction','Predicted F₀ (t)'],['median','Median F₀']],'Denominator');
- case 'z':return select('mode',p.mode,[['percentile','Baseline Z'],['null','Null-Z']],'Method')+(p.mode==='null'?'':num('percentile',p.percentile,'Bottom percentile (%)',.1,100,1));
+ case 'z':return '<div class="z-method-field">'+select('mode',p.mode,[['percentile','Baseline Z'],['null','Null-Z']],'Method')+'<button type="button" class="z-info-button" popovertarget="z-info-popover" aria-haspopup="dialog" aria-controls="z-info-popover" aria-label="Compare Baseline Z and null-Z" title="Compare Baseline Z and null-Z">?</button></div>'+(p.mode==='null'?'':num('percentile',p.percentile,'Bottom percentile (%)',.1,100,1));
  }}
 function renderWorkflows(reopenFilter=null){
- closeWorkflowColorPicker();
+ closeWorkflowColorPicker();if($('z-info-popover').matches(':popover-open'))$('z-info-popover').hidePopover();
  $('workflow-list').innerHTML=workflows.map(w=>'<div class="workflow-chip '+(w.id===active?'active':'')+'"><button type="button" class="workflow-eye" data-visibility="'+esc(w.id)+'" aria-pressed="'+w.selected+'" aria-label="Show '+esc(w.name)+'"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1.5 10s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S1.5 10 1.5 10Z"/><circle cx="10" cy="10" r="2.5"/><path class="eye-slash" d="M3 3l14 14"/></svg></button><button class="workflow-color" type="button" data-color="'+esc(w.id)+'" style="--swatch:'+esc(w.color)+'" aria-label="Change color for '+esc(w.name)+'" title="Change workflow color" aria-haspopup="dialog" aria-expanded="false"></button><button data-edit="'+esc(w.id)+'">'+esc(w.name)+'</button><span class="workflow-qc qc-score unscored" data-qc-id="'+esc(w.id)+'" hidden></span></div>').join('');
  $('workflow-list').querySelectorAll('[data-edit]').forEach(b=>{
   b.title='Click to edit · double-click or F2 to rename';
@@ -387,7 +390,7 @@ function chart(id,series,opt={}){
  }
 }
 const workflowTraceAlpha=.70;
-function curves(list,field,kind){const rr=[];for(const w of runWorkflows){const q=list.filter(a=>a.workflowId===w.id).map(a=>field==='event'?a.metrics.event[kind]:a.metrics.peaks).filter(a=>a&&(field==='event'?a.curve:a.shape));if(!q.length)continue;const units=new Set(list.filter(a=>a.workflowId===w.id).map(a=>a.metrics.units));const arr=q[0].rel.map((_,i)=>q.reduce((s,a)=>s+(field==='event'?a.curve[i]:a.shape[i]),0)/q.length);rr.push({x:q[0].rel,y:arr,color:w.color,alpha:workflowTraceAlpha,name:w.name,units:[...units].join('/')});}return rr;}
+function curves(list,field,kind){const rr=[];for(const w of runWorkflows){const q=list.filter(a=>a.workflowId===w.id).map(a=>field==='event'?a.metrics.event[kind]:a.metrics.peaks).filter(a=>a&&(field==='event'?a.curve:a.shape));if(!q.length)continue;const units=new Set(field==='event'?['Z']:list.filter(a=>a.workflowId===w.id).map(a=>a.metrics.units));const arr=q[0].rel.map((_,i)=>q.reduce((s,a)=>s+(field==='event'?a.curve[i]:a.shape[i]),0)/q.length);rr.push({x:q[0].rel,y:arr,color:w.color,alpha:workflowTraceAlpha,name:w.name,units:[...units].join('/')});}return rr;}
 const normalizedCache=new WeakMap();
 const visibleRuns=list=>list.filter(r=>workflows.some(w=>w.id===r.workflowId&&w.selected));
 const differentZScales=list=>new Set(list.filter(r=>r.metrics?.units==='Z').map(r=>runWorkflows.find(w=>w.id===r.workflowId)?.steps.find(s=>s.type==='z'&&s.enabled)?.params.mode??'percentile')).size>1;
@@ -417,7 +420,7 @@ function renderTraces(){
  $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';$('trace-chart').title=differentZScales(visible)?'Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'';
 }
 function renderEventPeak(list,kind){
- const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).filter(({run})=>run?.metrics.event[kind]?.trials?.length).map(({w,run})=>({w,units:run.metrics.units,summary:run.metrics.event[kind].stability??C.eventStability(run.metrics.event[kind].trials)}));
+ const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).filter(({run})=>run?.metrics.event[kind]?.trials?.length).map(({w,run})=>({w,units:'Z',summary:run.metrics.event[kind].stability??C.eventStability(run.metrics.event[kind].trials)}));
  const ready=rows.filter(r=>r.summary.n>=10),units=new Set(ready.map(r=>r.units)),mixed=units.size>1,post=runCfg?.post??5;
  const signed=(v,d=0)=>{const s=Number(v.toFixed(d));return (s>0?'+':s<0?'−':'')+Math.abs(s);};
  const series=ready.map(({w,summary:s})=>({name:w.name,x:[0,1],y:[s.first,s.last],color:w.color,alpha:workflowTraceAlpha,points:true,width:1.8,endLabel:s.percent!==null?signed(s.percent)+'%':'Δ '+Number(s.delta.toPrecision(3))}));
@@ -430,7 +433,7 @@ function renderEventPeak(list,kind){
 // Signed area across the selected event's entire post-event window.
 // Each jittered dot is one valid trial; the horizontal bar is the arithmetic mean.
 function renderEventAUC(list,kind){
- const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).map(({w,run})=>({w,units:run?.metrics.units,trials:(run?.metrics.event[kind]?.trials??[]).filter(t=>Number.isFinite(t.auc))})).filter(r=>r.trials.length);
+ const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).map(({w,run})=>({w,units:'Z',trials:(run?.metrics.event[kind]?.trials??[]).filter(t=>Number.isFinite(t.auc))})).filter(r=>r.trials.length);
  const units=new Set(rows.map(r=>r.units)),mixed=units.size>1,post=runCfg?.post??5;
  const series=rows.map(({w,trials},i)=>{
   const points=trials.map((t,j)=>({x:i+((j*.61803398875)%1-.5)*.30,y:t.auc})).sort((a,b)=>a.x-b.x);
@@ -438,7 +441,7 @@ function renderEventAUC(list,kind){
  });
  chart('evoked-auc-chart',mixed?[]:series,{lo:-.5,hi:Math.max(.5,rows.length-.5),categories:rows.map(({w},i)=>({x:i,label:w.name,color:w.color})),fitCategoryLabels:true,zeroLine:true,yLabel:units.size===1?'AUC ('+[...units][0]+'·s)':'Signed AUC',empty:mixed?'Use workflows with the same output units':'No complete events'});
  $('evoked-auc-note').textContent='';
- $('evoked-auc-chart').setAttribute('aria-label',mixed?'Mixed units cannot be compared directly.':rows.length?'Signed area under baseline-subtracted event response, 0 to '+post+' seconds. '+rows.map(({w,trials,units:u})=>w.name+': '+trials.length+' trials, mean '+C.mean(trials.map(t=>t.auc)).toPrecision(3)+' '+u+' seconds').join('; '):'No complete events for signed response area.');
+ $('evoked-auc-chart').setAttribute('aria-label',mixed?'Mixed units cannot be compared directly.':rows.length?'Signed area under pre-event Z-scored response, 0 to '+post+' seconds. '+rows.map(({w,trials,units:u})=>w.name+': '+trials.length+' trials, mean '+C.mean(trials.map(t=>t.auc)).toPrecision(3)+' '+u+' seconds').join('; '):'No complete events for signed response area.');
 }
 function renderRecordingMetrics(){
  const kind=$('event-type').value,rows=runWorkflows.map(w=>({w,r:results.find(a=>a.workflowId===w.id&&a.recordId===currentRec()?.id)})).filter(a=>a.r);
@@ -450,10 +453,10 @@ function renderRecordingMetrics(){
   ['Peaks (n / min⁻¹)','Spontaneous transient count and rate outside event exclusion windows.',m=>fmt(m?.peaks?.count,0)+' / '+fmt(m?.peaks?.rate)],
   ['Prom. (SD)','Median spontaneous peak prominence in whole-trace SD.',m=>fmt(m?.peaks?.prom)],
   ['Rise / fall (s)','Half-height to peak / peak to half-height of the mean spontaneous transient.',m=>pair(m?.peaks?.rise,m?.peaks?.fall)],
-  ['Evoked peak (n)','Peak of the mean baseline-subtracted event response in workflow output units (complete event count).',m=>fmt(m?.event[kind]?.peak)+' ('+fmt(m?.event[kind]?.n,0)+')'],
-  ['Evoked AUC','Mean signed area from stimulus onset to the end of the post-event window (output units × seconds).',m=>fmt(m?.event[kind]?.meanAUC)],
+  ['Evoked peak (Z; n)','Peak of the mean pre-event Z-scored response (valid event count).',m=>fmt(m?.event[kind]?.peak)+' ('+fmt(m?.event[kind]?.n,0)+')'],
+  ['Evoked AUC (Z·s)','Mean signed area from stimulus onset to the end of the post-event window (pre-event Z × seconds).',m=>fmt(m?.event[kind]?.meanAUC)],
   ['Evoked effect','Mean early response divided by between-trial SD.',m=>fmt(m?.event[kind]?.effect)],
-  ['Early / late','Mean event response in the first / last half of trials, in workflow output units.',m=>pair(m?.event[kind]?.early,m?.event[kind]?.late)],
+  ['Early / late (Z)','Mean event response in the first / last half of trials, in pre-event Z units.',m=>pair(m?.event[kind]?.early,m?.event[kind]?.late)],
   ['Ref r','Correlation between processed output and original reference channel.',m=>fmt(m?.referenceR,3)]
  ];
  if(!rows.some(({r})=>r.metrics?.event[kind]))labels.splice(4,4);
@@ -474,10 +477,10 @@ function renderRecordingMetrics(){
   return '<td>'+esc(v)+'</td>';
  }).join('')+'</tr>').join('')+'</tbody>';
  expanded.innerHTML=makeTable(labels);
- const compact=labels.filter(([label,help,value,type])=>['QC*','Peaks (n / min⁻¹)','Prom. (SD)','Rise / fall (s)','Evoked peak (n)'].includes(label)||type==='status').map(row=>{
+ const compact=labels.filter(([label,help,value,type])=>['QC*','Peaks (n / min⁻¹)','Prom. (SD)','Rise / fall (s)','Evoked peak (Z; n)'].includes(label)||type==='status').map(row=>{
   if(row[0]==='Peaks (n / min⁻¹)')return ['Peaks/min',row[1],m=>fmt(m?.peaks?.rate)];
   if(row[0]==='Prom. (SD)')return ['Prominence (SD)',...row.slice(1)];
-  if(row[0]==='Evoked peak (n)')return ['Evoked peak',row[1],m=>fmt(m?.event[kind]?.peak)];
+  if(row[0]==='Evoked peak (Z; n)')return ['Evoked peak (Z)',row[1],m=>fmt(m?.event[kind]?.peak)];
   return row;
  });
  t.innerHTML=makeTable(compact);t.querySelector('thead th').append(link);
@@ -566,14 +569,14 @@ function updatePeakThreshold(){
 $('peak-threshold').oninput=e=>{setPeakThreshold(+e.target.value);if(!peakThresholdFrame)peakThresholdFrame=requestAnimationFrame(updatePeakThreshold);};
 $('peak-threshold').onchange=()=>{if(peakThresholdFrame){cancelAnimationFrame(peakThresholdFrame);updatePeakThreshold();}};
 function renderPlots(){updateWorkflowScores();renderTraces();renderRaw();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
- const list=visibleRuns(valid),kind=$('event-type').value,ev=curves(list,'event',kind);const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,yLabel:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',xLabel:'Time (s)',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});renderRecordingMetrics();renderSpontaneous(list);renderEventPeak(list,kind);renderEventAUC(list,kind);
- $('event-note').textContent='';const zTooltip=differentZScales(list)?'\nZ scales differ: baseline Z vs zero-relative RMS (Null-Z).':'';const post=runCfg?.post??5;$('event-chart').title='Mean baseline-subtracted response.'+zTooltip;$('evoked-peak-chart').title='Mean trial peak, 0–'+post+' s after event, baseline-subtracted. First and last five complete events; absolute Δ shown when percentage is unreliable.'+zTooltip;$('evoked-auc-chart').title='Signed area from event onset to '+post+' s, baseline-subtracted. Dots: individual trials; horizontal bar: mean.'+zTooltip;
+ const list=visibleRuns(valid),kind=$('event-type').value,ev=curves(list,'event',kind);chart('event-chart',ev,{event:true,yLabel:'Mean (Z)',xLabel:'Time (s)',empty:'No aligned events with valid baselines'});renderRecordingMetrics();renderSpontaneous(list);renderEventPeak(list,kind);renderEventAUC(list,kind);
+ const pre=runCfg?.pre??3,post=runCfg?.post??5,skipped=list.reduce((n,r)=>n+(r.metrics.event[kind]?.excludedBaseline??0),0);$('event-note').textContent=skipped?skipped+' trial'+(skipped===1?'':'s')+' excluded across visible workflows (invalid pre-event SD).':'';const norm=' Each trial is Z-scored using its own '+pre+' s pre-event baseline.';$('event-chart').title='Mean event-aligned response.'+norm;$('evoked-peak-chart').title='Mean trial peak, 0–'+post+' s after event. First and last five valid events; absolute Δ shown when percentage is unreliable.'+norm;$('evoked-auc-chart').title='Signed area from event onset to '+post+' s. Dots: individual trials; horizontal bar: mean.'+norm;
 }
 function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.peaks.rise,m?.peaks.fall,m?.qc?.value,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late,m?.peaks.count,v?.stability?.first,v?.stability?.last,v?.stability?.delta,v?.stability?.percent,v?.meanAUC];}
-const columns=['Events','Evoked peak','Evoked effect','Early response','Late response','Peaks/min','Prom. SD','Rise (s)','Fall (s)','FPViz QC*','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained','Spontaneous peaks','First 5 mean trial peak','Last 5 mean trial peak','Last − first mean trial peak','Evoked peak change (%)','Mean signed evoked AUC (unit·s)'];
+const columns=['Events','Evoked peak (Z)','Evoked effect','Early response (Z)','Late response (Z)','Peaks/min','Prom. SD','Rise (s)','Fall (s)','FPViz QC*','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained','Spontaneous peaks','First 5 mean trial peak (Z)','Last 5 mean trial peak (Z)','Last − first mean trial peak (Z)','Evoked peak change (%)','Mean signed evoked AUC (Z·s)'];
 function syncMetricExports(){['export-metrics','export-session'].forEach(id=>$(id).disabled=stale||!results.length);}
 const csvVal=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
-function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type','Prominence threshold (SD)',...columns,'Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,runCfg?.prominence,...metrics(r,kind),r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}
+function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type','Evoked normalization','Evoked baseline (s)','Evoked excluded baseline trials','Prominence threshold (SD)',...columns,'Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,r.metrics?.event[kind]?.normalization,r.metrics?.event[kind]?.baselineSeconds,r.metrics?.event[kind]?.excludedBaseline,runCfg?.prominence,...metrics(r,kind),r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}
 $('export-metrics').onclick=()=>download('FPX-benchmark.csv',metricsCSV(),'text/csv');
 $('export-session').onclick=()=>download('FPX-comparison.json',JSON.stringify({format:'FPX comparison',version:C.VERSION,workflows:runWorkflows,settings:runCfg,recordings:runRecords.map(r=>({id:r.id,name:r.name,rate:r.rate,source:r.source,config:r.config,n:r.t.length,events:r.events})),results:results.map(r=>({recordId:r.recordId,workflowId:r.workflowId,error:r.error,metrics:r.metrics?{...r.metrics,event:Object.fromEntries(Object.entries(r.metrics.event).map(([k,v])=>[k,{...v,rel:Array.from(v.rel),curve:v.curve?Array.from(v.curve):null}])),peaks:{...r.metrics.peaks,rel:r.metrics.peaks.rel?Array.from(r.metrics.peaks.rel):null,shape:r.metrics.peaks.shape?Array.from(r.metrics.peaks.shape):null}}:null}))},null,2),'application/json');
 function themeUI(){$('theme-light-switch').checked=document.documentElement.dataset.theme==='light';}

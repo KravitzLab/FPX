@@ -607,3 +607,15 @@ html[data-theme=light]{--slider-track:#b4b8be;--slider-thumb:#747980;--slider-ou
 #peak-threshold-max,#peak-threshold-zero{position:absolute;left:0;right:auto;width:16px;text-align:right;transform:translateY(-50%);font-size:9px;line-height:1;color:var(--muted)}
 .transient-threshold #peak-threshold-value{position:absolute;left:36px;right:0;bottom:auto;transform:translateY(-50%);text-align:left;font-size:10px;line-height:1.15;color:var(--muted);white-space:nowrap}
 #peak-threshold-value::before{content:"Prom.";display:block;font-size:9px}
+
+/* Clickable, focusable context for the Z normalization choice. */
+.z-method-field{position:relative;min-width:0}
+.workspace aside #steps .z-method-field .z-info-button{position:absolute;top:-1px;right:0;width:14px;height:14px;padding:0;border:1px solid currentColor;border-radius:50%;background:transparent;color:var(--muted);font-size:10px;line-height:12px;cursor:pointer;pointer-events:auto}
+.workspace aside #steps .z-method-field .z-info-button:hover{color:var(--text);background:transparent}
+#z-info-popover{position:fixed;inset:auto;margin:0;width:min(325px,calc(100vw - 12px));max-height:calc(100dvh - 12px);overflow:auto;padding:12px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:7px;box-shadow:0 5px 22px #0007;font-size:12px;line-height:1.4}
+#z-info-popover .splithead{gap:6px;align-items:center}
+#z-info-popover h2{font-size:14px;margin:0}
+#z-info-popover p{margin:7px 0}
+#z-info-popover .hint{font-size:11px}
+#z-info-popover .splithead button{padding:0 4px;border:0;background:transparent;color:var(--muted);font-size:18px;line-height:1}
+#z-info-popover a{font-size:11px;text-decoration:underline}

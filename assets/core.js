@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.52';
+const VERSION='0.1.53';
 const QC=typeof module!=='undefined'?require('./fpviz-qc.js'):root.FPVizEngine;
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{mode:'percentile',percentile:25}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
@@ -191,14 +191,23 @@ function run(rec,w,onProgress){
 function epoch(t,y,e,rel,pre){const v=N.interpolate(rel,t,y,true,e);if(!finite(v))return null;const b=v.filter((_,i)=>rel[i]<-pre*.1);const ref=mean(b);return v.map(x=>x-ref);}
 function average(rows,n){if(!rows.length)return null;const a=new Float64Array(n);for(const r of rows)for(let i=0;i<n;i++)a[i]+=r[i]/rows.length;return a;}
 function eventTrials(rec,y,kind,pre=3,post=5){
- const rel=range(-pre,post,.05),events=[],rows=[];
+ const rel=range(-pre,post,.05),events=[],rows=[];let excludedBaseline=0;
  for(const e of rec.events[kind]||[]){
   if(e-pre<rec.t[0]||e+post>rec.t.at(-1))continue;
-  const row=epoch(rec.t,y,e,rel,pre);if(row){rows.push(row);events.push(e);}
+  const row=N.interpolate(rel,rec.t,y,true,e);
+  const base=row.filter((_,i)=>rel[i]<0);
+  if(!finite(base)){excludedBaseline++;continue;}
+  if(!finite(row))continue;
+  const center=mean(base),scale=sd(base),magnitude=max(base.map(Math.abs));
+  // Reject flat or numerically indistinguishable baseline samples, not low-noise but valid trials.
+  if(base.length<2||!Number.isFinite(scale)||!(scale>Math.max(Number.MIN_VALUE,32*Number.EPSILON*magnitude))){excludedBaseline++;continue;}
+  const normalized=row.map(v=>(v-center)/scale);
+  if(!finite(normalized)){excludedBaseline++;continue;}
+  rows.push(normalized);events.push(e);
  }
- return {rel,rows,events};
+ return {rel,rows,events,excludedBaseline};
 }
-// Signed trapezoidal area of the same baseline-subtracted event epoch.
+// Signed trapezoidal area of the same pre-event Z-scored epoch.
 function postEventAUC(rel,row,post){
  let auc=0;
  for(let i=1;i<rel.length;i++){
@@ -219,9 +228,9 @@ function eventStability(trials=[]){
  const scale=Math.max(...[...firstFive,...lastFive].map(t=>Math.abs(t.peak)));
  return {n,first,last,delta,percent:first>0&&first>=.05*scale?100*delta/first:null,firstTimes:firstFive.map(t=>t.time),lastTimes:lastFive.map(t=>t.time)};
 }
-function epochs(rec,y,kind,pre=3,post=5){const {rel,rows,events}=eventTrials(rec,y,kind,pre,post),curve=average(rows,rel.length);if(!curve)return {rel,curve:null,n:0,trials:[],stability:eventStability()};
+function epochs(rec,y,kind,pre=3,post=5){const {rel,rows,events,excludedBaseline}=eventTrials(rec,y,kind,pre,post),curve=average(rows,rel.length),normalization={units:'Z',normalization:'pre-event-z',baselineSeconds:pre,excludedBaseline};if(!curve)return {rel,curve:null,n:0,trials:[],stability:eventStability(),...normalization};
  const trials=rows.map((row,i)=>({time:events[i],auc:postEventAUC(rel,row,post),peak:max(row.filter((_,j)=>rel[j]>=0&&rel[j]<=post))}));
- const amps=rows.map(v=>mean(v.filter((_,i)=>rel[i]>=0&&rel[i]<=Math.min(1.5,post)))),mu=mean(amps),half=Math.floor(amps.length/2);return {rel,curve,n:rows.length,trials,meanAUC:mean(trials.map(t=>t.auc)),stability:eventStability(trials),peak:max(curve.filter((_,i)=>rel[i]>=0)),mean:mu,effect:amps.length>1&&sd(amps)>0?mu/sd(amps):null,early:half?mean(amps.slice(0,half)):null,late:half?mean(amps.slice(-half)):null};
+ const amps=rows.map(v=>mean(v.filter((_,i)=>rel[i]>=0&&rel[i]<=Math.min(1.5,post)))),mu=mean(amps),half=Math.floor(amps.length/2);return {rel,curve,n:rows.length,trials,...normalization,meanAUC:mean(trials.map(t=>t.auc)),stability:eventStability(trials),peak:max(curve.filter((_,i)=>rel[i]>=0)),mean:mu,effect:amps.length>1&&sd(amps)>0?mu/sd(amps):null,early:half?mean(amps.slice(0,half)):null,late:half?mean(amps.slice(-half)):null};
 }
 // Half-height times of the displayed peak-aligned mean, using FPViz's endpoint
 // baseline and nearest interpolated crossings. Unobserved crossings stay null.
