@@ -218,3 +218,13 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  {const w=C.preset('Keevers 2025');assert.deepEqual(w.steps.map(s=>s.type),['filter','regress','dff','z']);assert.equal(w.steps[0].params.cutoff,3);assert.equal(w.steps[1].params.tuning,1.4);assert.equal(w.steps[3].params.mode,'null');
  const r=C.synthetic({duration:600,rate:20},42),out=C.run(r,w),dff=C.run(r,{...w,steps:w.steps.slice(0,-1)});assert.equal(out.units,'Z');assert.equal(dff.units,'% ΔF/F');const rms=Math.sqrt(C.mean(dff.y.map(v=>v*v)));assert(Math.abs(C.mean(out.y.map(v=>v*v))-1)<1e-10);assert.deepEqual(out.y,dff.y.map(v=>v/rms));assert.deepEqual(C.run(r,{...w,steps:C.editorSteps(w.steps)}).y,out.y);assert(C.analyze(r,out,cfg).event.Cue.n>0);}
  console.log('Keevers 2025 workflow and null-Z normalization passed.');
+
+// Fixed full-recording bounds reject sparse display-only artifacts and preserve inputs.
+{
+ const y=Float64Array.from({length:10000},(_,i)=>Math.sin(i/15)*3+1),original=y.slice();
+ y[125]=100000;y[8457]=-100000;const before=y.slice(),s=C.traceDisplayStats(y);assert(s.lo>=-2.001&&s.lo<-1.9);assert(s.hi<=4.001&&s.hi>3.9);assert(Math.abs(s.center-1)<.03);assert.deepEqual(y,before);
+ const clean=C.traceDisplayStats(original);assert(Math.abs(clean.lo-s.lo)<.01);assert(Math.abs(clean.hi-s.hi)<.01);
+ const scaled=C.traceDisplayStats(y.map(v=>3*v+7));assert(Math.abs(scaled.lo-(s.lo*3+7))<1e-8);assert(Math.abs(scaled.hi-(s.hi*3+7))<1e-8);assert(Math.abs(scaled.center-(s.center*3+7))<1e-8);
+ assert.deepEqual(C.traceDisplayStats(new Float64Array([2,2,2])),{lo:2,hi:2,center:2});assert.equal(C.traceDisplayStats([NaN,Infinity]),null);
+ console.log('Fixed robust trace display limits passed.');
+}

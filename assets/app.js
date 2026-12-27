@@ -330,14 +330,13 @@ function chart(id,series,opt={}){
  const css=getComputedStyle(document.documentElement),color=k=>css.getPropertyValue(k).trim();
  ctx.fillStyle=color('--bg');ctx.fillRect(0,0,w,h);ctx.font='10px system-ui';ctx.fillStyle=color('--muted');
  const s=series.filter(a=>a.x?.length&&a.y?.length);
- if(!s.length){if(id==='trace-chart')positionPeakSlider(null,h);ctx.textAlign='center';ctx.fillText(opt.empty||'Results update automatically',w/2,h/2);return;}
+ if(!s.length){if(id==='trace-chart'){positionPeakSlider(null,h);delete c.dataset.yMin;delete c.dataset.yMax;}ctx.textAlign='center';ctx.fillText(opt.empty||'Results update automatically',w/2,h/2);return;}
  const lo=opt.lo??Math.min(...s.map(a=>a.x[0])),hi=opt.hi??Math.max(...s.map(a=>a.x.at(-1)));
  const primary=s.filter(a=>!a.aux),aux=s.filter(a=>a.aux),dual=primary.length>0&&aux.length>0,split=dual&&opt.splitChannels;
  const left=58,right=w-(opt.rightPadding??(dual?43:14)),top=8,bottom=h-32;
- let traceSum=0,traceN=0;
- function limits(arr){let min=Infinity,max=-Infinity;for(const a of arr)for(let i=bound(a.x,lo),end=bound(a.x,hi,true);i<end;i++)if(Number.isFinite(a.y[i])){min=Math.min(min,a.y[i]);max=Math.max(max,a.y[i]);if(id==='trace-chart'&&!a.aux){traceSum+=a.y[i];traceN++;}}
+ function limits(arr){let min=Infinity,max=-Infinity;for(const a of arr)for(let i=bound(a.x,lo),end=bound(a.x,hi,true);i<end;i++)if(Number.isFinite(a.y[i])){min=Math.min(min,a.y[i]);max=Math.max(max,a.y[i]);}
   if(!Number.isFinite(min))return null;if(opt.zeroLine){min=Math.min(min,0);max=Math.max(max,0)}const pad=(max-min||Math.max(Math.abs(max)*.01,1e-9))*(split?.025:.08);return [min-pad,max+pad];}
- const bounds=limits(primary.length?primary:aux),rawBounds=dual?limits(aux):bounds;if(!bounds||!rawBounds||right<=left){if(id==='trace-chart')positionPeakSlider(null,h);return;}
+ const bounds=opt.yBounds??limits(primary.length?primary:aux),rawBounds=dual?limits(aux):bounds;if(!bounds||!rawBounds||right<=left){if(id==='trace-chart')positionPeakSlider(null,h);return;}
  const yAxis=C.niceAxis(...bounds,split?2:Math.max(3,Math.min(6,Math.floor((bottom-top)/29))),!split);
  const rawAxis=dual?C.niceAxis(...rawBounds,split?2:3,!split):yAxis;
  const xUnit=opt.xUnit??1,xAxis=C.niceAxis(lo/xUnit,hi/xUnit,opt.xTicks??Math.max(3,Math.min(6,Math.floor((right-left)/80))));
@@ -349,7 +348,7 @@ function chart(id,series,opt={}){
   const a=split&&l===rawLim?middle+0.5:top,b=split&&l===lim?middle-0.5:bottom;
   return b-(y-l[0])/Math.max(l[1]-l[0],1e-15)*(b-a);
  }
- if(id==='trace-chart')positionPeakSlider(traceN?Y(traceSum/traceN):null,h);
+ if(id==='trace-chart'){positionPeakSlider(Number.isFinite(opt.anchorY)?Y(opt.anchorY):null,h);c.dataset.yMin=String(yAxis.lo);c.dataset.yMax=String(yAxis.hi);}
  const numLabel=(v,step)=>{if(Math.abs(v)<step*1e-8)v=0;if(v!==0&&(Math.abs(v)>=1e5||Math.abs(v)<1e-3))return v.toExponential(1).replace('.0e','e').replace('e+','e');const d=Math.max(0,Math.min(10,Math.ceil(-Math.log10(step))+1));return Number(v.toFixed(d)).toString();};
  ctx.strokeStyle=color('--grid');ctx.lineWidth=.6;ctx.textAlign='right';ctx.textBaseline='middle';
  for(const a of yAxis.ticks){const b=Y(a);ctx.beginPath();ctx.moveTo(left,b);ctx.lineTo(right,b);ctx.stroke();ctx.fillStyle=split?primary[0].color:color('--muted');ctx.fillText(numLabel(a,yAxis.step),left-4,b);}
@@ -397,7 +396,13 @@ function chart(id,series,opt={}){
 }
 const workflowTraceAlpha=.70;
 function curves(list,field,kind){const rr=[];for(const w of runWorkflows){const q=list.filter(a=>a.workflowId===w.id).map(a=>field==='event'?a.metrics.event[kind]:a.metrics.peaks).filter(a=>a&&(field==='event'?a.curve:a.shape));if(!q.length)continue;const units=new Set(field==='event'?['Z']:list.filter(a=>a.workflowId===w.id).map(a=>a.metrics.units));const arr=q[0].rel.map((_,i)=>q.reduce((s,a)=>s+(field==='event'?a.curve[i]:a.shape[i]),0)/q.length);rr.push({x:q[0].rel,y:arr,color:w.color,alpha:workflowTraceAlpha,name:w.name,units:[...units].join('/')});}return rr;}
-const normalizedCache=new WeakMap();
+const normalizedCache=new WeakMap(),traceDisplayCache=new WeakMap();
+function fixedTraceScale(series){
+ const stats=series.map(({y})=>{if(!traceDisplayCache.has(y))traceDisplayCache.set(y,C.traceDisplayStats(y));return traceDisplayCache.get(y);}).filter(Boolean);
+ if(!stats.length)return {};
+ const lo=Math.min(...stats.map(s=>s.lo)),hi=Math.max(...stats.map(s=>s.hi)),pad=(hi-lo||Math.max(Math.abs(lo)*.01,1e-9))*.08;
+ return {yBounds:[lo-pad,hi+pad],anchorY:C.mean(stats.map(s=>s.center))};
+}
 const visibleRuns=list=>list.filter(r=>workflows.some(w=>w.id===r.workflowId&&w.selected));
 const differentZScales=list=>new Set(list.filter(r=>r.metrics?.units==='Z').map(r=>runWorkflows.find(w=>w.id===r.workflowId)?.steps.find(s=>s.type==='z'&&s.enabled)?.params.mode??'percentile')).size>1;
 function renderLegend(legend){
@@ -422,8 +427,8 @@ function renderTraces(){
  renderLegend(legend);const visible=visibleRuns(valid);
  const units=new Set(visible.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,alpha:workflowTraceAlpha,peaks:a.metrics.peaks.indices}));
- chart('trace-chart',processed,{lo,hi,markers,showPeaks:true,rightPadding:traceRightPadding,yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
- $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';$('trace-chart').title=differentZScales(visible)?'Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'';
+ chart('trace-chart',processed,{lo,hi,...fixedTraceScale(processed),markers,showPeaks:true,rightPadding:traceRightPadding,yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
+ $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';$('trace-chart').title='Fixed Y scale from the full recording (0.1st–99.9th percentiles, with padding); extreme values may be clipped visually only.'+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
 }
 function renderEventPeak(list,kind){
  const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).filter(({run})=>run?.metrics.event[kind]?.trials?.length).map(({w,run})=>({w,units:'Z',summary:run.metrics.event[kind].stability??C.eventStability(run.metrics.event[kind].trials)}));

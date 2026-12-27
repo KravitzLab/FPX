@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.55';
+const VERSION='0.1.56';
 const QC=typeof module!=='undefined'?require('./fpviz-qc.js'):root.FPVizEngine;
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{mode:'percentile',percentile:25}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
@@ -294,6 +294,15 @@ function synthetic(opts={},seed=42){
  return {name:'Synthetic '+seed,t,y,x,rate:r,events:{Cue:ev},truth,truthEvents:{evoked:ev,spontaneous:sp},source:'synthetic',config:p};
 }
 // Display-only ticks on a conventional 1/2/5 × 10^n scale.
+// Display-only full-recording bounds. Keep extreme tails out of the axis calculation
+// without changing samples, peak detection or any quantitative metric.
+function traceDisplayStats(y){
+ const values=finite(y)?Float64Array.from(y):Float64Array.from(y).filter(Number.isFinite);
+ if(!values.length)return null;
+ const lo=N.quantileInPlace(values,.001),hi=N.quantileInPlace(values,.999);
+ let sum=0,n=0;for(const v of values)if(v>=lo&&v<=hi){sum+=v;n++;}
+ return {lo,hi,center:n?sum/n:(lo+hi)/2};
+}
 function niceAxis(min,max,target=4,expand=false){
  if(!Number.isFinite(min)||!Number.isFinite(max)||max<min)return {lo:0,hi:1,step:1,ticks:[0,1]};
  if(max===min){const pad=Math.max(Math.abs(min)*.01,1e-9);min-=pad;max+=pad;}
@@ -302,5 +311,5 @@ function niceAxis(min,max,target=4,expand=false){
  const ticks=[];for(let i=Math.ceil(lo/step-1e-9),end=Math.floor(hi/step+1e-9);i<=end&&ticks.length<50;i++)ticks.push(i*step||0);
  return {lo,hi,step,ticks};
 }
-const api={VERSION,niceAxis,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,compatibleBleaching,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,eventStability,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
+const api={VERSION,niceAxis,traceDisplayStats,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,compatibleBleaching,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,eventStability,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);
