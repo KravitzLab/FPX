@@ -211,6 +211,13 @@ function chart(id,series,opt={}){
  }
  // Raw channels are faint and use their own AU axis; they never determine the processed scale.
  for(const a of [...aux,...primary]){ctx.globalAlpha=a.alpha??1;ctx.strokeStyle=a.color;ctx.lineWidth=a.width||1.25;ctx.beginPath();let started=false;const first=bound(a.x,lo),count=bound(a.x,hi,true),step=a.points?1:Math.max(1,Math.floor((count-first)/Math.max(1,(right-left)*2)));for(let i=first;i<count;i+=step){if(a.x[i]<lo||a.x[i]>hi||!Number.isFinite(a.y[i]))continue;let minv=a.y[i],maxv=a.y[i],mi=i,ma=i;for(let j=i+1;j<Math.min(count,i+step)&&a.x[j]<=hi;j++){if(a.y[j]<minv){minv=a.y[j];mi=j}if(a.y[j]>maxv){maxv=a.y[j];ma=j}}for(const j of mi===ma?[mi]:[mi,ma].sort((a,b)=>a-b)){const xx=X(a.x[j]),yy=Y(a.y[j],a.aux?rawLim:lim);if(started)ctx.lineTo(xx,yy);else{ctx.moveTo(xx,yy);started=true;}}}ctx.stroke();if(a.points){ctx.fillStyle=a.color;ctx.globalAlpha=1;ctx.beginPath();for(let i=first;i<count;i++){if(!Number.isFinite(a.y[i]))continue;const xx=X(a.x[i]),yy=Y(a.y[i]);ctx.moveTo(xx+2.5,yy);ctx.arc(xx,yy,2.5,0,2*Math.PI);}ctx.fill();}}
+ // Mark the same spontaneous peak indices used in the metrics, in each
+ // workflow's displayed coordinates. Merge only truly overlapping pixels.
+ if(opt.showPeaks){const seen=new Set();ctx.strokeStyle=color('--danger');ctx.lineWidth=1.2;ctx.globalAlpha=.9;
+  for(const a of primary){const indices=a.peaks||[],first=bound(a.x,lo),end=bound(a.x,hi,true);
+   for(let j=bound(indices,first);j<indices.length&&indices[j]<end;j++){const i=indices[j];if(!Number.isFinite(a.y[i]))continue;const x=X(a.x[i]),y=Y(a.y[i]),key=Math.round(x/2)+':'+Math.round(y/2);if(seen.has(key))continue;seen.add(key);ctx.beginPath();ctx.arc(x,y,3.5,0,Math.PI*2);ctx.stroke();}
+  }
+ }
  ctx.restore();
 }
 function curves(list,field,kind){const rr=[];for(const w of runWorkflows){const q=list.filter(a=>a.workflowId===w.id).map(a=>field==='event'?a.metrics.event[kind]:a.metrics.peaks).filter(a=>a&&(field==='event'?a.curve:a.shape));if(!q.length)continue;const units=new Set(list.filter(a=>a.workflowId===w.id).map(a=>a.metrics.units));const arr=q[0].rel.map((_,i)=>q.reduce((s,a)=>s+(field==='event'?a.curve[i]:a.shape[i]),0)/q.length);rr.push({x:q[0].rel,y:arr,color:w.color,name:w.name,units:[...units].join('/')});}return rr;}
@@ -220,10 +227,10 @@ function renderTraces(){
  const legend=valid.map(a=>workflowBy(a.workflowId)).filter(Boolean);
  const selection=$('raw-window');selection.hidden=!r||!maxT;selection.style.left=(maxT?100*lo/maxT:0)+'%';selection.style.width=(maxT?100*win/maxT:0)+'%';
  const kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
- $('legend').innerHTML=legend.map(w=>'<span><i style="background:'+esc(w.color)+'"></i>'+esc(w.name)+'</span>').join('')+(markers.length?'<span title="Amber: selected event type; gray: other events"><i class="event-key"></i>Events</span>':'');
+ $('legend').innerHTML=legend.map(w=>'<span><i style="background:'+esc(w.color)+'"></i>'+esc(w.name)+'</span>').join('')+(markers.length?'<span title="Amber: selected event type; gray: other events"><i class="event-key"></i>Events</span>':'')+(valid.length?'<span><i class="peak-key"></i>Spontaneous peaks</span>':'');
  const units=new Set(valid.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
- const processed=valid.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color}));
- chart('trace-chart',processed,{lo,hi,markers,rightPadding:43,title:valid.length?'Processed · '+(mixed?'display SD':[...units][0]):'Processed trace',empty:r?'Results update automatically':'Load a recording'});
+ const processed=valid.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,peaks:a.metrics.peaks.indices}));
+ chart('trace-chart',processed,{lo,hi,markers,showPeaks:true,rightPadding:43,title:valid.length?'Processed · '+(mixed?'display SD':[...units][0]):'Processed trace',empty:r?'Results update automatically':'Load a recording'});
  $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';
  $('export-trace').disabled=stale||!valid.length;$('chart-png').disabled=stale||!valid.length;
 }

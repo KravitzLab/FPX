@@ -293,3 +293,16 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 .example-detail{font-size:9px;font-weight:400;color:var(--muted)}
 .synthetic-row #synthetic-settings{width:32px;border-color:var(--border)}
 .awaiting-recording .example-label{color:var(--accent2)}
+
+/* The two plot rows each size to their own content: the metrics fill the
+   raw row on the right, and the mean waveform matches the processed row. */
+.analysis-dashboard .spontaneous-panel{grid-column:2;grid-row:1;align-self:start;display:block}
+.analysis-dashboard .spontaneous-wave-panel{grid-column:2;grid-row:2;align-self:start;min-width:0}
+.analysis-dashboard .spontaneous-wave-panel .spontaneous-wave-heading{height:41px;display:flex;align-items:flex-start}
+.analysis-dashboard .spontaneous-wave-panel h2{font-size:13px;margin:0}
+.analysis-dashboard .spontaneous-wave-panel #peak-chart{width:100%;height:100%;min-height:0;display:block}
+.analysis-dashboard .legend i.peak-key{width:8px;height:8px;border:1.5px solid var(--danger);background:transparent;border-radius:50%}
+@media(max-width:900px){
+ .analysis-dashboard .spontaneous-panel,.analysis-dashboard .spontaneous-wave-panel{grid-column:1;grid-row:auto}
+ .analysis-dashboard .spontaneous-wave-panel .spontaneous-wave-heading{height:24px}
+}
