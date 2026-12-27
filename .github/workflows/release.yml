@@ -1,0 +1,28 @@
+name: Publish FPX v0.1.0
+on:
+  push:
+    branches: [main]
+    paths:
+      - RELEASE.md
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/core.test.cjs
+      - name: Publish tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(node -p "require('./assets/core.js').VERSION")" = "0.1.0"
+          if gh release view v0.1.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; no change."
+          else
+            gh release create v0.1.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "FPX v0.1.0" --notes-file RELEASE.md
+          fi
