@@ -3,7 +3,8 @@ const C=FPXCore,I=FPXImport,$=id=>document.getElementById(id),uid=()=>globalThis
 const make=(name,i)=>({...C.preset(name),steps:C.editorSteps(C.preset(name).steps),id:uid(),selected:i!==3,color:palette[i]});
 const presetNames=['FPViz original','Double + OLS','Double + IRLS','Direct IRLS'];
 let migrationNotice='',editNotice='';
-let workflows=presetNames.map(make),active=workflows[1].id,records=[],results=[],runWorkflows=[],runRecords=[],worker=null,busy=false,dirty=false;
+const defaultPeakThreshold=1.5;let peakThreshold=defaultPeakThreshold,peakThresholdFrame=0;
+let workflows=presetNames.map(make),active=workflows[1].id,records=[],results=[],baseResults=[],runWorkflows=[],runRecords=[],worker=null,busy=false,dirty=false;
 try{const data=JSON.parse(localStorage.getItem('fpx-workflows-v1')||'null');if(data?.workflows?.length){data.workflows.forEach(C.validateWorkflow);if(data.workflows.some(w=>C.hadTimeRange(w.steps)))migrationNotice='Previous fit/baseline windows removed: full recordings are now used.';workflows=data.workflows.map(w=>({...w,name:w.name==='FPViz legacy'?'FPViz original':w.name,steps:C.editorSteps(w.steps)}));active=workflows.some(w=>w.id===data.active)?data.active:workflows[0].id;}}catch{}
 const wf=()=>workflows.find(w=>w.id===active),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),fmt=(x,d=2)=>Number.isFinite(x)?x.toFixed(d):'—',duration=s=>s>=3600?Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0'):Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 function status(s,type='',detail=s){const el=$('status');el.className='status '+type;el.textContent=s;el.title=detail;el.setAttribute('aria-label',detail);el.dataset.state=type;const bar=$('processing-progress');if(type==='updating')bar.hidden=false;else resetProgress();}
@@ -54,7 +55,7 @@ function controls(s){const p={...C.defaults[s.type],...s.params};switch(s.type){
  case 'z':return num('percentile',p.percentile,'Bottom percentile (%)',.1,100,1);
  }}
 function renderWorkflows(reopenFilter=null){
- $('workflow-list').innerHTML=workflows.map(w=>'<div class="workflow-chip '+(w.id===active?'active':'')+'"><input type="checkbox" data-select="'+esc(w.id)+'" aria-label="Compare '+esc(w.name)+'" '+(w.selected?'checked':'')+'><span class="dot" style="background:'+esc(w.color)+'"></span><button data-edit="'+esc(w.id)+'">'+esc(w.name)+'</button></div>').join('');
+ $('workflow-list').innerHTML=workflows.map(w=>'<div class="workflow-chip '+(w.id===active?'active':'')+'"><input type="checkbox" data-select="'+esc(w.id)+'" aria-label="Compare '+esc(w.name)+'" '+(w.selected?'checked':'')+'><span class="dot" style="background:'+esc(w.color)+'"></span><button data-edit="'+esc(w.id)+'">'+esc(w.name)+'</button><span class="workflow-qc qc-score unscored" data-qc-id="'+esc(w.id)+'" hidden></span></div>').join('');
  $('workflow-list').querySelectorAll('[data-edit]').forEach(b=>{
   b.title='Click to edit · double-click or F2 to rename';
   b.onclick=()=>{if(active!==b.dataset.edit){active=b.dataset.edit;editNotice='';renderWorkflows();changed()}};
@@ -79,7 +80,20 @@ function renderWorkflows(reopenFilter=null){
   });
 
  });
- $('steps').scrollLeft=scroll;$('delete-workflow').disabled=workflows.length<2;validate();
+ $('steps').scrollLeft=scroll;$('delete-workflow').disabled=workflows.length<2;updateWorkflowScores();validate();
+}
+function updateWorkflowScores(){
+ for(const badge of $('workflow-list').querySelectorAll('[data-qc-id]')){
+  const w=workflows.find(w=>w.id===badge.dataset.qcId),prior=runWorkflows.find(v=>v.id===w?.id);
+  const row=results.find(v=>v.workflowId===w?.id&&v.recordId===records[0]?.id);
+  badge.hidden=!w?.selected||!records.length;
+  if(badge.hidden)continue;
+  const current=row&&prior&&JSON.stringify(w.steps)===JSON.stringify(prior.steps),q=current?row.metrics?.qc:null;
+  const v=q?.value,known=Number.isFinite(v),cls=known?v>=80?'good':v>=50?'fair':'poor':'unscored';
+  badge.className='workflow-qc qc-score '+cls;badge.textContent=known?fmt(v,0):'—';
+  badge.title=current?(row.error||q?.reason||('FPViz QC* · '+(q?.label||'Unscored')+(q?.caps?.length?' · '+q.caps.map(c=>c.reason+' ≤'+c.limit).join(', '):''))):'QC pending';
+  badge.setAttribute('aria-label','FPViz QC for '+w.name+': '+(known?fmt(v,0)+' out of 100':current?'Unscored':'Pending'));
+ }
 }
 function validate(){let errs=[];for(const w of workflows.filter(w=>w.selected||w.id===active))try{C.validateWorkflow(w)}catch(e){errs.push(w.name+': '+e.message);}const el=$('workflow-validation');el.textContent=errs.length?errs.join(' · '):[migrationNotice,editNotice].filter(Boolean).join(' · ');el.style.color=errs.length?'var(--danger)':'';el.hidden=!el.textContent;}
 function renameWorkflow(button){
@@ -97,7 +111,7 @@ $('restore-defaults').onclick=()=>{
  workflows.push(...previous.filter(w=>!used.has(w.id)).map(w=>({...w,selected:false})));
  active=workflows[1].id;editNotice='';
  for(const [id,val] of Object.entries({window:'60','play-speed':'20','time-slider':0}))$(id).value=val;
- pausePlayback();renderWorkflows();renderPlots();changed();
+ pausePlayback();setPeakThreshold(defaultPeakThreshold);refreshTransientResults();renderWorkflows();renderPlots();changed();
 };
 function download(name,data,type='text/plain'){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 $('export-workflow').onclick=()=>download('FPX-workflows.json',JSON.stringify({format:'FPX',version:C.VERSION,workflows},null,2),'application/json');
@@ -108,7 +122,7 @@ const sampleCache=new Map();
 function loadStatus(message='',error=false){const el=$('load-status');el.textContent=message;el.hidden=!message;el.style.color=error?'var(--danger)':'';}
 function setRecording(r){
  if(r){r={...r,id:uid(),selected:true};records=[r]}else records=[];
- pausePlayback();$('time-slider').value=0;stopPending();committedKey=null;results=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
+ pausePlayback();$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
  renderRecords();renderPlots();syncMetricExports();validate();queueComparison();
 }
 function showLoadControls(open){
@@ -146,7 +160,7 @@ $('synthetic').onclick=()=>{
 $('synthetic-settings').onclick=()=>{for(const [k] of synFields)$('syn-'+k).value=synConfig[k];$('synthetic-error').textContent='';$('synthetic-dialog').showModal()};
 $('generate').onclick=()=>{const p={};for(const [k,l] of synFields){const el=$('syn-'+k);if(!validNumber(el)){ $('synthetic-error').textContent='Invalid '+l;return;}p[k]=el.valueAsNumber;}if(![p.rate,p.seed].every(Number.isInteger)){$('synthetic-error').textContent='Rate and seed must be integers';return;}if(generateSynthetic(p))$('synthetic-dialog').close();else $('synthetic-error').textContent=$('load-status').textContent;};
 function validNumber(el){const n=el.valueAsNumber;return Number.isFinite(n)&&(!el.min||n>=Number(el.min))&&(!el.max||n<=Number(el.max));}
-const getCfg=()=>({pre:3,post:5,prominence:1.5,exclude:5});
+const getCfg=()=>({pre:3,post:5,prominence:defaultPeakThreshold,exclude:5});
 let runCfg=null,refreshTimer=null,activePlan=null,committedKey=null,stale=false;
 let cache=new Map();
 const pairKey=(r,w,cfg)=>JSON.stringify([r.id,w.id,w.steps,cfg]);
@@ -159,11 +173,11 @@ function getPlan(){
  return {records:selectedRecords,workflows:selectedWorkflows,cfg,key};
 }
 function stopPending(){clearTimeout(refreshTimer);refreshTimer=null;worker?.terminate();worker=null;activePlan=null;busy=false;resetProgress();}
-function markStale(on){stale=on;for(const id of ['export-metrics','export-session'])if(on)$(id).disabled=true;}
+function markStale(on){stale=on;for(const id of ['export-metrics','export-session'])if(on)$(id).disabled=true;updateWorkflowScores();}
 function queueComparison(force=false){
  let plan;
  try{plan=getPlan();}catch(e){stopPending();markStale(true);status(e.message+' · previous results shown if available.','warn');validate();return;}
- if(!plan){stopPending();committedKey=null;results=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);renderPlots();syncMetricExports();validate();status(records.length?'Select workflows to compare.':'Choose an example or drop a recording.');return;}
+ if(!plan){stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);renderPlots();syncMetricExports();validate();status(records.length?'Select workflows to compare.':'Choose an example or drop a recording.');return;}
  if(!force&&(plan.key===activePlan?.key||(plan.key===committedKey&&!activePlan&&!refreshTimer&&!stale)))return;
  stopPending();markStale(true);
  if(plan.key===committedKey&&!force){markStale(false);renderPlots();syncMetricExports();reportComplete(0,0);return;}
@@ -184,7 +198,7 @@ function startComparison(plan,force=false){
  function complete(){
   if(activePlan!==plan)return;
   stopPending();cache=next;runCfg=plan.cfg;runRecords=plan.records;runWorkflows=plan.workflows;
-  results=plan.records.flatMap(r=>plan.workflows.map(w=>next.get(pairKey(r,w,plan.cfg))).filter(Boolean));committedKey=plan.key;markStale(false);validate();renderPlots();syncMetricExports();if(results.some(r=>!r.error))FPXAnalytics.analyzed(plan.records[0]);reportComplete(reused,performance.now()-started);
+  baseResults=plan.records.flatMap(r=>plan.workflows.map(w=>next.get(pairKey(r,w,plan.cfg))).filter(Boolean));refreshTransientResults();committedKey=plan.key;markStale(false);validate();renderPlots();syncMetricExports();if(results.some(r=>!r.error))FPXAnalytics.analyzed(plan.records[0]);reportComplete(reused,performance.now()-started);
  }
  function fail(message){if(activePlan!==plan)return;stopPending();markStale(true);validate();status(message+' · previous results retained.','error');}
  if(!jobs.length){complete();return;}
@@ -232,7 +246,7 @@ function chart(id,series,opt={}){
  const bounds=limits(primary.length?primary:aux),rawBounds=dual?limits(aux):bounds;if(!bounds||!rawBounds||right<=left)return;
  const yAxis=C.niceAxis(...bounds,Math.max(3,Math.min(6,Math.floor((bottom-top)/29))),true);
  const rawAxis=dual?C.niceAxis(...rawBounds,3,true):yAxis;
- const xUnit=opt.xUnit??1,xAxis=C.niceAxis(lo/xUnit,hi/xUnit,Math.max(3,Math.min(10,Math.floor((right-left)/67))));
+ const xUnit=opt.xUnit??1,xAxis=C.niceAxis(lo/xUnit,hi/xUnit,opt.xTicks??Math.max(3,Math.min(6,Math.floor((right-left)/80))));
  const lim=[yAxis.lo,yAxis.hi],rawLim=[rawAxis.lo,rawAxis.hi];
  const X=x=>left+(x-lo)/Math.max(hi-lo,1e-9)*(right-left),Y=(y,l=lim)=>bottom-(y-l[0])/Math.max(l[1]-l[0],1e-15)*(bottom-top);
  const numLabel=(v,step)=>{if(Math.abs(v)<step*1e-8)v=0;if(v!==0&&(Math.abs(v)>=1e5||Math.abs(v)<1e-3))return v.toExponential(1).replace('.0e','e').replace('e+','e');const d=Math.max(0,Math.min(10,Math.ceil(-Math.log10(step))+1));return Number(v.toFixed(d)).toString();};
@@ -281,7 +295,7 @@ function renderTraces(){
  $('legend').innerHTML=legend.map(w=>'<span><i style="background:'+esc(w.color)+'"></i>'+esc(w.name)+'</span>').join('')+(markers.length?'<span title="Amber: selected event type; gray: other events"><i class="event-key"></i>Events</span>':'');
  const units=new Set(valid.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=valid.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,peaks:a.metrics.peaks.indices}));
- chart('trace-chart',processed,{lo,hi,markers,showPeaks:true,rightPadding:43,yLabel:valid.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (s)',empty:r?'Results update automatically':'Load a recording'});
+ chart('trace-chart',processed,{lo,hi,markers,showPeaks:true,rightPadding:43,yLabel:valid.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:r?'Results update automatically':'Load a recording'});
  $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';
 }
 function renderEventPeak(list,kind){
@@ -342,7 +356,7 @@ $('more-metrics').onclick=()=>$('metrics-dialog').showModal();
 $('metrics-close').onclick=()=>$('metrics-dialog').close();
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
- chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'UV'}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:43,channelLabels:true,yLabel:'AU',xLabel:'Time (min)',xUnit:60,empty:'Load a recording'});
+ chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'UV'}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:43,channelLabels:true,yLabel:'AU',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:'Load a recording'});
 }
 // Scrub the shared timeline through the raw overview without reprocessing
 // data or redrawing stationary plots. Coalesce pointer/wheel input per frame.
@@ -396,15 +410,39 @@ rawCanvas.onkeydown=e=>{
  const next=e.key==='Home'?0:e.key==='End'?nav.max:Number(nav.slider.value)+(e.key==='ArrowLeft'?-1:1)*nav.win*(e.shiftKey?1:.1);
  scrubRaw(next);
 };
-function renderPlots(){renderTraces();renderRaw();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
- const list=valid,kind=$('event-type').value,ev=curves(list,'event',kind),pk=curves(list,'peak');const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,yLabel:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',xLabel:'Time (s)',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});renderRecordingMetrics();chart('peak-chart',pk,{event:true,yLabel:'Mean (SD)',xLabel:'Time (s)'});renderEventPeak(list,kind);
+function setPeakThreshold(value){
+ peakThreshold=value;$('peak-threshold').value=value;$('peak-threshold-value').textContent=value+' SD';
+ $('peak-threshold').setAttribute('aria-valuetext',value+' standard deviations');
+}
+function refreshTransientResults(){
+ if(!runCfg)return;
+ const exclude=runCfg.exclude;
+ results=peakThreshold===defaultPeakThreshold?baseResults.slice():baseResults.map(row=>{
+  if(row.error||!row.metrics)return row;
+  const rec=runRecords.find(r=>r.id===row.recordId);
+  return {...row,metrics:{...row.metrics,peaks:C.transientMetrics(rec,row.out.y,peakThreshold,exclude)}};
+ });
+ runCfg={...runCfg,prominence:peakThreshold};
+}
+function renderSpontaneous(list){
+ $('peak-threshold').disabled=!list.length;
+ chart('peak-chart',curves(list,'peak'),{event:true,yLabel:'Mean (SD)',xLabel:'Time (s)'});
+}
+function updatePeakThreshold(){
+ peakThresholdFrame=0;if(!runCfg||runCfg.prominence===peakThreshold)return;
+ refreshTransientResults();renderTraces();renderRecordingMetrics();renderSpontaneous(ok().filter(a=>a.recordId===currentRec()?.id));
+}
+$('peak-threshold').oninput=e=>{setPeakThreshold(+e.target.value);if(!peakThresholdFrame)peakThresholdFrame=requestAnimationFrame(updatePeakThreshold);};
+$('peak-threshold').onchange=()=>{if(peakThresholdFrame){cancelAnimationFrame(peakThresholdFrame);updatePeakThreshold();}};
+function renderPlots(){updateWorkflowScores();renderTraces();renderRaw();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
+ const list=valid,kind=$('event-type').value,ev=curves(list,'event',kind);const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,yLabel:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',xLabel:'Time (s)',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});renderRecordingMetrics();renderSpontaneous(list);renderEventPeak(list,kind);
  $('event-note').textContent=(eu.size>1?'Mixed units cannot be averaged. ':'')+'Baseline-subtracted.';
 }
 function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.peaks.rise,m?.peaks.fall,m?.qc?.value,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late,m?.peaks.count];}
 const columns=['Events','Evoked peak','Evoked effect','Early response','Late response','Peaks/min','Prom. SD','Rise (s)','Fall (s)','FPViz QC*','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained','Spontaneous peaks'];
 function syncMetricExports(){['export-metrics','export-session'].forEach(id=>$(id).disabled=stale||!results.length);}
 const csvVal=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
-function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type',...columns,'Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,...metrics(r,kind),r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}
+function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type','Prominence threshold (SD)',...columns,'Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,runCfg?.prominence,...metrics(r,kind),r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}
 $('export-metrics').onclick=()=>download('FPX-benchmark.csv',metricsCSV(),'text/csv');
 $('export-session').onclick=()=>download('FPX-comparison.json',JSON.stringify({format:'FPX comparison',version:C.VERSION,workflows:runWorkflows,settings:runCfg,recordings:runRecords.map(r=>({id:r.id,name:r.name,rate:r.rate,source:r.source,config:r.config,n:r.t.length,events:r.events})),results:results.map(r=>({recordId:r.recordId,workflowId:r.workflowId,error:r.error,metrics:r.metrics?{...r.metrics,event:Object.fromEntries(Object.entries(r.metrics.event).map(([k,v])=>[k,{...v,rel:Array.from(v.rel),curve:v.curve?Array.from(v.curve):null}])),peaks:{...r.metrics.peaks,rel:r.metrics.peaks.rel?Array.from(r.metrics.peaks.rel):null,shape:r.metrics.peaks.shape?Array.from(r.metrics.peaks.shape):null}}:null}))},null,2),'application/json');
 function themeUI(){const mode=document.documentElement.dataset.theme;for(const v of ['light','dark'])$('theme-'+v).setAttribute('aria-pressed',String(v===mode));}

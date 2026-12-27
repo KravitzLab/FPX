@@ -183,3 +183,7 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
 
 // Progress instrumentation must not change the numerical outputs.
 {const w=C.preset('Double + IRLS');let n=0;const out=C.run(a,w,()=>n++),metrics=C.analyze(a,out,cfg,()=>n++);assert.equal(n,w.steps.filter(s=>s.enabled).length+5);const baseline=C.run(a,w);assert.deepEqual(out,baseline);assert.deepEqual(metrics,C.analyze(a,baseline,cfg));}
+
+// Changing spontaneous peak threshold uses the same processed trace and
+// never changes the FPViz QC or event-aligned response.
+{const w=C.preset('Double + OLS'),r=C.synthetic({duration:600,rate:20},123),out=C.run(r,w),lo=C.analyze(r,out,{...cfg,prominence:1.5}),hi=C.analyze(r,out,{...cfg,prominence:8});assert(hi.peaks.count<lo.peaks.count);assert.deepEqual(lo.qc,hi.qc);assert.deepEqual(lo.event,hi.event);assert.deepEqual(hi.peaks,C.transientMetrics(r,out.y,8,cfg.exclude));}

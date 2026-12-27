@@ -465,3 +465,14 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 #expanded-metrics thead small{display:block;color:var(--muted);font-weight:400}
 #expanded-metrics .metric-error{color:var(--danger)}
 #expanded-metrics .metric-warning{color:var(--warn)}
+
+/* QC follows the compared workflow, while peak prominence is a shared control. */
+.workspace aside .workflow-chip [data-edit],.workspace aside .workflow-chip .workflow-rename{flex:1;min-width:0}
+.workspace aside .workflow-chip .workflow-qc{margin-left:auto;flex:none;font-size:11px;min-width:26px;padding:1px 4px}
+.workspace aside .workflow-chip .workflow-qc.unscored{background:transparent}
+.analysis-dashboard .spontaneous-wave-panel .transient-plot{display:grid;grid-template-columns:minmax(0,1fr) 42px;gap:4px}
+.transient-threshold{display:flex;flex-direction:column;align-items:center;gap:3px;min-height:0;color:var(--muted)}
+.transient-threshold label,.transient-threshold output{font-size:10px;line-height:1.2;white-space:nowrap;text-align:center}
+.transient-threshold output{font-variant-numeric:tabular-nums;color:var(--text)}
+#peak-threshold{writing-mode:vertical-lr;direction:rtl;flex:1;min-height:0;min-width:0;width:20px;height:100%;margin:1px 0 0;padding:0;accent-color:var(--accent);cursor:ns-resize;touch-action:none}
+#peak-threshold:disabled{opacity:.45;cursor:default}
