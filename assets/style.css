@@ -29,3 +29,75 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 @media(max-width:720px){.layout{padding:0 7px}.workspace{grid-template-columns:1fr;gap:5px}.workspace aside{position:static;height:auto;border-right:0;border-bottom:1px solid var(--border);padding:5px 0;display:block}.workspace aside .dataset-panel{display:grid;grid-template-columns:1fr 1fr;gap:3px 7px;align-items:center}.dataset-panel .splithead:first-child{grid-column:1/-1}.dataset-panel #drop{margin:0}.dataset-panel label.inline{margin:0}.sample-actions{grid-column:1/-1;grid-template-columns:1fr 1fr}.dataset-panel .dataset-count{grid-column:1/-1;margin:0}.dataset-panel #recordings{grid-column:1/-1;max-height:78px}.dataset-panel .view-label{grid-column:1/-1;margin:0;display:flex;align-items:center;gap:5px}.dataset-panel .view-label select{margin:0;flex:1;min-width:0}.dataset-panel p{grid-column:1/-1;margin:0}.results{padding:2px 0}.step{flex-basis:150px}.analysis-panel{align-items:flex-start;gap:5px}.analysis-panel .fields{gap:4px 7px}.analysis-panel label input{width:42px}.chart-container.large{height:155px}.chart{height:135px}.plot-grid{gap:6px}.timeline .hint{font-size:9px}.timeline #play-speed,.timeline #window{width:50px}.timeline button{padding:2px 4px}.workflow-toolbar .actions button{font-size:10px}.workflow-panel .name-label input{width:110px}}
 @media(max-width:400px){.plot-grid{grid-template-columns:1fr}.response-panels .splithead{min-height:0}.analysis-panel h2{display:none}.workflow-toolbar .actions{margin-left:0}.processed-panel .actions button{padding:2px}.status{font-size:10px}.timeline{gap:3px}}
 
+/* Optional processing tiles share one left-to-right execution row. */
+#workflow-editor{min-width:0}
+#steps{display:flex;align-items:stretch;gap:6px;overflow-x:auto;padding:3px 1px 5px;scrollbar-width:thin}
+#steps>.step{--tile-color:var(--panel2);flex:1 0 135px;min-width:135px;min-height:0;padding:7px 9px 8px;border-radius:7px;border:1px solid color-mix(in srgb,var(--tile-color) 65%,var(--border));background:var(--tile-color);cursor:pointer}
+#steps>.step-bleach{--tile-color:var(--bleach);flex-grow:1.1}
+#steps>.step-filter{--tile-color:var(--filter);flex:1.5 0 240px;min-width:240px}
+#steps>.step-regress{--tile-color:var(--regress);flex-grow:1.1}
+#steps>.step-dff{--tile-color:var(--dff)}
+#steps>.step-z{--tile-color:var(--zscore)}
+#steps>.step.disabled{opacity:1;background:color-mix(in srgb,var(--tile-color) 25%,var(--panel));border-style:dashed;color:var(--muted)}
+.tile-toggle{width:100%;display:flex;gap:5px;align-items:center;justify-content:space-between;text-align:left;background:transparent;border:0;padding:2px 0 6px;color:inherit;font-size:12px;line-height:1.2;cursor:pointer}
+.tile-toggle:hover:not(:disabled){background:transparent;color:var(--text)}
+.tile-toggle strong{font-weight:700}
+.tile-state{display:flex;align-items:center;gap:4px;font-size:10px;font-weight:500;color:var(--tile-muted)}
+.state-dot{width:6px;height:6px;flex:0 0 6px;background:var(--accent2);border-radius:50%}
+.step.disabled .state-dot{background:transparent;border:1px solid var(--muted)}
+.step.disabled .tile-state{color:var(--muted)}
+.step.disabled .tile-controls{opacity:.45}
+.step.disabled .filter-position{cursor:pointer}
+.tile-controls{display:grid;gap:4px;align-content:start}
+.tile-controls label{min-width:0;color:var(--tile-muted);cursor:default}
+.tile-controls input,.tile-controls select{cursor:auto}
+.tile-controls select{cursor:pointer}
+.tile-controls .fields{margin:0}
+.tile-controls label{margin:0}
+.tile-controls label input,.tile-controls label select{margin-top:2px}
+.step-filter .tile-controls{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.step-filter .tile-controls .fields{grid-column:1/-1}
+.step-filter .tile-controls>label:last-child:not(.filter-placement){grid-column:1/-1}
+.step-filter .tile-controls>label:nth-child(2){grid-column:auto}
+.workflow-bottom:has(#workflow-validation[hidden]){display:none}
+@media(max-width:720px){#steps>.step{flex-basis:145px;min-width:145px}#steps>.step-filter{flex-basis:215px;min-width:215px}}
+
+/* Compact analysis workbench: trace and spontaneous metrics share the first row,
+   evoked mean and individual trials share the second. */
+.analysis-dashboard{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:5px 14px;align-items:start}
+.analysis-dashboard>.card{margin:0;padding:4px 0 5px;min-width:0}
+.analysis-dashboard .splithead{gap:5px;justify-content:flex-start;min-height:24px}
+.analysis-dashboard .splithead h2{font-size:13px;margin:0}
+.analysis-dashboard .splithead select{font-size:10px;padding:2px 4px;max-width:143px;background:var(--panel2);border:0}
+.analysis-dashboard .compact-check{font-size:10px}
+.analysis-dashboard .splithead .hint{margin-left:auto;font-size:10px}
+.analysis-dashboard .chart-container.large{height:clamp(152px,22vh,208px)}
+.analysis-dashboard .chart{height:clamp(110px,17vh,158px)}
+.analysis-dashboard #peak-chart{height:clamp(92px,12.5vh,118px)}
+.analysis-dashboard .legend{gap:3px 9px;margin:2px 0;font-size:10px;line-height:1.2;min-height:13px}
+.analysis-dashboard .legend span{gap:3px}
+.analysis-dashboard .legend i{width:11px;height:2px}
+.raw-legend i{opacity:.48}
+.analysis-dashboard .legend i.event-key{background:var(--warn);height:8px;width:2px}
+.analysis-dashboard .hint{font-size:10px;line-height:1.2}
+.analysis-dashboard p.hint{margin:2px 0}
+.metrics-compact{overflow-x:auto;margin:1px 0 0}
+.metrics-compact table{font-size:10px;line-height:1.15}
+.metrics-compact th,.metrics-compact td{padding:3px 4px;border-bottom:1px solid var(--grid);white-space:nowrap}
+.metrics-compact th:first-child,.metrics-compact td:first-child{white-space:normal}
+.metrics-compact th:nth-child(2),.metrics-compact td:nth-child(2){text-align:right}
+.heatmap-panel .splithead select{margin-left:auto}
+.dataset-panel .splithead h2{font-size:13px}
+.dataset-panel label.inline{margin:5px 0;font-size:10px;gap:3px}
+.dataset-panel label.inline select{font-size:10px;padding:3px 4px;width:65px}
+.dataset-panel #drop{padding:6px 4px;margin:5px 0}
+.dataset-panel #drop strong{font-size:11px}
+.dataset-panel .sample-actions{gap:4px}
+.dataset-panel .sample-actions button{padding:5px 4px;font-size:10px}
+.dataset-panel .recording button.record-name{padding:3px 3px}
+.dataset-panel .recording strong{font-size:10px}
+.dataset-panel .recording span{font-size:9px}
+.dataset-panel .dataset-count{font-size:10px}
+@media(min-width:721px){.workspace{grid-template-columns:158px minmax(0,1fr);gap:10px}.workspace aside{padding-right:7px}}
+@media(max-width:900px){.analysis-dashboard{grid-template-columns:minmax(0,1fr);gap:4px}.analysis-dashboard #peak-chart{height:130px}.analysis-dashboard .chart{height:140px}.analysis-dashboard .chart-container.large{height:170px}}
+@media(max-width:720px){.analysis-dashboard .splithead h2{font-size:12px}.analysis-dashboard .chart-container.large{height:160px}.analysis-dashboard #peak-chart{height:120px}.analysis-dashboard .chart{height:135px}}
