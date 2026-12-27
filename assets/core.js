@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.3';
+const VERSION='0.1.4';
 const defaults={bleach:{model:'double',mode:'divide',start:0,end:0},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{percentile:25,start:0,end:0}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
 const preset=(name)=>({name,steps:name==='FPViz legacy'?[step('bleach',{mode:'subtract'}),step('regress'),step('z'),step('filter')]:name==='Direct IRLS'?[step('filter'),step('regress',{method:'irls'}),step('dff'),step('z')]:[step('bleach'),step('filter'),step('regress',{method:name==='Double + IRLS'?'irls':'ols'}),step('dff'),step('z')]});
@@ -10,6 +10,34 @@ const range=(a,b,dt)=>Float64Array.from({length:Math.floor((b-a)/dt+1e-7)+1},(_,
 const finite=a=>a.every(Number.isFinite),max=a=>a.reduce((v,x)=>Math.max(v,x),-Infinity);
 const min=a=>a.reduce((v,x)=>Math.min(v,x),Infinity);
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+// Structural validation for editing. Parameter values are deliberately separate:
+ // a temporary invalid number should not prevent a legal reorder.
+const stageRank={bleach:0,regress:1,dff:2,z:3};
+function orderError(steps){
+ if(!Array.isArray(steps)||steps.length<1||steps.length>25)return 'A workflow needs 1–25 steps';
+ let single=false,fit=false,physical=false,normalized=false;
+ for(const s of steps){if(!s||!defaults[s.type])return 'Unknown processing step';if(!s.enabled)continue;
+  if(s.type==='bleach'&&(single||normalized))return 'Bleaching must precede regression and Z-score';
+  if(s.type==='regress'){if(single||normalized)return 'Reference regression requires two unnormalized channels';single=true;fit=true;}
+  if(s.type==='dff'){if(!fit||normalized||physical)return 'ΔF/F requires regression and must precede Z-score';physical=true;}
+  if(s.type==='z'){if(normalized)return 'Use one Z-score step';single=true;normalized=true;}
+ }
+ return '';
+}
+function movedSteps(steps,from,to){const next=steps.slice();const [s]=next.splice(from,1);next.splice(to,0,s);return next;}
+function allowedPositions(steps,from){
+ if(!Number.isInteger(from)||from<0||from>=steps.length)return [];
+ const rank=stageRank[steps[from].type],positions=[];
+ for(let to=0;to<steps.length;to++){
+  if(to===from){positions.push(to);continue;}
+  const candidate=movedSteps(steps,from,to);if(orderError(candidate))continue;
+  // Even disabled phase-specific tiles should not cross another processing phase.
+  if(rank!==undefined&&candidate.some((s,i)=>i!==to&&stageRank[s.type]!==undefined&&(i<to?stageRank[s.type]>rank:stageRank[s.type]<rank)))continue;
+  positions.push(to);
+ }
+ return positions;
+}
+function insertionPositions(steps,step){const out=[];for(let i=0;i<=steps.length;i++){const next=steps.slice();next.splice(i,0,step);if(orderError(next))continue;const rank=stageRank[step.type];if(rank!==undefined&&next.some((s,j)=>j!==i&&stageRank[s.type]!==undefined&&(j<i?stageRank[s.type]>rank:stageRank[s.type]<rank)))continue;out.push(i);}return out;}
 function validateWorkflow(w){
  if(!w||typeof w.name!=='string'||!Array.isArray(w.steps)||!w.steps.length||w.steps.length>25)throw Error('Invalid workflow');
  let single=false,fit=false,physical=false,normalized=false;
@@ -105,5 +133,5 @@ function synthetic(opts={},seed=42){
  for(let i=0;i<n;i++){const q=t[i]/p.duration,fy=(1+p.bleach*(.7*Math.exp(-t[i]/110)+.3*Math.exp(-t[i]/10)))*(1-p.degrade*q),fx=.8*(1+p.bleach*(.7*Math.exp(-t[i]/(110*(1-p.mismatch*.7)))+.3*Math.exp(-t[i]/(10*(1+p.mismatch*2)))))*(1-p.degrade*q*.5);x[i]=fx*(1+move[i])+p.noise*gaussian();y[i]=fy*(1+truth[i])*(1+move[i]*(1+p.degrade*q))+p.noise*(1+p.degrade*q)*gaussian();}
  return {name:'Synthetic '+seed,t,y,x,rate:r,events:{Cue:ev},truth,truthEvents:{evoked:ev,spontaneous:sp},source:'synthetic',config:p};
 }
-const api={VERSION,defaults,step,preset,validateWorkflow,run,analyze,synthetic,epochs,transientMetrics,recovery,range,med,sd,mean,filt,irls};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
+const api={VERSION,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,run,analyze,synthetic,epochs,transientMetrics,recovery,range,med,sd,mean,filt,irls};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);

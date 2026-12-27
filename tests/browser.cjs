@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
  const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  const done=async(runs,reused)=>page.waitForFunction(({runs,reused})=>{const e=document.querySelector('#status');return e.textContent.startsWith('Updated')&&+e.dataset.runs===runs&&(reused==null||+e.dataset.reused===reused);},{runs,reused},{timeout:45000});
- await page.goto('http://127.0.0.1:8765');assert.equal(await page.locator('#run').count(),0);assert.equal(await page.locator('#window').inputValue(),'60');
+ await page.goto('http://127.0.0.1:8765');assert.equal(await page.locator('#run').count(),0);assert.equal(await page.locator('#window').inputValue(),'60');assert(await page.locator('.step-dff [data-move="-1"]').isDisabled());assert(await page.locator('.step-regress [data-remove]').isDisabled());assert(await page.locator('.step-filter [data-move="1"]').isEnabled());assert.equal(await page.locator('[data-stage]').count(),3);
  await page.click('#synthetic');await page.fill('#syn-count','1');await page.fill('#syn-duration','120');await page.click('#generate');await done(3);
  assert.equal(await page.locator('#detail-table tbody tr').count(),3);assert((await page.locator('#detail-table').innerText()).includes('OK'));
  await page.click('#play');await page.waitForFunction(()=>+document.querySelector('#time-slider').value>1);await page.click('#play');assert.equal(await page.locator('#play').getAttribute('aria-label'),'Play timeline');

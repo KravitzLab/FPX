@@ -8,6 +8,28 @@ const wf=()=>workflows.find(w=>w.id===active),esc=x=>String(x??'').replace(/[&<>
 function status(s,type='',detail=s){const el=$('status');el.className='status '+type;el.textContent=s;el.title=detail;el.setAttribute('aria-label',detail);el.dataset.state=type;}
 function changed(){dirty=true;try{localStorage.setItem('fpx-workflows-v1',JSON.stringify({workflows,active}));}catch{}validate();queueComparison();}
 const stepNames={bleach:'Bleaching',filter:'Filter',regress:'Regression',dff:'ΔF/F',z:'Z-score'};
+function structuralEdit(steps){const error=C.orderError(steps);if(error){$('workflow-validation').textContent=error;return false;}wf().steps=steps;renderWorkflows();changed();return true;}
+function toggleCandidate(i){return wf().steps.map((s,j)=>j===i?{...s,enabled:!s.enabled}:s);}
+function removalCandidate(i){return wf().steps.filter((_,j)=>i!==j);}
+function stageLabels(){
+ const tiles=Array.from($('steps').children);let phase=0,start=-1,lastPhase=-1;
+ const names=['Raw channels','Reference correction','Output'];
+ for(let i=0;i<tiles.length;i++){
+  const s=wf().steps[i];if(s.type==='regress')phase=Math.max(phase,1);if(s.type==='dff'||s.type==='z')phase=2;
+  if(phase!==lastPhase){if(start>=0)tiles[start].style.setProperty('--stage-span',i-start);start=i;lastPhase=phase;tiles[i].dataset.stage=names[phase];}
+ }
+ if(start>=0)tiles[start].style.setProperty('--stage-span',tiles.length-start);
+}
+function setStepControls(tile,i){
+ const allowed=C.allowedPositions(wf().steps,i),movable=allowed.some(j=>j!==i);
+ tile.classList.toggle('locked',!movable);
+ tile.querySelector('.handle').title=movable?'Drag within the permitted area':'Fixed by processing dependencies';
+ tile.querySelectorAll('[data-move]').forEach(b=>{const dir=+b.dataset.move;b.disabled=!allowed.some(j=>dir<0?j<i:j>i);b.title=b.disabled?'Cannot cross processing dependency':dir<0?'Move left':'Move right';});
+ const toggle=tile.querySelector('[data-toggle]'),remove=tile.querySelector('[data-remove]');
+ const toggleError=C.orderError(toggleCandidate(i)),removeError=C.orderError(removalCandidate(i));
+ toggle.disabled=!!toggleError;remove.disabled=!!removeError;
+ if(toggleError)toggle.title=toggleError;if(removeError)remove.title=removeError;
+}
 const select=(key,val,options,label)=>'<label>'+label+'<select data-param="'+key+'">'+options.map(([v,l])=>'<option value="'+esc(v)+'" '+(String(v)===String(val)?'selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>';
 const num=(key,val,label,min,max,step)=>'<label>'+label+'<input data-param="'+key+'" type="number" value="'+esc(val)+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>';
 function controls(s){const p={...C.defaults[s.type],...s.params};switch(s.type){
@@ -23,21 +45,23 @@ function renderWorkflows(){
  $('workflow-list').querySelectorAll('[data-select]').forEach(b=>b.onchange=()=>{workflows.find(w=>w.id===b.dataset.select).selected=b.checked;changed()});
  $('workflow-name').value=wf().name;
  $('steps').innerHTML=wf().steps.map((s,i)=>'<div class="step step-'+s.type+' '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><div class="step-title"><span class="handle" title="Drag to reorder">⠿</span><strong>'+stepNames[s.type]+'</strong><div class="step-actions"><button data-move="-1" title="Move left" aria-label="Move left" '+(i===0?'disabled':'')+'>‹</button><button data-move="1" title="Move right" aria-label="Move right" '+(i===wf().steps.length-1?'disabled':'')+'>›</button><button data-toggle title="'+(s.enabled?'Disable':'Enable')+'" aria-label="'+(s.enabled?'Disable':'Enable')+' step">'+(s.enabled?'✓':'○')+'</button><button data-remove title="Remove step" aria-label="Remove step">×</button></div></div>'+controls(s)+'</div>').join('');
- $('steps').querySelectorAll('.step').forEach(tile=>{const i=+tile.dataset.i;tile.querySelectorAll('[data-param]').forEach(el=>{const update=()=>{if(el.type==='number'&&!validNumber(el)){queueComparison();return;}wf().steps[i].params[el.dataset.param]=el.type==='number'?Number(el.value):el.value;if(['method','mode'].includes(el.dataset.param))renderWorkflows();changed()};if(el.type==='number')el.oninput=update;else el.onchange=update;});tile.querySelectorAll('[data-move]').forEach(el=>el.onclick=()=>move(i,i+ +el.dataset.move));tile.querySelector('[data-toggle]').onclick=()=>{wf().steps[i].enabled=!wf().steps[i].enabled;renderWorkflows();changed()};tile.querySelector('[data-remove]').onclick=()=>{wf().steps.splice(i,1);renderWorkflows();changed()};tile.querySelector('.step-title').onpointerdown=e=>beginStepDrag(e,tile);});
+ $('steps').querySelectorAll('.step').forEach(tile=>{const i=+tile.dataset.i;tile.querySelectorAll('[data-param]').forEach(el=>{const update=()=>{if(el.type==='number'&&!validNumber(el)){queueComparison();return;}wf().steps[i].params[el.dataset.param]=el.type==='number'?Number(el.value):el.value;if(['method','mode'].includes(el.dataset.param))renderWorkflows();changed()};if(el.type==='number')el.oninput=update;else el.onchange=update;});tile.querySelectorAll('[data-move]').forEach(el=>el.onclick=()=>move(i,i+ +el.dataset.move));tile.querySelector('[data-toggle]').onclick=()=>structuralEdit(toggleCandidate(i));tile.querySelector('[data-remove]').onclick=()=>structuralEdit(removalCandidate(i));tile.querySelector('.step-title').onpointerdown=e=>beginStepDrag(e,tile);setStepControls(tile,i);});
+ stageLabels();for(const option of $('add-step').options){if(option.value)option.disabled=!C.insertionPositions(wf().steps,C.step(option.value)).length;}
  $('delete-workflow').disabled=workflows.length<2;validate();
 }
 // Pointer-based sortable strip: a floating copy follows the pointer while siblings
 // move into their new positions. Commit the model only when the gesture ends.
 function beginStepDrag(e,tile){
  if(e.button!==0||!e.isPrimary||e.target.closest('button'))return;
- const strip=$('steps'),original=Array.from(strip.children),initial=tile.getBoundingClientRect(),pointer=e.pointerId;
+ const strip=$('steps'),original=Array.from(strip.children),initial=tile.getBoundingClientRect(),pointer=e.pointerId,from=+tile.dataset.i,allowed=C.allowedPositions(wf().steps,from);
+ if(!allowed.some(i=>i!==from))return;
+ const baseOffsets=original.map(n=>n.offsetLeft),minIndex=Math.min(...allowed),maxIndex=Math.max(...allowed),minLeft=baseOffsets[minIndex],maxLeft=baseOffsets[maxIndex];
  const startX=e.clientX,startY=e.clientY,offsetX=startX-initial.left,offsetY=startY-initial.top;
  let ghost=null,lastX=startX,lastY=startY,frame=0;
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  e.preventDefault();
  function place(){
   if(!ghost)return;
-  ghost.style.transform='translate3d('+(lastX-offsetX)+'px,'+(lastY-offsetY)+'px,0)'+(reduced?'':' rotate(1deg)');
   const bounds=strip.getBoundingClientRect();
   const edge=35;
   if(lastX>bounds.right-edge&&lastX<bounds.right+edge)strip.scrollLeft+=12;
@@ -45,7 +69,12 @@ function beginStepDrag(e,tile){
   const list=Array.from(strip.children).filter(n=>n!==tile);
   // offsetLeft gives the actual layout position rather than an animated visual position.
   const x=lastX-bounds.left+strip.scrollLeft;
-  const target=list.find(n=>x<n.offsetLeft+n.offsetWidth/2);
+  const left=Math.min(maxLeft,Math.max(minLeft,x-offsetX)),screenLeft=bounds.left+left-strip.scrollLeft;
+  ghost.style.transform='translate3d('+screenLeft+'px,'+initial.top+'px,0)'+(reduced?'':' rotate(1deg)');
+  strip.style.setProperty('--sandbox-left',minLeft+'px');strip.style.setProperty('--sandbox-width',(maxLeft-minLeft+initial.width)+'px');
+  const proposed=list.findIndex(n=>x<n.offsetLeft+n.offsetWidth/2),desired=proposed<0?list.length:proposed;
+  const nearest=allowed.reduce((best,j)=>Math.abs(j-desired)<Math.abs(best-desired)?j:best,from);
+  const target=list[nearest]||null;
   if((target&&tile.nextElementSibling!==target)||(!target&&strip.lastElementChild!==tile)){
    const before=new Map(list.map(n=>[n,n.getBoundingClientRect()]));
    strip.insertBefore(tile,target||null);
@@ -59,7 +88,7 @@ function beginStepDrag(e,tile){
   if(!ghost&&Math.hypot(lastX-startX,lastY-startY)>5){
    ghost=tile.cloneNode(true);ghost.classList.add('step-ghost');ghost.setAttribute('aria-hidden','true');ghost.inert=true;
    ghost.style.width=initial.width+'px';ghost.style.height=initial.height+'px';
-   document.body.append(ghost);tile.classList.add('step-placeholder');document.body.classList.add('sorting');place();
+   document.body.append(ghost);tile.classList.add('step-placeholder');strip.classList.add('sandbox-active');document.body.classList.add('sorting');place();
   }
   if(ghost)ev.preventDefault();
  }
@@ -68,18 +97,18 @@ function beginStepDrag(e,tile){
   document.removeEventListener('pointermove',update);document.removeEventListener('pointerup',up);document.removeEventListener('pointercancel',abort);document.removeEventListener('keydown',key);window.removeEventListener('blur',abort);
   cancelAnimationFrame(frame);
   if(!ghost)return;
-  ghost.remove();document.body.classList.remove('sorting');tile.classList.remove('step-placeholder');
+  ghost.remove();document.body.classList.remove('sorting');strip.classList.remove('sandbox-active');tile.classList.remove('step-placeholder');
   if(cancelled)original.forEach(n=>strip.append(n));
-  else{const order=Array.from(strip.children).map(n=>+n.dataset.i);wf().steps=order.map(i=>wf().steps[i]);}
+  else{const order=Array.from(strip.children).map(n=>+n.dataset.i),candidate=order.map(i=>wf().steps[i]);if(allowed.includes(order.indexOf(from))&&!C.orderError(candidate))wf().steps=candidate;else cancelled=true;}
   const scroll=strip.scrollLeft;renderWorkflows();strip.scrollLeft=scroll;if(!cancelled)changed();
  }
  const up=ev=>finish(ev),abort=ev=>finish(ev,true),key=ev=>{if(ev.key==='Escape')finish(null,true)};
  document.addEventListener('pointermove',update,{passive:false});document.addEventListener('pointerup',up);document.addEventListener('pointercancel',abort);document.addEventListener('keydown',key);window.addEventListener('blur',abort);
 }
-function move(i,j){if(j<0||j>=wf().steps.length||i===j)return;const [s]=wf().steps.splice(i,1);wf().steps.splice(j,0,s);renderWorkflows();changed();}
-function validate(){let errs=[];for(const w of workflows.filter(w=>w.selected||w.id===active))try{C.validateWorkflow(w)}catch(e){errs.push(w.name+': '+e.message);}const el=$('workflow-validation');el.textContent=errs.length?errs.join(' · '):'Drag to reorder · updates automatically · saved locally.';el.style.color=errs.length?'var(--danger)':'';}
+function move(i,j){const allowed=C.allowedPositions(wf().steps,i),dir=Math.sign(j-i);const target=dir<0?allowed.filter(k=>k<i).at(-1):allowed.find(k=>k>i);if(target===undefined)return;structuralEdit(C.movedSteps(wf().steps,i,target));}
+function validate(){let errs=[];for(const w of workflows.filter(w=>w.selected||w.id===active))try{C.validateWorkflow(w)}catch(e){errs.push(w.name+': '+e.message);}const el=$('workflow-validation');el.textContent=errs.length?errs.join(' · '):'Drag within valid stages · filters can move between stages · saved locally.';el.style.color=errs.length?'var(--danger)':'';}
 $('workflow-name').onchange=()=>{wf().name=$('workflow-name').value.trim()||'Untitled';renderWorkflows();changed()};
-$('add-step').onchange=()=>{const k=$('add-step').value;if(k){wf().steps.push(C.step(k));$('add-step').value='';renderWorkflows();changed();$('steps').scrollLeft=$('steps').scrollWidth;}};
+$('add-step').onchange=()=>{const k=$('add-step').value;if(k){const step=C.step(k),positions=C.insertionPositions(wf().steps,step);$('add-step').value='';if(!positions.length)return;const next=wf().steps.slice();next.splice(positions.at(-1),0,step);structuralEdit(next);}};
 $('new-workflow').onclick=()=>{const w={...C.preset('Double + OLS'),name:'Workflow '+(workflows.length+1),id:uid(),selected:true,color:palette[workflows.length%palette.length]};workflows.push(w);active=w.id;renderWorkflows();changed()};
 $('duplicate-workflow').onclick=()=>{const w={...clone(wf()),id:uid(),name:wf().name+' copy',color:palette[workflows.length%palette.length],selected:true};workflows.push(w);active=w.id;renderWorkflows();changed()};
 $('delete-workflow').onclick=()=>{if(workflows.length>1){workflows=workflows.filter(w=>w.id!==active);active=workflows[0].id;renderWorkflows();changed()}};

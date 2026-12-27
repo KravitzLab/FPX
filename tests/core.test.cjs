@@ -20,3 +20,27 @@ console.log('Core, import, sample and pipeline tests passed.');
  require('node:assert/strict').equal(sent[1].total,2);require('node:assert/strict').equal(sent[2].type,'complete');
  console.log('Selective worker jobs passed.');
 }
+
+// The editor permits only structurally valid moves; filter positions remain flexible.
+{
+ const w=C.preset('Double + OLS'),steps=w.steps;
+ assert.deepEqual(C.allowedPositions(steps,0),[0,1]);
+ assert.deepEqual(C.allowedPositions(steps,1),[0,1,2,3,4]);
+ assert.deepEqual(C.allowedPositions(steps,2),[1,2]);
+ assert.deepEqual(C.allowedPositions(steps,3),[3]);
+ assert.deepEqual(C.allowedPositions(steps,4),[4]);
+ assert.match(C.orderError(steps.map((s,i)=>i===2?{...s,enabled:false}:s)),/requires regression/);
+ assert.match(C.orderError(steps.filter(s=>s.type!=='regress')),/requires regression/);
+ assert.deepEqual(C.insertionPositions(steps,C.step('regress')),[]);
+ assert.deepEqual(C.insertionPositions(steps,C.step('filter')),[0,1,2,3,4,5]);
+ assert.deepEqual(C.insertionPositions(steps.filter(s=>s.type!=='bleach'),C.step('bleach')),[0,1]);
+ function permutations(a){return a.length?a.flatMap((v,i)=>permutations(a.filter((_,j)=>j!==i)).map(rest=>[v,...rest])):[[]];}
+ for(const seq of permutations(steps)){
+  let valid=true;try{C.validateWorkflow({name:'permutation',steps:seq});}catch{valid=false;}
+  assert.equal(!C.orderError(seq),valid);
+  if(valid)for(let from=0;from<seq.length;from++)for(const to of C.allowedPositions(seq,from))assert.doesNotThrow(()=>C.validateWorkflow({name:'move',steps:C.movedSteps(seq,from,to)}));
+ }
+ const disabled=steps.map((s,i)=>i===0?{...s,enabled:false}:s);
+ assert.deepEqual(C.allowedPositions(disabled,0),[0,1]);
+ console.log('Workflow sandbox order, dependency and filter-placement tests passed.');
+}
