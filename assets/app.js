@@ -282,7 +282,7 @@ function chart(id,series,opt={}){
   for(const marker of opt.markers||[]){if(marker.active!==active||marker.t<lo||marker.t>hi)continue;const x=X(marker.t),pixel=Math.round(x);if(seen.has(pixel))continue;seen.add(pixel);ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();ctx.beginPath();ctx.moveTo(x-3,top);ctx.lineTo(x+3,top);ctx.lineTo(x,top+5);ctx.fill();}
  }
  // Raw channels are faint and use their own AU axis; they never determine the processed scale.
- for(const a of [...aux,...primary]){ctx.globalAlpha=a.alpha??1;ctx.strokeStyle=a.color;ctx.lineWidth=a.width||1.25;ctx.beginPath();let started=false;const first=bound(a.x,lo),count=bound(a.x,hi,true),step=a.points?1:Math.max(1,Math.floor((count-first)/Math.max(1,(right-left)*2)));for(let i=first;i<count;i+=step){if(a.x[i]<lo||a.x[i]>hi||!Number.isFinite(a.y[i]))continue;let minv=a.y[i],maxv=a.y[i],mi=i,ma=i;for(let j=i+1;j<Math.min(count,i+step)&&a.x[j]<=hi;j++){if(a.y[j]<minv){minv=a.y[j];mi=j}if(a.y[j]>maxv){maxv=a.y[j];ma=j}}for(const j of mi===ma?[mi]:[mi,ma].sort((a,b)=>a-b)){const xx=X(a.x[j]),yy=Y(a.y[j],a.aux?rawLim:lim);if(started)ctx.lineTo(xx,yy);else{ctx.moveTo(xx,yy);started=true;}}}ctx.stroke();if(a.points){ctx.fillStyle=a.color;ctx.globalAlpha=1;ctx.beginPath();for(let i=first;i<count;i++){if(!Number.isFinite(a.y[i]))continue;const xx=X(a.x[i]),yy=Y(a.y[i]);ctx.moveTo(xx+2.5,yy);ctx.arc(xx,yy,2.5,0,2*Math.PI);}ctx.fill();}}
+ for(const a of [...aux,...primary]){ctx.globalAlpha=a.alpha??1;ctx.strokeStyle=a.color;ctx.lineWidth=a.width||1.25;ctx.beginPath();let started=false;const first=bound(a.x,lo),count=bound(a.x,hi,true),step=a.points?1:Math.max(1,Math.floor((count-first)/Math.max(1,(right-left)*2)));for(let i=first;i<count;i+=step){if(a.x[i]<lo||a.x[i]>hi||!Number.isFinite(a.y[i]))continue;let minv=a.y[i],maxv=a.y[i],mi=i,ma=i;for(let j=i+1;j<Math.min(count,i+step)&&a.x[j]<=hi;j++){if(a.y[j]<minv){minv=a.y[j];mi=j}if(a.y[j]>maxv){maxv=a.y[j];ma=j}}for(const j of mi===ma?[mi]:[mi,ma].sort((a,b)=>a-b)){const xx=X(a.x[j]),yy=Y(a.y[j],a.aux?rawLim:lim);if(started)ctx.lineTo(xx,yy);else{ctx.moveTo(xx,yy);started=true;}}}ctx.stroke();if(a.points){ctx.fillStyle=a.color;ctx.globalAlpha=1;ctx.beginPath();for(let i=first;i<count;i++){if(!Number.isFinite(a.y[i]))continue;const xx=X(a.x[i]),yy=Y(a.y[i]);if(opt.hitPoints)opt.hitPoints.push({x:xx,y:yy,time:a.eventTimes?.[i]??a.x[i]*60});ctx.moveTo(xx+2.5,yy);ctx.arc(xx,yy,2.5,0,2*Math.PI);}ctx.fill();}}
  // Mark the same spontaneous peak indices used in the metrics, in each
  // workflow's displayed coordinates. Merge only truly overlapping pixels.
  if(opt.showPeaks){const seen=new Set();ctx.strokeStyle=color('--danger');ctx.lineWidth=1.2;ctx.globalAlpha=.9;
@@ -305,10 +305,10 @@ function chart(id,series,opt={}){
 function curves(list,field,kind){const rr=[];for(const w of runWorkflows){const q=list.filter(a=>a.workflowId===w.id).map(a=>field==='event'?a.metrics.event[kind]:a.metrics.peaks).filter(a=>a&&(field==='event'?a.curve:a.shape));if(!q.length)continue;const units=new Set(list.filter(a=>a.workflowId===w.id).map(a=>a.metrics.units));const arr=q[0].rel.map((_,i)=>q.reduce((s,a)=>s+(field==='event'?a.curve[i]:a.shape[i]),0)/q.length);rr.push({x:q[0].rel,y:arr,color:w.color,name:w.name,units:[...units].join('/')});}return rr;}
 const normalizedCache=new WeakMap();
 const visibleRuns=list=>list.filter(r=>!hiddenTraces.has(r.workflowId));
-function renderLegend(legend,markers){
- const key=JSON.stringify([legend.map(w=>[w.id,w.name,w.color]),!!markers.length]);
+function renderLegend(legend){
+ const key=JSON.stringify(legend.map(w=>[w.id,w.name,w.color]));
  if(key!==legendKey){
-  legendKey=key;$('legend').innerHTML=legend.map(w=>'<button type="button" data-trace="'+esc(w.id)+'" aria-label="Show or hide '+esc(w.name)+'"><i style="background:'+esc(w.color)+'"></i>'+esc(w.name)+'</button>').join('')+(markers.length?'<span title="Amber: selected event type; gray: other events"><i class="event-key"></i>Events</span>':'');
+  legendKey=key;$('legend').innerHTML=legend.map(w=>'<button type="button" data-trace="'+esc(w.id)+'" aria-label="Show or hide '+esc(w.name)+'"><i style="background:'+esc(w.color)+'"></i>'+esc(w.name)+'</button>').join('');
  }
  for(const b of $('legend').querySelectorAll('[data-trace]')){
   const visible=!hiddenTraces.has(b.dataset.trace);b.setAttribute('aria-pressed',String(visible));
@@ -325,21 +325,49 @@ function renderTraces(){
  const legend=valid.map(a=>workflowBy(a.workflowId)).filter(Boolean);
  const selection=$('raw-window');selection.hidden=!r||!maxT;selection.style.left=(maxT?100*lo/maxT:0)+'%';selection.style.width=(maxT?100*win/maxT:0)+'%';
  const kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
- renderLegend(legend,markers);const visible=visibleRuns(valid);
+ renderLegend(legend);const visible=visibleRuns(valid);
  const units=new Set(visible.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,peaks:a.metrics.peaks.indices}));
  chart('trace-chart',processed,{lo,hi,markers,showPeaks:true,rightPadding:43,yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
  $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';
 }
+let evokedHitPoints=[];
+function jumpToEvent(time){
+ const rec=currentRec();if(!rec||!Number.isFinite(time))return;
+ pausePlayback();cancelAnimationFrame(rawScrubFrame);rawScrubFrame=0;
+ const total=rec.t.at(-1),windowControl=$('window'),slider=$('time-slider');
+ let span=windowControl.value==='all'?total:Math.min(total,+windowControl.value);
+ if(span>=total){const fallback=[60,30,15,10,5].find(v=>v<total);if(fallback){windowControl.value=String(fallback);span=fallback;}}
+ slider.max=Math.max(0,total-span);slider.value=Math.max(0,Math.min(+slider.max,time-span/2));renderTraces();
+}
+const evokedPeakCanvas=$('evoked-peak-chart');
+evokedPeakCanvas.onclick=e=>{
+ if(!evokedHitPoints.length)return;
+ const r=evokedPeakCanvas.getBoundingClientRect(),x=(e.clientX-r.left)*Math.max(180,r.width)/r.width,y=(e.clientY-r.top)*Math.max(100,r.height)/r.height;
+ let closest=null,best=Infinity;
+ for(const p of evokedHitPoints){const d=Math.hypot(p.x-x,p.y-y);if(d<best){closest=p;best=d;}}
+ if(closest&&best<=20){jumpToEvent(closest.time);return;}
+ // Near an event's time column, allow a forgiving horizontal hit as well.
+ closest=evokedHitPoints.reduce((a,b)=>Math.abs(a.x-x)<=Math.abs(b.x-x)?a:b);
+ if(Math.abs(closest.x-x)<=10)jumpToEvent(closest.time);
+};
+evokedPeakCanvas.onkeydown=e=>{
+ if(!evokedHitPoints.length||!['Home','End','ArrowLeft','ArrowRight'].includes(e.key))return;
+ e.preventDefault();
+ const ts=[...new Set(evokedHitPoints.map(p=>p.time))].sort((a,b)=>a-b),slider=$('time-slider'),total=currentRec().t.at(-1),center=+slider.value+(total-Number(slider.max))/2;
+ const target=e.key==='Home'?ts[0]:e.key==='End'?ts.at(-1):e.key==='ArrowLeft'?(ts.findLast(t=>t<center-.1)??ts[0]):(ts.find(t=>t>center+.1)??ts.at(-1));
+ jumpToEvent(target);
+};
 function renderEventPeak(list,kind){
  const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).filter(({run})=>run?.metrics.event[kind]?.trials?.length);
  const units=new Set(rows.map(({run})=>run.metrics.units)),mixed=units.size>1,post=runCfg?.post??5;
  const series=rows.map(({w,run})=>{
   const trials=run.metrics.event[kind].trials.slice().sort((a,b)=>a.time-b.time);
-  return {name:w.name,x:trials.map(t=>t.time/60),y:trials.map(t=>t.peak),color:w.color,points:true,width:1.2,alpha:.9};
+  return {name:w.name,x:trials.map(t=>t.time/60),eventTimes:trials.map(t=>t.time),y:trials.map(t=>t.peak),color:w.color,points:true,width:1.2,alpha:.9};
  });
  const end=(currentRec()?.t.at(-1)||0)/60;
- chart('evoked-peak-chart',mixed?[]:series,{lo:0,hi:end,zeroLine:true,rightPadding:20,yLabel:units.size===1?'Peak ('+[...units][0]+')':'Peak',xLabel:'Time (min)',empty:mixed?'Use workflows with the same output units':'No complete events'});
+ evokedHitPoints=[];chart('evoked-peak-chart',mixed?[]:series,{lo:0,hi:end,hitPoints:evokedHitPoints,zeroLine:true,rightPadding:20,yLabel:units.size===1?'Peak ('+[...units][0]+')':'Peak',xLabel:'Time (min)',empty:mixed?'Use workflows with the same output units':'No complete events'});
+ evokedPeakCanvas.tabIndex=evokedHitPoints.length?0:-1;evokedPeakCanvas.classList.toggle('has-event-points',!!evokedHitPoints.length);evokedPeakCanvas.title=evokedHitPoints.length?'Click an event point to center it in the comparison window':'';
  const n=rows[0]?.run.metrics.event[kind].trials.length;
  $('evoked-peak-count').textContent=n&&!mixed?n+' events':'';
  $('evoked-peak-note').textContent=mixed?'Mixed units cannot be compared directly.':n?'Peak · 0–'+post+' s after event · baseline-subtracted':'';

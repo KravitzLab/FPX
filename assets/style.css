@@ -297,7 +297,7 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
    raw row on the right, and the mean waveform matches the processed row. */
 .analysis-dashboard .spontaneous-panel{grid-column:2;grid-row:1;align-self:start;display:block}
 .analysis-dashboard .spontaneous-wave-panel{grid-column:2;grid-row:2;align-self:start;min-width:0}
-.analysis-dashboard .spontaneous-wave-panel .spontaneous-wave-heading{height:41px;display:flex;align-items:flex-start}
+.analysis-dashboard .spontaneous-wave-panel .spontaneous-wave-heading{height:24px;display:flex;align-items:flex-start}
 .analysis-dashboard .spontaneous-wave-panel h2{font-size:13px;margin:0}
 .analysis-dashboard .spontaneous-wave-panel #peak-chart{width:100%;height:100%;min-height:0;display:block}
 .analysis-dashboard .legend i.peak-key{width:8px;height:8px;border:1.5px solid var(--danger);background:transparent;border-radius:50%}
@@ -387,7 +387,7 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
  .analysis-dashboard>.card,.evoked-row>.card{padding-top:3px;padding-bottom:3px}
  .analysis-dashboard .chart-container.large{height:clamp(116px,22vh,165px)}
  .analysis-dashboard .chart{height:clamp(105px,19vh,140px)}
- .analysis-dashboard .spontaneous-wave-panel .spontaneous-wave-heading{height:37px}
+ .analysis-dashboard .spontaneous-wave-panel .spontaneous-wave-heading{height:21px}
  .analysis-dashboard .timeline{gap:4px}
 }
 
@@ -487,3 +487,11 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 .analysis-dashboard .legend button{display:inline-flex;align-items:center;gap:3px;border:0;border-radius:3px;background:transparent;color:var(--text);font:inherit;padding:1px 3px;min-width:0;white-space:normal;line-height:1.2}
 .analysis-dashboard .legend button:hover{background:var(--panel2)}
 .analysis-dashboard .legend button[aria-pressed="false"]{opacity:.42;text-decoration:line-through;color:var(--muted)}
+
+/* Overlay only the legend, not the data geometry or axis alignment. */
+.analysis-dashboard .processed-panel #legend{position:absolute;top:8px;left:58px;right:43px;z-index:1;margin:0;padding:0 2px;gap:2px 5px;pointer-events:none;min-height:0}
+.analysis-dashboard .processed-panel #legend button{pointer-events:auto;background:color-mix(in srgb,var(--bg) 78%,transparent)}
+.analysis-dashboard .processed-panel #legend button:hover{background:var(--panel2)}
+#evoked-peak-chart{cursor:default}
+#evoked-peak-chart.has-event-points{cursor:pointer}
+#evoked-peak-chart:focus-visible{outline:1px solid var(--accent2);outline-offset:1px}
