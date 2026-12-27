@@ -223,3 +223,43 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 .usage-switch input:checked::after{transform:translateX(16px)}
 .usage-switch input:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:720px){.brand{gap:6px}.brand .tagline{display:none}}
+
+/* Full-recording raw overview above the shared timeline. */
+.analysis-dashboard .raw-panel{grid-column:1/-1;min-width:0}
+.analysis-dashboard .raw-panel .splithead{justify-content:flex-start;gap:5px 14px}
+.raw-panel .raw-overview-hint{margin-left:auto}
+.analysis-dashboard .raw-panel .raw-channel-legend{margin:0}
+.analysis-dashboard .raw-overview{height:clamp(112px,17vh,160px);position:relative}
+.raw-overview canvas{cursor:crosshair}
+.raw-window-track{position:absolute;left:43px;right:7px;top:19px;bottom:20px;pointer-events:none;overflow:hidden}
+#raw-window{position:absolute;top:0;bottom:0;border:1px solid var(--accent2);background:color-mix(in srgb,var(--accent) 12%,transparent);min-width:2px}
+.awaiting-recording .raw-overview canvas{cursor:default}
+
+/* Keep the recording load controls unmistakable without a blocking modal. */
+.workspace aside .dataset-panel{position:relative;gap:5px 6px;padding:10px 9px;margin:0 -3px 7px;border-radius:8px;border:1px solid var(--border);background:var(--panel)}
+.workspace aside .dataset-panel #drop{grid-column:1/-1;min-height:94px;justify-content:center;padding:10px 5px;margin:0;border-color:var(--muted);background:var(--bg)}
+.workspace aside .dataset-panel #drop:hover,.workspace aside .dataset-panel #drop.drag{border-color:var(--accent2);background:var(--panel2)}
+.workspace aside .dataset-panel #drop:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+.dataset-panel #drop strong{font-size:12px}
+.dataset-panel #drop .upload-icon{font-size:23px}
+.dataset-panel #drop span:last-of-type{font-size:10px}
+.workspace aside .dataset-panel label.inline{grid-column:1/-1;justify-content:flex-end;margin:0 0 1px}
+.workspace aside .dataset-panel .sample-actions button{min-height:32px}
+.load-guide{display:none;grid-column:1/-1;align-items:center;gap:6px;color:var(--accent2);font-size:11px;font-weight:600;line-height:1.3}
+.guide-arrow{display:inline-block;font-size:25px;line-height:1;animation:load-pointer 1.05s ease-in-out infinite}
+@keyframes load-pointer{0%,100%{transform:translateY(-3px)}50%{transform:translateY(3px)}}
+.awaiting-recording .load-guide{display:flex}
+.awaiting-recording .workspace aside .dataset-panel{border-color:var(--accent2);background:color-mix(in srgb,var(--accent) 6%,var(--panel))}
+.awaiting-recording .results,.awaiting-recording .workflow-panel{opacity:.22}
+.results,.workflow-panel{transition:opacity .2s ease}
+.awaiting-recording .workflow-panel:focus-within{opacity:.85}
+@media(max-width:720px){.workspace aside .dataset-panel{margin:0;padding:8px;grid-template-columns:minmax(0,1fr)}.workspace aside .dataset-panel #drop{min-height:90px}.raw-panel .raw-overview-hint{margin-left:0}.analysis-dashboard .raw-overview{height:118px}}
+@media(prefers-reduced-motion:reduce){.guide-arrow{animation:none}.results,.workflow-panel{transition:none}}
+
+/* Match the FPViz header hierarchy; settings stays reachable before loading. */
+.app-header .header-right{display:flex;flex-direction:column;align-items:flex-end;gap:0;text-align:right;line-height:1.35;font-size:11px;color:var(--muted)}
+.source-meta{display:flex;justify-content:flex-end;align-items:center;gap:7px}
+.source-meta .source-link{display:inline-flex;align-items:center;gap:4px;color:var(--text);text-decoration:underline}
+.source-meta .source-link:hover{color:var(--accent2)}
+#settings-drawer{inset:0 auto 0 0;border-left:0;border-right:1px solid var(--border)}
+@media(max-width:720px){.privacy-statement{max-width:235px;font-size:9px}.app-header .header-right{font-size:10px}.source-meta .source-link,.source-meta .version{font-size:10px}.brand{align-self:center}}
