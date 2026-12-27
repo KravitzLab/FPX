@@ -581,3 +581,8 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
  .app-header .header-right{flex:0 1 48%;min-width:0}
  .source-meta{flex-wrap:wrap;justify-content:flex-end}
 }
+
+/* Inactive processing tiles accept clicks even over their disabled settings. */
+.workspace aside #steps .step.disabled:not(.step-filter) .tile-controls{pointer-events:none}
+.workspace aside #steps .step:not(.step-filter) .tile-controls label{cursor:pointer}
+.workspace aside #steps .step:not(.step-filter) .tile-controls input,.workspace aside #steps .step:not(.step-filter) .tile-controls select{cursor:auto}

@@ -89,12 +89,15 @@ function renderWorkflows(reopenFilter=null){
  $('steps').innerHTML=workflowRows(steps);
  $('steps').querySelectorAll('.step').forEach(tile=>{
   const i=+tile.dataset.i,s=steps[i],toggle=()=>{const next=C.toggleStep(wf().steps,i);if(next.error){$('workflow-validation').hidden=false;$('workflow-validation').textContent=next.error;$('workflow-validation').style.color='var(--danger)';return;}structuralEdit(next.steps,next.note);};
-  tile.querySelector('.tile-toggle').onclick=()=>{toggle();$('steps').querySelector('.step[data-i="'+i+'"] .tile-toggle')?.focus({preventScroll:true});};
+  const toggleAndFocus=()=>{toggle();$('steps').querySelector('.step[data-i="'+i+'"] .tile-toggle')?.focus({preventScroll:true});};
+  tile.querySelector('.tile-toggle').onclick=toggleAndFocus;
+  // The tile surface and label text toggle the stage; editing controls and filter popovers do not.
+  tile.onclick=e=>{if(e.target.closest('button,input,select,textarea,a,.filter-popover'))return;e.preventDefault();toggleAndFocus();};
   if(s.type==='filter'){
    const menu=tile.querySelector('.filter-popover'),button=tile.querySelector('.filter-options');
    menu.addEventListener('toggle',()=>{const open=menu.matches(':popover-open');button.setAttribute('aria-expanded',String(open));if(open)positionFilterMenu(menu,button);});
    if(reopenFilter===i){menu.showPopover();positionFilterMenu(menu,button);menu.querySelector('[data-param="mode"]')?.focus({preventScroll:true});}
-  }else tile.onclick=e=>{if(!e.target.closest('button,input,select,label'))toggle();};
+  }
   tile.querySelector('[data-irls-defaults]')?.addEventListener('click',()=>{Object.assign(wf().steps[i].params,{tuning:C.defaults.regress.tuning,iterations:C.defaults.regress.iterations});editNotice='IRLS now uses standard defaults.';renderWorkflows();changed();});
   tile.querySelectorAll('[data-param]').forEach(el=>{
    el.disabled=!s.enabled&&s.type!=='filter';
