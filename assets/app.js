@@ -267,13 +267,13 @@ function renderTrialHeatmap(list,kind){
  note.textContent=total+' trials'+(rows.length<total?' · '+rows.length+' averaged rows':'')+(entries.length>1?' · grouped by recording':'')+' · per-workflow 98th percentile color limit';
 }
 function renderPeakMetrics(list){
- const labels=['Workflow','n','Peaks/min','Prom. SD'];
+ const labels=['Workflow','n','/min','Prom. SD'];
  const rows=runWorkflows.map(w=>({w,q:list.filter(a=>a.workflowId===w.id)})).filter(a=>a.q.length);
  $('peak-metrics').parentElement.hidden=!rows.length;table('peak-metrics',labels,rows.map(({w,q})=>[w.name,q.reduce((n,r)=>n+(r.metrics.peaks.count||0),0),fmt(meanValid(q.map(r=>r.metrics.peaks.rate))),fmt(meanValid(q.map(r=>r.metrics.peaks.prom)))]));
  for(const [i,tr] of Array.from($('peak-metrics').querySelectorAll('tbody tr')).entries())tr.firstElementChild.style.color=rows[i].w.color;
 }
 function renderPlots(){renderTraces();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
- const list=valid,kind=$('event-type').value,ev=curves(list,'event',kind),pk=curves(list,'peak');const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,title:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});chart('peak-chart',pk,{event:true,title:'Mean transient (SD)'});renderPeakMetrics(list);renderTrialHeatmap(list,kind);
+ const list=valid,kind=$('event-type').value,ev=curves(list,'event',kind),pk=curves(list,'peak');const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,title:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});renderPeakMetrics(list);chart('peak-chart',pk,{event:true,title:'Mean transient (SD)'});renderTrialHeatmap(list,kind);
  $('event-note').textContent=(eu.size>1?'Mixed units cannot be averaged. ':'')+'Baseline-subtracted.';$('export-trace').disabled=stale||!valid.length;$('chart-png').disabled=stale||!valid.length;
 }
 $('heatmap-workflow').onchange=renderPlots;
