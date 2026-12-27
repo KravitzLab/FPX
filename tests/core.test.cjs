@@ -197,3 +197,20 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  assert.equal(C.eventStability(ten.map(t=>({...t,peak:t.time<5?-1:2}))).percent,null);
  assert.equal(C.eventStability(ten.map(t=>({...t,peak:2}))).percent,0);}
  console.log('Evoked response stability passed.');
+
+ // The original subtract-only benchmark is preserved, but enabling ΔF/F converts
+ // subtraction to division before processing, including imported legacy workflows.
+ {const original=C.preset('FPViz original'),padded=C.editorSteps(original.steps),bi=padded.findIndex(s=>s.type==='bleach'),di=padded.findIndex(s=>s.type==='dff');
+ assert.equal(padded[bi].params.mode,'subtract');assert.equal(padded[di].enabled,false);
+ const on=C.toggleStep(padded,di);assert.equal(on.error,'');assert(on.note.includes('Divide'));assert.equal(on.steps[bi].params.mode,'divide');assert.equal(padded[bi].params.mode,'subtract');
+ assert.doesNotThrow(()=>C.validateWorkflow({...original,steps:on.steps}));assert(C.run(a,{...original,steps:on.steps}).y.every(Number.isFinite));
+ const invalid=on.steps.map((s,i)=>i===bi?{...s,params:{...s.params,mode:'subtract'}}:s);assert.throws(()=>C.validateWorkflow({...original,steps:invalid}),/Divide bleaching/);
+ const migration=C.compatibleBleaching(invalid);assert(migration.changed);assert.equal(migration.steps[bi].params.mode,'divide');assert.equal(invalid[bi].params.mode,'subtract');assert.equal(C.compatibleBleaching(padded).changed,false);
+ const off=C.toggleStep(on.steps,di);assert.equal(off.steps[bi].params.mode,'divide');assert.equal(off.steps[di].enabled,false);
+ const custom=C.editorSteps([C.step('regress',{method:'irls',tuning:3,iterations:50})]);const irls=custom.find(s=>s.type==='regress');assert.equal(irls.params.tuning,3);assert.equal(irls.params.iterations,50);assert.equal(C.defaults.regress.tuning,1.4);assert.equal(C.defaults.regress.iterations,100);}
+ console.log('ΔF/F bleaching compatibility and IRLS defaults passed.');
+
+ // Keevers 2025: 3 Hz raw-filtered IRLS, fitted ΔF/F, and the paper's RMS-relative null Z.
+ {const w=C.preset('Keevers 2025');assert.deepEqual(w.steps.map(s=>s.type),['filter','regress','dff','z']);assert.equal(w.steps[0].params.cutoff,3);assert.equal(w.steps[1].params.tuning,1.4);assert.equal(w.steps[3].params.mode,'null');
+ const r=C.synthetic({duration:600,rate:20},42),out=C.run(r,w),dff=C.run(r,{...w,steps:w.steps.slice(0,-1)});assert.equal(out.units,'Z');assert.equal(dff.units,'% ΔF/F');const rms=Math.sqrt(C.mean(dff.y.map(v=>v*v)));assert(Math.abs(C.mean(out.y.map(v=>v*v))-1)<1e-10);assert.deepEqual(out.y,dff.y.map(v=>v/rms));assert.deepEqual(C.run(r,{...w,steps:C.editorSteps(w.steps)}).y,out.y);assert(C.analyze(r,out,cfg).event.Cue.n>0);}
+ console.log('Keevers 2025 workflow and null-Z normalization passed.');

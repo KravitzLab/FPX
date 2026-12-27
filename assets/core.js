@@ -1,12 +1,12 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.44';
+const VERSION='0.1.45';
 const QC=typeof module!=='undefined'?require('./fpviz-qc.js'):root.FPVizEngine;
-const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{percentile:25}};
+const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{mode:'percentile',percentile:25}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
 const presetName=name=>name==='FPViz legacy'?'FPViz original':name;
-const preset=(name)=>({name:presetName(name),steps:presetName(name)==='FPViz original'?[step('bleach',{mode:'subtract'}),step('regress'),step('z'),step('filter')]:name==='Direct IRLS'?[step('filter'),step('regress',{method:'irls'}),step('dff'),step('z')]:[step('bleach'),step('filter'),step('regress',{method:name==='Double + IRLS'?'irls':'ols'}),step('dff'),step('z')]});
+const preset=(name)=>({name:presetName(name),steps:presetName(name)==='FPViz original'?[step('bleach',{mode:'subtract'}),step('regress'),step('z'),step('filter')]:name==='Keevers 2025'?[step('filter',{cutoff:3}),step('regress',{method:'irls'}),step('dff'),step('z',{mode:'null'})]:name==='Direct IRLS'?[step('filter'),step('regress',{method:'irls'}),step('dff'),step('z')]:[step('bleach'),step('filter'),step('regress',{method:name==='Double + IRLS'?'irls':'ols'}),step('dff'),step('z')]});
 const mean=N.mean,med=a=>N.medianInPlace(Float64Array.from(a)),sd=a=>N.sampleSD(a,mean(a));
 const range=(a,b,dt)=>Float64Array.from({length:Math.floor((b-a)/dt+1e-7)+1},(_,i)=>a+i*dt);
 const finite=a=>a.every(Number.isFinite),max=a=>a.reduce((v,x)=>Math.max(v,x),-Infinity);
@@ -80,6 +80,13 @@ function groupPositions(steps,indices,from){
  const index=indices[from],valid=allowedPositions(steps,index);
  return indices.map((i,j)=>j).filter(j=>valid.includes(indices[j])&&!orderError(reorderedGroup(steps,indices,from,j)));
 }
+// Subtraction removes the positive baseline needed by ΔF/F. When editing
+// or migrating a workflow, make the correction compatible before processing.
+function compatibleBleaching(steps){
+ const incompatible=Array.isArray(steps)&&steps.some(s=>s?.type==='dff'&&s.enabled)&&steps.some(s=>s?.type==='bleach'&&s.params?.mode==='subtract');
+ if(!incompatible)return {steps,changed:false};
+ return {steps:steps.map(s=>s.type==='bleach'&&s.params?.mode==='subtract'?{...s,params:{...s.params,mode:'divide'}}:s),changed:true};
+}
 function editorSteps(steps){
  const result=steps.map(s=>{const params={...defaults[s.type],...s.params};if(s.type==='bleach'||s.type==='z'){delete params.start;delete params.end;}return {...s,params};});
  for(const type of ['bleach','regress','dff','z']){
@@ -97,7 +104,7 @@ function editorSteps(steps){
   else if(spare>0){padded.push({...step('filter'),enabled:false});spare--;}
   if(gap<gaps.main.length)padded.push(result[gaps.main[gap]]);
  }
- return padded;
+ return compatibleBleaching(padded).steps;
 }
 function hadTimeRange(steps){return steps.some(s=>['bleach','z'].includes(s.type)&&(Number(s.params?.start||0)!==0||Number(s.params?.end||0)!==0));}
 function toggleStep(steps,index){
@@ -113,17 +120,20 @@ function toggleStep(steps,index){
   const i=next.findIndex((v,i)=>i<index&&v.type==='regress');
   if(i>=0){next[i]={...next[i],enabled:true};note='Regression also turned on (required by ΔF/F).';}
  }
- const error=orderError(next);return {steps:error?steps:next,error,note:error?'':note};
+ const compatible=compatibleBleaching(next);
+ if(compatible.changed)note=[note,'Bleaching correction switched to Divide (required by ΔF/F).'].filter(Boolean).join(' ');
+ const error=orderError(compatible.steps);return {steps:error?steps:compatible.steps,error,note:error?'':note};
 }
 function validateWorkflow(w){
  if(!w||typeof w.name!=='string'||!Array.isArray(w.steps)||!w.steps.length||w.steps.length>25)throw Error('Invalid workflow');
+ if(w.steps.some(s=>s?.type==='dff'&&s.enabled)&&w.steps.some(s=>s?.type==='bleach'&&s.enabled&&s.params?.mode==='subtract'))throw Error('ΔF/F requires Divide bleaching correction (or no bleaching).');
  let single=false,fit=false,physical=false,normalized=false;
  for(const s of w.steps){if(!defaults[s.type]||typeof s.enabled!=='boolean'||!s.params)throw Error('Invalid workflow step');if(!s.enabled)continue;
   const p={...defaults[s.type],...s.params};
   if(s.type==='bleach'){if(single||normalized)throw Error('Bleaching correction must precede regression and Z-score');if(!['single','double'].includes(p.model)||!['divide','subtract'].includes(p.mode))throw Error('Invalid bleaching option');}
   if(s.type==='regress'){if(single||normalized)throw Error('Reference regression needs two unnormalized channels');single=true;fit=true;if(!['ols','irls','lowess'].includes(p.method))throw Error('Invalid regression method');if(!(p.tuning>=.5&&p.tuning<=10&&Number.isInteger(p.iterations)&&p.iterations>=1&&p.iterations<=500))throw Error('IRLS: tuning 0.5–10, iterations 1–500');}
   if(s.type==='dff'){if(!fit||normalized||physical)throw Error('ΔF/F requires a preceding regression and must precede Z-score');physical=true;if(!['prediction','median'].includes(p.mode))throw Error('Invalid ΔF/F denominator');}
-  if(s.type==='z'){if(normalized)throw Error('Use one Z-score step');single=true;normalized=true;if(!(p.percentile>0&&p.percentile<=100))throw Error('Z-score percentile must be >0 and ≤100');}
+  if(s.type==='z'){if(normalized)throw Error('Use one Z-score step');single=true;normalized=true;if(!['percentile','null'].includes(p.mode))throw Error('Invalid Z-score mode');if(p.mode==='percentile'&&!(p.percentile>0&&p.percentile<=100))throw Error('Z-score percentile must be >0 and ≤100');}
   if(s.type==='filter'){if(!['low','high','band'].includes(p.mode)||!Number.isInteger(p.order)||p.order<1||p.order>4||!(p.cutoff>0)||!(p.high>0)||(p.mode==='band'&&p.high<=p.cutoff))throw Error('Filter: valid cutoffs and order 1–4 required');}
  }
  return true;
@@ -163,7 +173,7 @@ function irls(x,y,tuning,limit){
  }
  return {estimated:u.map(z=>ym+a+b*z),converged,iterations:k};
 }
-function zscore(t,y,p){if(t.length<12)throw Error('Recording has fewer than 12 samples');const v=y.slice(),q=N.quantileInPlace(v,p.percentile/100),base=y.filter(x=>x<=q),avg=mean(base),s=sd(base);if(!(s>0))throw Error('Baseline SD is zero');return y.map(x=>(x-avg)/s);}
+function zscore(t,y,p){if(t.length<12)throw Error('Recording has fewer than 12 samples');if(p.mode==='null'){const rms=Math.sqrt(mean(y.map(v=>v*v)));if(!(rms>0)||!Number.isFinite(rms))throw Error('Null-Z requires a finite nonzero RMS');return y.map(v=>v/rms);}const v=y.slice(),q=N.quantileInPlace(v,p.percentile/100),base=y.filter(x=>x<=q),avg=mean(base),s=sd(base);if(!(s>0))throw Error('Baseline SD is zero');return y.map(x=>(x-avg)/s);}
 function corr(a,b){try{return N.regression(a,b).r;}catch{return NaN;}}
 function run(rec,w,onProgress){
  validateWorkflow(w);const {t,rate}=rec;let y=rec.y.slice(),x=rec.x.slice(),prediction=null,physical=null,units='AU',single=false,warning=[],traceStages=[],qcInput=null;const base=med(y);
@@ -283,5 +293,5 @@ function niceAxis(min,max,target=4,expand=false){
  const ticks=[];for(let i=Math.ceil(lo/step-1e-9),end=Math.floor(hi/step+1e-9);i<=end&&ticks.length<50;i++)ticks.push(i*step||0);
  return {lo,hi,step,ticks};
 }
-const api={VERSION,niceAxis,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,eventStability,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
+const api={VERSION,niceAxis,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,compatibleBleaching,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,eventStability,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);

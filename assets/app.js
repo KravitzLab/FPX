@@ -1,17 +1,34 @@
 'use strict';
 const C=FPXCore,I=FPXImport,$=id=>document.getElementById(id),uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2),clone=x=>JSON.parse(JSON.stringify(x)),palette=['#38ad86','#c4a6ff','#659df0','#e8b45e','#ef766f','#7dded1','#cc8be0','#a7ba6a'];
-const make=(name,i)=>({...C.preset(name),steps:C.editorSteps(C.preset(name).steps),id:uid(),selected:i!==3,color:palette[i]});
-const presetNames=['FPViz original','Double + OLS','Double + IRLS','Direct IRLS'];
+const make=(name,i)=>({...C.preset(name),steps:C.editorSteps(C.preset(name).steps),id:uid(),selected:true,color:palette[i===1?2:i%palette.length]});
+const presetNames=['FPViz original','Keevers 2025'],retiredPresetNames=['Double + OLS','Double + IRLS','Direct IRLS'],DEFAULT_PRESET_SET=2;
 let migrationNotice='',editNotice='';
 const defaultPeakThreshold=1.5;let peakThreshold=defaultPeakThreshold,peakThresholdFrame=0;
 const colorValue=(value,fallback)=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)?value.toLowerCase():fallback;let legendKey="";
 let workflows=presetNames.map(make),active=workflows[1].id,records=[],results=[],baseResults=[],runWorkflows=[],runRecords=[],worker=null,busy=false,dirty=false;
-try{const data=JSON.parse(localStorage.getItem('fpx-workflows-v1')||'null');if(data?.workflows?.length){data.workflows.forEach(C.validateWorkflow);if(data.workflows.some(w=>C.hadTimeRange(w.steps)))migrationNotice='Previous fit/baseline windows removed: full recordings are now used.';workflows=data.workflows.map((w,i)=>({...w,color:colorValue(w.color,palette[i%palette.length]),selected:w.selected!==false,name:w.name==='FPViz legacy'?'FPViz original':w.name,steps:C.editorSteps(w.steps)}));active=workflows.some(w=>w.id===data.active)?data.active:workflows[0].id;}}catch{}
+function isRetiredDefault(w){
+ if(!retiredPresetNames.includes(w.name))return false;
+ const signature=steps=>JSON.stringify(C.editorSteps(steps).map(s=>[s.type,s.enabled,Object.entries(s.params).sort(([a],[b])=>a.localeCompare(b))]));
+ return signature(w.steps)===signature(C.preset(w.name).steps);
+}
+function migratePresetSet(items){
+ const remaining=items.filter(w=>!isRetiredDefault(w)),used=new Set(),builtins=presetNames.map((name,i)=>{const previous=remaining.find(w=>w.name===name&&!used.has(w.id));if(previous){used.add(previous.id);return previous;}return make(name,i);});
+ return [...builtins,...remaining.filter(w=>!used.has(w.id))];
+}
+function migrateWorkflows(items,source){
+ const notes=[];
+ if(items.some(w=>C.hadTimeRange(w.steps)))notes.push(source+' fit/baseline windows removed: full recordings are now used.');
+ if(items.some(w=>C.compatibleBleaching(w.steps).changed))notes.push(source+' bleaching correction switched to Divide in ΔF/F workflows.');
+ const migrated=items.map(w=>({...w,steps:C.compatibleBleaching(w.steps).steps}));migrated.forEach(C.validateWorkflow);
+ if(notes.length)migrationNotice=notes.join(' ');
+ return migrated;
+}
+try{const data=JSON.parse(localStorage.getItem('fpx-workflows-v1')||'null');if(data?.workflows?.length){workflows=migrateWorkflows(data.workflows,'Saved').map((w,i)=>({...w,color:colorValue(w.color,palette[i%palette.length]),selected:w.selected!==false,name:w.name==='FPViz legacy'?'FPViz original':w.name,steps:C.editorSteps(w.steps)}));if(data.presetSet!==DEFAULT_PRESET_SET){workflows=migratePresetSet(workflows);migrationNotice=[migrationNotice,'Default presets updated; edited workflows kept.'].filter(Boolean).join(' ');}active=workflows.some(w=>w.id===data.active)?data.active:workflows[1]?.id??workflows[0].id;if(migrationNotice)localStorage.setItem('fpx-workflows-v1',JSON.stringify({workflows,active,presetSet:DEFAULT_PRESET_SET}));}}catch{}
 const wf=()=>workflows.find(w=>w.id===active),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),fmt=(x,d=2)=>Number.isFinite(x)?x.toFixed(d):'—',duration=s=>s>=3600?Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0'):Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 function status(s,type='',detail=s){const el=$('status');el.className='status '+type;el.textContent=s;el.title=detail;el.setAttribute('aria-label',detail);el.dataset.state=type;const bar=$('processing-progress');if(type==='updating')bar.hidden=false;else resetProgress();}
 function resetProgress(){const bar=$('processing-progress');bar.hidden=true;bar.removeAttribute('value');}
 function setProcessingProgress(done,total){if(total>0){const bar=$('processing-progress');bar.max=total;bar.value=Math.min(total,done);}}
-function saveWorkflows(){dirty=true;try{localStorage.setItem('fpx-workflows-v1',JSON.stringify({workflows,active}));}catch{}}
+function saveWorkflows(){dirty=true;try{localStorage.setItem('fpx-workflows-v1',JSON.stringify({workflows,active,presetSet:DEFAULT_PRESET_SET}));}catch{}}
 function changed(){saveWorkflows();validate();queueComparison();}
 const stepNames={bleach:'Bleaching',filter:'Filter',regress:'Regression',dff:'ΔF/F',z:'Z-score'};
 function structuralEdit(steps,note=''){const error=C.orderError(steps);if(error){$('workflow-validation').hidden=false;$('workflow-validation').textContent=error;$('workflow-validation').style.color='var(--danger)';return false;}editNotice=note;wf().steps=steps;renderWorkflows();changed();return true;}
@@ -50,11 +67,11 @@ function workflowRows(steps){
 const select=(key,val,options,label)=>'<label>'+label+'<select data-param="'+key+'">'+options.map(([v,l])=>'<option value="'+esc(v)+'" '+(String(v)===String(val)?'selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>';
 const num=(key,val,label,min,max,step)=>'<label>'+label+'<input data-param="'+key+'" type="number" value="'+esc(val)+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>';
 function controls(s){const p={...C.defaults[s.type],...s.params};switch(s.type){
- case 'bleach':return '<div class="fields two">'+select('model',p.model,[['single','Single'],['double','Double']],'Fit')+select('mode',p.mode,[['divide','Divide'],['subtract','Subtract']],'Correction')+'</div>';
+ case 'bleach':return '<div class="fields two">'+select('model',p.model,[['single','Single'],['double','Double']],'Fit')+select('mode',p.mode,wf().steps.some(s=>s.type==='dff'&&s.enabled)?[['divide','Divide']]:[['divide','Divide'],['subtract','Subtract']],'Correction')+'</div>';
  case 'filter':return select('mode',p.mode,[['low','Low-pass'],['high','High-pass'],['band','Band-pass']],'Type')+'<div class="fields two">'+num('cutoff',p.cutoff,p.mode==='band'?'Low (Hz)':'Cutoff (Hz)',.001,10000,.1)+num('order',p.order,'Order',1,4,1)+'</div>'+(p.mode==='band'?num('high',p.high,'High (Hz)',.001,10000,.1):'');
- case 'regress':return select('method',p.method,[['ols','OLS'],['irls','IRLS · Tukey'],['lowess','LOWESS']],'Method')+(p.method==='irls'?'<div class="fields two">'+num('tuning',p.tuning,'Tuning c',.5,10,.1)+num('iterations',p.iterations,'Iterations',1,500,1)+'</div>':'');
+ case 'regress':return select('method',p.method,[['ols','OLS'],['irls','IRLS · Tukey'],['lowess','LOWESS']],'Method')+(p.method==='irls'&&(p.tuning!==C.defaults.regress.tuning||p.iterations!==C.defaults.regress.iterations)?'<div class="hint irls-legacy">Custom IRLS: c='+esc(p.tuning)+', max '+esc(p.iterations)+' iterations <button type="button" data-irls-defaults>Use defaults</button></div>':'');
  case 'dff':return select('mode',p.mode,[['prediction','Predicted F₀ (t)'],['median','Median F₀']],'Denominator');
- case 'z':return num('percentile',p.percentile,'Bottom percentile (%)',.1,100,1);
+ case 'z':return select('mode',p.mode,[['percentile','Baseline Z'],['null','Null-Z']],'Method')+(p.mode==='null'?'':num('percentile',p.percentile,'Bottom percentile (%)',.1,100,1));
  }}
 function renderWorkflows(reopenFilter=null){
  $('workflow-list').innerHTML=workflows.map(w=>'<div class="workflow-chip '+(w.id===active?'active':'')+'"><button type="button" class="workflow-eye" data-visibility="'+esc(w.id)+'" aria-pressed="'+w.selected+'" aria-label="Show '+esc(w.name)+'"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1.5 10s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S1.5 10 1.5 10Z"/><circle cx="10" cy="10" r="2.5"/><path class="eye-slash" d="M3 3l14 14"/></svg></button><input class="workflow-color" type="color" data-color="'+esc(w.id)+'" value="'+esc(w.color)+'" aria-label="Color for '+esc(w.name)+'" title="Change workflow color"><button data-edit="'+esc(w.id)+'">'+esc(w.name)+'</button><span class="workflow-qc qc-score unscored" data-qc-id="'+esc(w.id)+'" hidden></span></div>').join('');
@@ -77,6 +94,7 @@ function renderWorkflows(reopenFilter=null){
    menu.addEventListener('toggle',()=>{const open=menu.matches(':popover-open');button.setAttribute('aria-expanded',String(open));if(open)positionFilterMenu(menu,button);});
    if(reopenFilter===i){menu.showPopover();positionFilterMenu(menu,button);menu.querySelector('[data-param="mode"]')?.focus({preventScroll:true});}
   }else tile.onclick=e=>{if(!e.target.closest('button,input,select,label'))toggle();};
+  tile.querySelector('[data-irls-defaults]')?.addEventListener('click',()=>{Object.assign(wf().steps[i].params,{tuning:C.defaults.regress.tuning,iterations:C.defaults.regress.iterations});editNotice='IRLS now uses standard defaults.';renderWorkflows();changed();});
   tile.querySelectorAll('[data-param]').forEach(el=>{
    el.disabled=!s.enabled&&s.type!=='filter';
    const update=()=>{if(el.type==='number'&&!validNumber(el)){queueComparison();return;}editNotice='';wf().steps[i].params[el.dataset.param]=el.type==='number'?Number(el.value):el.value;if(['method','mode'].includes(el.dataset.param))renderWorkflows(s.type==='filter'?i:null);else if(s.type==='filter')updateFilterButton(tile,wf().steps[i]);changed();};
@@ -125,20 +143,20 @@ function renameWorkflow(button){
  input.onkeydown=e=>{if(e.key==='Escape'){cancelled=true;input.blur()}else if(e.key==='Enter')input.blur()};
  input.onblur=()=>{if(!cancelled)w.name=input.value.trim()||'Untitled';renderWorkflows();if(!cancelled)changed()};input.focus();input.select();
 }
-$('new-workflow').onclick=()=>{const w={...C.preset('Double + OLS'),steps:C.editorSteps(C.preset('Double + OLS').steps),name:'Workflow '+(workflows.length+1),id:uid(),selected:true,color:palette[workflows.length%palette.length]};workflows.push(w);active=w.id;renderWorkflows();changed()};
+$('new-workflow').onclick=()=>{const w={...C.preset('Double + OLS'),steps:C.editorSteps(C.preset('Double + OLS').steps),name:'Workflow '+(workflows.length+1),id:uid(),selected:true,color:palette.find(c=>!workflows.some(w=>w.color===c))??palette[workflows.length%palette.length]};workflows.push(w);active=w.id;renderWorkflows();changed()};
 $('duplicate-workflow').onclick=()=>{const w={...clone(wf()),id:uid(),name:wf().name+' copy',color:palette[workflows.length%palette.length],selected:true};workflows.push(w);active=w.id;renderWorkflows();changed()};
 $('delete-workflow').onclick=()=>{if(workflows.length>1){workflows=workflows.filter(w=>w.id!==active);active=workflows[0].id;renderWorkflows();changed()}};
 $('restore-defaults').onclick=()=>{
  const previous=workflows.slice(),used=new Set();
  workflows=presetNames.map((name,i)=>{const existing=previous.find(w=>w.name===name&&!used.has(w.id));if(existing)used.add(existing.id);const preset=make(name,i);if(existing)preset.id=existing.id;return preset;});
- workflows.push(...previous.filter(w=>!used.has(w.id)).map(w=>({...w,selected:false})));
+ workflows.push(...previous.filter(w=>!used.has(w.id)&&!isRetiredDefault(w)).map(w=>({...w,selected:false})));
  active=workflows[1].id;editNotice='';
  for(const [id,val] of Object.entries({window:'60','play-speed':'20','time-slider':0}))$(id).value=val;
  pausePlayback();setPeakThreshold(defaultPeakThreshold);refreshTransientResults();renderWorkflows();renderPlots();changed();
 };
 function download(name,data,type='text/plain'){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 $('export-workflow').onclick=()=>download('FPX-workflows.json',JSON.stringify({format:'FPX',version:C.VERSION,workflows},null,2),'application/json');
-$('import-workflow').onclick=()=>$('workflow-file').click();$('workflow-file').onchange=async()=>{try{const x=JSON.parse(await $('workflow-file').files[0].text()),arr=Array.isArray(x)?x:x.workflows||[x];if(!arr.length||arr.length>32)throw Error('Import 1–32 workflows');arr.forEach(C.validateWorkflow);if(arr.some(w=>C.hadTimeRange(w.steps)))migrationNotice='Imported fit/baseline windows removed: full recordings are now used.';const imported=arr.map((w,i)=>({name:w.name==='FPViz legacy'?'FPViz original':w.name.slice(0,60),steps:C.editorSteps(w.steps),id:uid(),selected:w.selected!==false,color:colorValue(w.color,palette[(workflows.length+i)%palette.length])}));workflows.push(...imported);active=imported[0].id;renderWorkflows();changed();status('Imported '+imported.length+' workflows.','ok');}catch(e){status('Workflow import: '+e.message,'error')}finally{$('workflow-file').value='';}};
+$('import-workflow').onclick=()=>$('workflow-file').click();$('workflow-file').onchange=async()=>{try{const x=JSON.parse(await $('workflow-file').files[0].text()),arr=Array.isArray(x)?x:x.workflows||[x];if(!arr.length||arr.length>32)throw Error('Import 1–32 workflows');const imported=migrateWorkflows(arr,'Imported').map((w,i)=>({name:w.name==='FPViz legacy'?'FPViz original':w.name.slice(0,60),steps:C.editorSteps(w.steps),id:uid(),selected:w.selected!==false,color:colorValue(w.color,palette[(workflows.length+i)%palette.length])}));workflows.push(...imported);active=imported[0].id;renderWorkflows();changed();status('Imported '+imported.length+' workflows.','ok');}catch(e){status('Workflow import: '+e.message,'error')}finally{$('workflow-file').value='';}};
 const sampleCount=10;
 let loadEpoch=0,nextSample=1+Math.floor(Math.random()*sampleCount);
 const sampleCache=new Map();
@@ -335,6 +353,7 @@ function chart(id,series,opt={}){
 function curves(list,field,kind){const rr=[];for(const w of runWorkflows){const q=list.filter(a=>a.workflowId===w.id).map(a=>field==='event'?a.metrics.event[kind]:a.metrics.peaks).filter(a=>a&&(field==='event'?a.curve:a.shape));if(!q.length)continue;const units=new Set(list.filter(a=>a.workflowId===w.id).map(a=>a.metrics.units));const arr=q[0].rel.map((_,i)=>q.reduce((s,a)=>s+(field==='event'?a.curve[i]:a.shape[i]),0)/q.length);rr.push({x:q[0].rel,y:arr,color:w.color,name:w.name,units:[...units].join('/')});}return rr;}
 const normalizedCache=new WeakMap();
 const visibleRuns=list=>list.filter(r=>workflows.some(w=>w.id===r.workflowId&&w.selected));
+const differentZScales=list=>new Set(list.filter(r=>r.metrics?.units==='Z').map(r=>runWorkflows.find(w=>w.id===r.workflowId)?.steps.find(s=>s.type==='z'&&s.enabled)?.params.mode??'percentile')).size>1;
 function renderLegend(legend){
  const key=JSON.stringify(legend.map(w=>[w.id,w.name,w.color]));
  if(key!==legendKey){
@@ -358,7 +377,7 @@ function renderTraces(){
  const units=new Set(visible.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,peaks:a.metrics.peaks.indices}));
  chart('trace-chart',processed,{lo,hi,markers,showPeaks:true,rightPadding:43,yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
- $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';
+ $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':differentZScales(visible)?'Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'';
 }
 function renderEventPeak(list,kind){
  const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).filter(({run})=>run?.metrics.event[kind]?.trials?.length).map(({w,run})=>({w,units:run.metrics.units,summary:run.metrics.event[kind].stability??C.eventStability(run.metrics.event[kind].trials)}));
@@ -496,7 +515,7 @@ $('peak-threshold').oninput=e=>{setPeakThreshold(+e.target.value);if(!peakThresh
 $('peak-threshold').onchange=()=>{if(peakThresholdFrame){cancelAnimationFrame(peakThresholdFrame);updatePeakThreshold();}};
 function renderPlots(){updateWorkflowScores();renderTraces();renderRaw();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
  const list=visibleRuns(valid),kind=$('event-type').value,ev=curves(list,'event',kind);const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,yLabel:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',xLabel:'Time (s)',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});renderRecordingMetrics();renderSpontaneous(list);renderEventPeak(list,kind);
- $('event-note').textContent=(eu.size>1?'Mixed units cannot be averaged. ':'')+'Baseline-subtracted.';
+ $('event-note').textContent=(eu.size>1?'Mixed units cannot be averaged. ':'')+'Baseline-subtracted.'+(differentZScales(list)?' Z scales differ by workflow.':'');
 }
 function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.peaks.rise,m?.peaks.fall,m?.qc?.value,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late,m?.peaks.count,v?.stability?.first,v?.stability?.last,v?.stability?.delta,v?.stability?.percent];}
 const columns=['Events','Evoked peak','Evoked effect','Early response','Late response','Peaks/min','Prom. SD','Rise (s)','Fall (s)','FPViz QC*','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained','Spontaneous peaks','First 5 mean trial peak','Last 5 mean trial peak','Last − first mean trial peak','Evoked peak change (%)'];

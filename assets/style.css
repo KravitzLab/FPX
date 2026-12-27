@@ -517,3 +517,16 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 .workflow-color::-moz-color-swatch{border:1px solid var(--border);border-radius:3px}
 .workflow-chip.workflow-hidden [data-edit]{opacity:.55}
 .workspace aside .workflow-chip .workflow-color:focus-visible,.workspace aside .workflow-chip .workflow-eye:focus-visible{outline:1px solid var(--accent2)}
+
+/* An explicit reset only for older workflows with custom IRLS parameters. */
+.workspace aside #steps .irls-legacy{grid-column:1/-1;color:var(--muted);font-size:10px;line-height:1.3}
+.workspace aside #steps .irls-legacy button{border:0;background:transparent;color:var(--accent2);padding:1px 3px;font-size:10px;text-decoration:underline;white-space:nowrap}
+
+/* A little more vertical space for workflow editing and selection. */
+.workspace aside .workflow-list{gap:4px}
+.workspace aside .workflow-chip{padding:4px 3px;min-height:30px}
+.workspace aside #steps{gap:8px}
+.workspace aside #steps .step:not(.filter-compact){padding:8px 7px 9px}
+.workspace aside #steps .step:not(.filter-compact) .tile-toggle{padding:2px 0 5px}
+.workspace aside #steps .step:not(.filter-compact) .tile-controls{gap:5px}
+.workspace aside #steps .tile-controls input,.workspace aside #steps .tile-controls select{min-height:24px}
