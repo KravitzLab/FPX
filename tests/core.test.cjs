@@ -8,3 +8,15 @@ const t=Float64Array.from({length:1000},(_,i)=>i===0?1:1);const h=C.filt(t,20,{m
 const csv='Time_ms,Fluorescence,Isosbestic,Event_cue\n'+Array.from({length:100},(_,i)=>[i*50,1+Math.sin(i/10),1+Math.cos(i/10),i===30?1:0].join(',')).join('\n');const rec=I.parseCSV(csv,'test.csv');assert(Math.abs(rec.rate-20)<1e-9);assert.deepEqual(rec.events.cue,[1.5]);assert.equal(rec.t.length,100);
 for(let i=1;i<=3;i++){const file=fs.readFileSync(__dirname+'/../samples/mason-'+i+'.gz.b64','utf8'),raw=zlib.gunzipSync(Buffer.from(file,'base64')).toString();const r=I.parseCSV(raw,'Mason '+i,'s');assert(r.t.length>10000);assert(Object.values(r.events).flat().length>=5);for(const n of ['FPViz legacy','Double + OLS','Double + IRLS'])assert(C.run(r,C.preset(n)).y.every(Number.isFinite));}
 console.log('Core, import, sample and pipeline tests passed.');
+
+
+// Worker subset scheduling: a changed workflow must not rerun unrelated pairs.
+{
+ const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path'),sent=[],called=[];
+ const self={postMessage:m=>sent.push(m)};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets/worker.js'),'utf8'),{self,importScripts(){},FPXCore:{run(r,w){called.push([r.id,w.id]);return {y:[1]};},analyze(){return {warning:[]};}}});
+ self.onmessage({data:{records:[{id:'r1'},{id:'r2'}],workflows:[{id:'w1'},{id:'w2'}],cfg:{},jobs:[{recordId:'r1',workflowId:'w2'},{recordId:'r2',workflowId:'w1'}]}});
+ require('node:assert/strict').deepEqual(called,[['r1','w2'],['r2','w1']]);
+ require('node:assert/strict').equal(sent[1].total,2);require('node:assert/strict').equal(sent[2].type,'complete');
+ console.log('Selective worker jobs passed.');
+}
