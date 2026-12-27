@@ -392,13 +392,10 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
  .analysis-dashboard .timeline{gap:4px}
 }
 
-/* Playful geometric exchange-style wordmark; the name remains FPX. */
+/* Distinct FPX identity: bold lettering and a geometric dual-channel trace. */
 .brand .fpx-wordmark{display:inline-flex;align-items:center;gap:7px;font-family:Arial,Helvetica,sans-serif;font-size:29px;font-weight:900;letter-spacing:-1px;line-height:1;color:#f7f8fa;white-space:nowrap}
 html[data-theme=light] .brand .fpx-wordmark{color:#101820}
-.fpx-mark{position:relative;display:inline-block;width:31px;height:24px;flex:none}
-.fpx-mark i{position:absolute;display:block;height:6px}
-.fpx-mark i:nth-child(1){left:8px;top:0;width:22px;background:#00a9c1}
-.fpx-mark i:nth-child(2){left:0;top:9px;width:6px;background:#38c5d9}
-.fpx-mark i:nth-child(3){left:8px;top:9px;width:16px;background:#38c5d9}
-.fpx-mark i:nth-child(4){left:8px;top:18px;width:6px;background:#ade6f0}
-@media(max-width:720px){.brand .fpx-wordmark{font-size:25px;gap:5px}.fpx-mark{transform:scale(.85);transform-origin:left center;margin-right:-4px}}
+.brand .fpx-wordmark .fpx-letters{color:inherit}
+.brand .fpx-wordmark .fpx-x{color:var(--accent2)}
+.fpx-mark{display:block;width:30px;height:30px;flex:none}
+@media(max-width:720px){.brand .fpx-wordmark{font-size:25px;gap:5px}.fpx-mark{width:25px;height:25px}}
