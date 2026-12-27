@@ -119,7 +119,7 @@ $('change-recording').onclick=()=>showLoadControls($('load-controls').hidden);
 $('repeat-recording').onclick=()=>{const r=currentRec();if(r?.source==='KravitzLab example')$('sample').click();else if(r?.source==='synthetic')$('synthetic').click();};
 function renderRecords(){
  const r=currentRec(),el=$('recording-info');el.hidden=!r;document.body.classList.toggle('awaiting-recording',!r);$('change-recording').hidden=!r;showLoadControls(!r);const repeat=$('repeat-recording');repeat.hidden=!r||!['KravitzLab example','synthetic'].includes(r.source);repeat.title=repeat.ariaLabel=r?.source==='synthetic'?'Generate another synthetic recording':'Load next KravitzLab example';
- $('recording-name').textContent=r?.name||'';$('recording-meta').textContent=r?duration(r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz'+(r.timeUnit?' · '+r.timeUnit+' input':'')+' · '+Object.values(r.events).flat().length+' events':'';
+ $('recording-name').textContent=r?.name||'';$('recording-meta').textContent=r?duration(r.source==='synthetic'?r.config.duration:r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz'+(r.timeUnit?' · '+r.timeUnit+' input':'')+' · '+Object.values(r.events).flat().length+' events':'';
  el.title=r?.note||'';updateEventTypes();
 }
 $('clear-recordings').onclick=()=>{++loadEpoch;loadStatus();setRecording(null)};
@@ -134,7 +134,8 @@ async function example(n){
  return sampleCache.get(n);
 }
 $('sample').onclick=async()=>{const token=++loadEpoch,n=nextSample;nextSample=n%sampleCount+1;loadStatus('Loading example '+n+'…');try{const r=await example(n);if(token!==loadEpoch)return;setRecording(r);loadStatus()}catch(e){if(token===loadEpoch)loadStatus(e.message,true)}};
-const synFields=[['duration','Duration (s)',540,60,3600,10],['rate','Sampling (Hz)',20,5,130,1],['seed','Seed',42,1,1000000,1],['bleach','Bleaching amplitude',.65,0,2,.05],['mismatch','Bleaching mismatch',.3,0,1,.05],['motion','Motion amplitude',.035,0,.2,.005],['noise','Detector noise',.003,0,.1,.001],['degrade','Progressive degradation',.3,0,.8,.05],['coupling','Cue-motion coupling',.5,0,2,.1],['biologicalDecline','True biological decline',0,0,.9,.05]];
+$('sample-refresh').onclick=()=>$('sample').click();
+const synFields=[['duration','Duration (s)',3600,60,3600,10],['rate','Sampling (Hz)',20,5,130,1],['seed','Seed',42,1,1000000,1],['bleach','Bleaching amplitude',.65,0,2,.05],['mismatch','Bleaching mismatch',.3,0,1,.05],['motion','Motion amplitude',.035,0,.2,.005],['noise','Detector noise',.003,0,.1,.001],['degrade','Progressive degradation',.3,0,.8,.05],['coupling','Cue-motion coupling',.5,0,2,.1],['biologicalDecline','True biological decline',0,0,.9,.05]];
 let synConfig=Object.fromEntries(synFields.map(([k,l,v])=>[k,v]));
 $('synthetic-fields').innerHTML=synFields.map(([k,l,v,min,max,step])=>'<label>'+l+'<input id="syn-'+k+'" type="number" value="'+v+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>').join('');
 function generateSynthetic(p){try{const r=C.synthetic(p,p.seed);++loadEpoch;synConfig={...p};setRecording(r);loadStatus();return true}catch(e){loadStatus(e.message,true);return false}}

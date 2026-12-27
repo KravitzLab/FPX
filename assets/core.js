@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.29';
+const VERSION='0.1.30';
 const QC=typeof module!=='undefined'?require('./fpviz-qc.js'):root.FPVizEngine;
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{percentile:25}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
@@ -240,10 +240,10 @@ function rng(seed){let a=seed|0;return ()=>{a|=0;a=a+0x6D2B79F5|0;let x=Math.imu
 // underlying generator still accepts exact settings and a reproducible seed.
 function randomSyntheticConfig(seed){
  const random=rng(seed^0x51f15e),between=(a,b)=>Math.round((a+(b-a)*random())*10000)/10000;
- return {duration:540,rate:20,seed,bleach:between(.15,1.05),mismatch:between(.02,.65),motion:between(.003,.075),noise:between(.001,.009),degrade:between(0,.55),coupling:between(0,1.3),biologicalDecline:between(0,.3)};
+ return {duration:3600,rate:20,seed,bleach:between(.15,1.05),mismatch:between(.02,.65),motion:between(.003,.075),noise:between(.001,.009),degrade:between(0,.55),coupling:between(0,1.3),biologicalDecline:between(0,.3)};
 }
 function synthetic(opts={},seed=42){
- const p={duration:540,rate:20,bleach:.65,mismatch:.3,motion:.035,noise:.003,degrade:.3,coupling:.5,biologicalDecline:0,seed,...opts},rnd=rng(seed),r=+p.rate,n=Math.round(p.duration*r);if(n<100||n>500000||!(r>4))throw Error('Synthetic size or rate out of range');
+ const p={duration:3600,rate:20,bleach:.65,mismatch:.3,motion:.035,noise:.003,degrade:.3,coupling:.5,biologicalDecline:0,seed,...opts},rnd=rng(seed),r=+p.rate,n=Math.round(p.duration*r);if(n<100||n>500000||!(r>4))throw Error('Synthetic size or rate out of range');
  const t=range(0,(n-1)/r,1/r),y=new Float64Array(n),x=y.slice(),truth=y.slice(),move=y.slice(),ev=[],sp=[];
  const gaussian=()=>Math.sqrt(-2*Math.log(Math.max(rnd(),1e-12)))*Math.cos(2*Math.PI*rnd());let m=0;for(let i=0;i<n;i++){m=.94*m+.34*gaussian();move[i]=p.motion*m;}
  function add(arr,e,amp,rise,decay){for(let i=Math.max(0,Math.ceil(e*r));i<Math.min(n,(e+8)*r);i++){const d=t[i]-e;arr[i]+=amp*(1-Math.exp(-d/rise))*Math.exp(-d/decay);}}

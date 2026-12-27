@@ -105,10 +105,7 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 [hidden]{display:none!important}
 .dataset-panel h2{font-size:13px;margin:0 0 4px}
 .dataset-panel .sample-actions{display:grid;gap:5px}
-.dataset-panel .sample-actions>button,.synthetic-row{width:100%}
-.synthetic-row{display:flex;gap:4px}
-.synthetic-row #synthetic{flex:1;min-width:0}
-.synthetic-row #synthetic-settings{flex:none;width:26px}
+.example-row{display:grid;grid-template-columns:minmax(0,1fr) 42px;gap:4px;width:100%}
 .current-recording{display:flex;justify-content:space-between;align-items:flex-start;margin-top:10px;padding-top:8px;border-top:1px solid var(--border);gap:5px}
 .current-recording>div{min-width:0;flex:1}
 .current-recording #clear-recordings{font-size:14px;padding:0 3px}
@@ -291,7 +288,9 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 .workspace aside .dataset-panel .sample-actions #synthetic{background:color-mix(in srgb,var(--tracking) 10%,var(--panel2));border-color:color-mix(in srgb,var(--tracking) 45%,var(--border))}
 .workspace aside .dataset-panel .sample-actions #sample:hover,.workspace aside .dataset-panel .sample-actions #synthetic:hover{border-color:var(--accent2);filter:brightness(1.15)}
 .example-detail{font-size:9px;font-weight:400;color:var(--muted)}
-.synthetic-row #synthetic-settings{width:32px;border-color:var(--border)}
+.workspace aside .dataset-panel .sample-actions .example-row>button{height:42px;min-height:42px}
+.workspace aside .dataset-panel .sample-actions .example-row>#sample,.workspace aside .dataset-panel .sample-actions .example-row>#synthetic{padding:5px 9px;align-content:center;white-space:normal;min-width:0;line-height:1.2}
+.workspace aside .dataset-panel .sample-actions #sample-refresh,.workspace aside .dataset-panel .sample-actions #synthetic-settings{width:42px;border-color:var(--border);font-size:15px;padding:0;display:grid;place-items:center}
 .awaiting-recording .example-label{color:var(--accent2)}
 
 /* The two plot rows each size to their own content: the metrics fill the

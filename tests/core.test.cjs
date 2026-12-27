@@ -148,9 +148,9 @@ console.log('Automatic recording time unit inference passed.');
 // configurations and seed remain reproducible.
 {
  const first=C.randomSyntheticConfig(123),second=C.randomSyntheticConfig(456);
- assert.deepEqual(first,C.randomSyntheticConfig(123));assert.notEqual(first.motion,second.motion);assert.notEqual(first.noise,second.noise);
+ assert.deepEqual(first,C.randomSyntheticConfig(123));assert.equal(first.duration,3600);assert.notEqual(first.motion,second.motion);assert.notEqual(first.noise,second.noise);
  const x=C.synthetic(first,first.seed),y=C.synthetic(second,second.seed);
- assert.notDeepEqual(x.y,y.y);assert.deepEqual(x.y,C.synthetic(first,first.seed).y);
+ assert.equal(x.t.length,72000);assert(Math.abs(x.t.at(-1)-3599.95)<1e-8);assert.notDeepEqual(x.y,y.y);assert.deepEqual(x.y,C.synthetic(first,first.seed).y);
  for(const seed of [1,123,456,999999]){
   const p=C.randomSyntheticConfig(seed),r=C.synthetic(p,p.seed);
   assert(r.x.every(Number.isFinite)&&r.y.every(Number.isFinite));
