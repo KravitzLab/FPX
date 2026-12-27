@@ -586,3 +586,24 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 .workspace aside #steps .step.disabled:not(.step-filter) .tile-controls{pointer-events:none}
 .workspace aside #steps .step:not(.step-filter) .tile-controls label{cursor:pointer}
 .workspace aside #steps .step:not(.step-filter) .tile-controls input,.workspace aside #steps .step:not(.step-filter) .tile-controls select{cursor:auto}
+
+/* A neutral slider treatment, with the prominence readout following its thumb. */
+:root{--slider-track:#50545a;--slider-thumb:#83878e;--slider-outline:#afb2b7;--trace-right-gutter:78px}
+html[data-theme=light]{--slider-track:#b4b8be;--slider-thumb:#747980;--slider-outline:#666a71}
+.analysis-dashboard .processed-panel .transient-threshold{width:var(--trace-right-gutter)}
+.analysis-dashboard .processed-panel #legend,.raw-window-track{right:var(--trace-right-gutter)}
+#peak-threshold,#time-slider{appearance:none;-webkit-appearance:none;background:transparent;border:0;padding:0;accent-color:var(--slider-thumb)}
+#time-slider{height:18px;cursor:pointer}
+#peak-threshold{left:15px;width:20px}
+#peak-threshold::-webkit-slider-runnable-track{width:4px;height:100%;background:var(--slider-track);border-radius:4px}
+#time-slider::-webkit-slider-runnable-track{height:4px;background:var(--slider-track);border-radius:4px}
+#peak-threshold::-webkit-slider-thumb,#time-slider::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:14px;height:14px;background:var(--slider-thumb);border:1px solid var(--slider-outline);border-radius:50%}
+#peak-threshold::-webkit-slider-thumb{margin-left:-5px}
+#time-slider::-webkit-slider-thumb{margin-top:-5px}
+#peak-threshold::-moz-range-track{width:4px;height:100%;background:var(--slider-track);border-radius:4px}
+#time-slider::-moz-range-track{height:4px;background:var(--slider-track);border-radius:4px}
+#peak-threshold::-moz-range-thumb,#time-slider::-moz-range-thumb{box-sizing:border-box;width:14px;height:14px;background:var(--slider-thumb);border:1px solid var(--slider-outline);border-radius:50%}
+#time-slider:disabled{opacity:.45;cursor:default}
+#peak-threshold-max,#peak-threshold-zero{position:absolute;left:0;right:auto;width:16px;text-align:right;transform:translateY(-50%);font-size:9px;line-height:1;color:var(--muted)}
+.transient-threshold #peak-threshold-value{position:absolute;left:36px;right:0;bottom:auto;transform:translateY(-50%);text-align:left;font-size:10px;line-height:1.15;color:var(--muted);white-space:nowrap}
+#peak-threshold-value::before{content:"Prom.";display:block;font-size:9px}

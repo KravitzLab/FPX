@@ -299,12 +299,21 @@ $('play').onclick=()=>{
 };
 $('event-type').onchange=renderPlots;$('window').onchange=()=>{pausePlayback();$('time-slider').value=0;renderTraces();};$('time-slider').oninput=()=>{if(playing){playPosition=Number($('time-slider').value);playClock=performance.now();}renderTraces();};
 function bound(x,v,upper=false){let a=0,b=x.length;while(a<b){const m=(a+b)>>1;if(x[m]<v||(upper&&x[m]===v))a=m+1;else b=m;}return a;}
+const traceRightPadding=78,peakThumbRadius=7;
+function positionPeakSliderLabels(){
+ const slider=$('peak-threshold'),height=parseFloat(slider.style.height)||slider.clientHeight;
+ if(!height)return;
+ const top=peakThumbRadius,bottom=Math.max(top,height-peakThumbRadius),min=+slider.min,max=+slider.max;
+ const fraction=Math.max(0,Math.min(1,(+slider.value-min)/Math.max(1e-9,max-min)));
+ $('peak-threshold-max').style.top=top+'px';
+ $('peak-threshold-zero').style.top=bottom+'px';
+ $('peak-threshold-value').style.top=Math.max(11,bottom-fraction*(bottom-top))+'px';
+}
 function positionPeakSlider(meanY,height){
  const y=Number.isFinite(meanY)?meanY:height/2;
- const slider=$('peak-threshold'),zero=$('peak-threshold-zero');
- // Native thumb center is approximately 8 px from the end of its track.
- slider.style.height=Math.max(16,Math.min(height-22,y+8))+'px';
- zero.style.top=y+'px';zero.hidden=!Number.isFinite(meanY);
+ const slider=$('peak-threshold');
+ slider.style.height=Math.max(30,Math.min(height-22,y+peakThumbRadius))+'px';
+ positionPeakSliderLabels();
 }
 function chart(id,series,opt={}){
  const c=$(id),rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(180,rect.width),h=Math.max(100,rect.height);
@@ -315,7 +324,7 @@ function chart(id,series,opt={}){
  if(!s.length){if(id==='trace-chart')positionPeakSlider(null,h);ctx.textAlign='center';ctx.fillText(opt.empty||'Results update automatically',w/2,h/2);return;}
  const lo=opt.lo??Math.min(...s.map(a=>a.x[0])),hi=opt.hi??Math.max(...s.map(a=>a.x.at(-1)));
  const primary=s.filter(a=>!a.aux),aux=s.filter(a=>a.aux),dual=primary.length>0&&aux.length>0,split=dual&&opt.splitChannels;
- const left=58,right=w-(dual?43:(opt.rightPadding??14)),top=8,bottom=h-32;
+ const left=58,right=w-(opt.rightPadding??(dual?43:14)),top=8,bottom=h-32;
  let traceSum=0,traceN=0;
  function limits(arr){let min=Infinity,max=-Infinity;for(const a of arr)for(let i=bound(a.x,lo),end=bound(a.x,hi,true);i<end;i++)if(Number.isFinite(a.y[i])){min=Math.min(min,a.y[i]);max=Math.max(max,a.y[i]);if(id==='trace-chart'&&!a.aux){traceSum+=a.y[i];traceN++;}}
   if(!Number.isFinite(min))return null;if(opt.zeroLine){min=Math.min(min,0);max=Math.max(max,0)}const pad=(max-min||Math.max(Math.abs(max)*.01,1e-9))*(split?.025:.08);return [min-pad,max+pad];}
@@ -404,7 +413,7 @@ function renderTraces(){
  renderLegend(legend);const visible=visibleRuns(valid);
  const units=new Set(visible.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,alpha:workflowTraceAlpha,peaks:a.metrics.peaks.indices}));
- chart('trace-chart',processed,{lo,hi,markers,showPeaks:true,rightPadding:43,yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
+ chart('trace-chart',processed,{lo,hi,markers,showPeaks:true,rightPadding:traceRightPadding,yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
  $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';$('trace-chart').title=differentZScales(visible)?'Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'';
 }
 function renderEventPeak(list,kind){
@@ -478,7 +487,7 @@ $('metrics-close').onclick=()=>$('metrics-dialog').close();
 for(const id of ['peak-metrics','expanded-metrics'])$(id).addEventListener('click',e=>{if(e.target.closest('.qc-info-link'))$('qc-info-dialog').showModal();});
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
- chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'Isosbestic',aux:true}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:43,splitChannels:true,yLabel:'Fluorescence',rightYLabel:'Isosbestic',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:'Load a recording'});
+ chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'Isosbestic',aux:true}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:traceRightPadding,splitChannels:true,yLabel:'Fluorescence',rightYLabel:'Isosbestic',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:'Load a recording'});
 }
 // Scrub the shared timeline through the raw overview without reprocessing
 // data or redrawing stationary plots. Coalesce pointer/wheel input per frame.
@@ -486,7 +495,7 @@ const rawCanvas=$('raw-chart');let rawDrag=null,rawScrubFrame=0;
 function rawNavigation(){
  const r=currentRec(),slider=$('time-slider'),max=Number(slider.max);
  if(!r||slider.disabled||!(max>0))return null;
- const rect=rawCanvas.getBoundingClientRect(),width=Math.max(1,rect.width-101),total=r.t.at(-1);
+ const rect=rawCanvas.getBoundingClientRect(),width=Math.max(1,rect.width-58-traceRightPadding),total=r.t.at(-1);
  return {r,slider,max,total,win:total-max,left:rect.left+58,width,rect};
 }
 function scrubRaw(position,immediate=false){
@@ -534,7 +543,7 @@ rawCanvas.onkeydown=e=>{
 };
 function setPeakThreshold(value){
  peakThreshold=value;$('peak-threshold').value=value;$('peak-threshold-value').textContent=value+' SD';
- $('peak-threshold').setAttribute('aria-valuetext',value+' standard deviations');
+ $('peak-threshold').setAttribute('aria-valuetext',value+' standard deviations');positionPeakSliderLabels();
 }
 function refreshTransientResults(){
  if(!runCfg)return;
