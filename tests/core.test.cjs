@@ -80,3 +80,23 @@ console.log('Core, import, sample and pipeline tests passed.');
  assert.equal(C.eventTrials(rec,out.y,'missing',3,5).rows.length,0);
  console.log('Evoked trial heatmap consistency tests passed.');
 }
+
+// The unified editor supplies disabled placeholders while preserving execution.
+{
+ const rec=C.synthetic({duration:120,rate:20},104);
+ for(const name of ['FPViz legacy','Double + OLS','Double + IRLS','Direct IRLS']){
+  const w=C.preset(name),steps=C.editorSteps(w.steps);
+  assert.equal(steps.length,5);
+  assert.deepEqual(steps.filter(s=>s.enabled),w.steps);
+  assert.deepEqual(C.run(rec,w).y,C.run(rec,{...w,steps}).y);
+  const reg=steps.findIndex(s=>s.type==='regress'),dff=steps.findIndex(s=>s.type==='dff'),off=C.toggleStep(steps,reg);
+  assert.equal(off.error,'');assert.equal(off.steps[reg].enabled,false);assert.equal(off.steps[dff].enabled,false);
+  const on=C.toggleStep(off.steps,dff);assert.equal(on.error,'');assert(on.steps[reg].enabled&&on.steps[dff].enabled);
+  const f=steps.findIndex(s=>s.type==='filter');assert.equal(C.toggleStep(steps,f).steps[f].enabled,false);
+  for(const to of C.allowedPositions(steps,f))assert.equal(C.orderError(C.movedSteps(steps,f,to)),'');
+ }
+ const old=C.preset('Double + OLS');old.steps[0].params.start=5;old.steps[0].params.end=60;
+ assert(C.hadTimeRange(old.steps));const migrated=C.editorSteps(old.steps);assert(!C.hadTimeRange(migrated));
+ assert.deepEqual(C.run(rec,old).y,C.run(rec,C.preset('Double + OLS')).y);
+ console.log('Single-row editor, optional steps, full-recording fits and dependencies passed.');
+}

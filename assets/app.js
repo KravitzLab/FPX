@@ -1,165 +1,75 @@
 'use strict';
 const C=FPXCore,I=FPXImport,$=id=>document.getElementById(id),uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2),clone=x=>JSON.parse(JSON.stringify(x)),palette=['#38ad86','#c4a6ff','#659df0','#e8b45e','#ef766f','#7dded1','#cc8be0','#a7ba6a'];
-const make=(name,i)=>({...C.preset(name),id:uid(),selected:i!==3,color:palette[i]});
+const make=(name,i)=>({...C.preset(name),steps:C.editorSteps(C.preset(name).steps),id:uid(),selected:i!==3,color:palette[i]});
 const presetNames=['FPViz legacy','Double + OLS','Double + IRLS','Direct IRLS'];
+let migrationNotice='',editNotice='';
 let workflows=presetNames.map(make),active=workflows[1].id,records=[],results=[],runWorkflows=[],runRecords=[],worker=null,busy=false,dirty=false;
-try{const data=JSON.parse(localStorage.getItem('fpx-workflows-v1')||'null');if(data?.workflows?.length){data.workflows.forEach(C.validateWorkflow);workflows=data.workflows;active=workflows.some(w=>w.id===data.active)?data.active:workflows[0].id;}}catch{}
+try{const data=JSON.parse(localStorage.getItem('fpx-workflows-v1')||'null');if(data?.workflows?.length){data.workflows.forEach(C.validateWorkflow);if(data.workflows.some(w=>C.hadTimeRange(w.steps)))migrationNotice='Previous fit/baseline windows removed: full recordings are now used.';workflows=data.workflows.map(w=>({...w,steps:C.editorSteps(w.steps)}));active=workflows.some(w=>w.id===data.active)?data.active:workflows[0].id;}}catch{}
 const wf=()=>workflows.find(w=>w.id===active),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),fmt=(x,d=2)=>Number.isFinite(x)?x.toFixed(d):'—',duration=s=>s>=3600?Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0'):Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 function status(s,type='',detail=s){const el=$('status');el.className='status '+type;el.textContent=s;el.title=detail;el.setAttribute('aria-label',detail);el.dataset.state=type;}
 function changed(){dirty=true;try{localStorage.setItem('fpx-workflows-v1',JSON.stringify({workflows,active}));}catch{}validate();queueComparison();}
 const stepNames={bleach:'Bleaching',filter:'Filter',regress:'Regression',dff:'ΔF/F',z:'Z-score'};
-function structuralEdit(steps){const error=C.orderError(steps);if(error){$('workflow-validation').textContent=error;return false;}wf().steps=steps;renderWorkflows();changed();return true;}
-function toggleCandidate(i){return wf().steps.map((s,j)=>j===i?{...s,enabled:!s.enabled}:s);}
-function removalCandidate(i){return wf().steps.filter((_,j)=>i!==j);}
-const stageNames=['Raw channels','Reference correction','Output'];
-function addAt(type,at){if(at<0)return;const next=wf().steps.slice();next.splice(at,0,C.step(type));structuralEdit(next);}
-function stageAdd(group,gi){
- const choices=C.phaseTypes[group.phase].map(type=>[type,C.stageInsertion(wf().steps,group,type)]).filter(([,at])=>at>=0);
- const title='Add step in '+stageNames[group.phase];
- if(choices.length<=1)return '<button class="stage-add" data-group="'+gi+'" data-add="'+(choices[0]?.[0]||'')+'" aria-label="'+(choices.length?'Add '+stepNames[choices[0][0]]+' in '+stageNames[group.phase]:title)+'" title="'+(choices.length?'Add '+stepNames[choices[0][0]]:'No additional valid steps')+'" '+(choices.length?'':'disabled')+'>+</button>';
- return '<select class="stage-add" data-group="'+gi+'" aria-label="'+title+'" title="'+title+'"><option value="">+</option>'+choices.map(([type])=>'<option value="'+type+'">'+stepNames[type]+'</option>').join('')+'</select>';
-}
-function gapNames(steps,main){
- const counts={};const labels=main.map(i=>{const t=steps[i].type,n=(counts[t]||0)+1;counts[t]=n;return stepNames[t]+(main.filter(j=>steps[j].type===t).length>1?' '+n:'');});
- return ['Raw input',...labels.map(x=>'After '+x)];
-}
+function structuralEdit(steps,note=''){const error=C.orderError(steps);if(error){$('workflow-validation').hidden=false;$('workflow-validation').textContent=error;$('workflow-validation').style.color='var(--danger)';return false;}editNotice=note;wf().steps=steps;renderWorkflows();changed();return true;}
 function filterPlacement(i){
- const steps=wf().steps,remaining=steps.filter((_,j)=>j!==i),{main,slots}=C.workflowLayout(remaining),names=gapNames(remaining,main);
- const allowed=C.allowedPositions(steps,i);
- const choices=[];
- slots.forEach((filters,gap)=>{
-  const end=C.filterGapInsertion(remaining,gap);
-  for(let at=end-filters.length;at<=end;at++)if(allowed.includes(at)&&at!==i){
-   const label=names[gap]+(filters.length?' · '+(at===end?'last':'before filter '+(at-end+filters.length+1)):'');
-   choices.push('<option value="'+at+'">'+esc(label)+'</option>');
-  }
- });
- return '<select class="filter-position" aria-label="Filter execution position" title="Move this filter to a different point in the workflow" '+(choices.length?'':'disabled')+'><option value="">Move…</option>'+choices.join('')+'</select>';
+ const steps=wf().steps,remaining=steps.filter((_,j)=>j!==i),{main,slots}=C.workflowLayout(remaining);
+ const counts={};const names=['Raw input',...main.map(j=>{const s=remaining[j],n=(counts[s.type]||0)+1;counts[s.type]=n;return 'After '+stepNames[s.type]+(main.filter(k=>remaining[k].type===s.type).length>1?' '+n:'')+(s.enabled?'':' (off)');})];
+ const allowed=C.allowedPositions(steps,i),choices=[];
+ slots.forEach((filters,gap)=>{const end=C.filterGapInsertion(remaining,gap);for(let at=end-filters.length;at<=end;at++)if(allowed.includes(at)){
+  const label=names[gap]+(filters.length?' · '+(at===end?'last':'before filter '+(at-end+filters.length+1)):'');
+  choices.push('<option value="'+at+'" '+(at===i?'selected':'')+'>'+esc(label)+'</option>');
+ }});
+ return '<label class="filter-placement">Position<select class="filter-position" aria-label="Filter execution position" title="Change where filtering runs">'+choices.join('')+'</select></label>';
 }
 function tileHTML(s,i){
- return '<div class="step step-'+s.type+' '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><div class="step-title">'+(s.type==='filter'?'':'<span class="handle" role="button" title="Drag to reorder">⠿</span>')+'<strong>'+stepNames[s.type]+'</strong>'+(s.type==='filter'?filterPlacement(i):'')+'<div class="step-actions"><button data-toggle title="'+(s.enabled?'Disable':'Enable')+'" aria-label="'+(s.enabled?'Disable':'Enable')+' step">'+(s.enabled?'✓':'○')+'</button><button data-remove title="Remove step" aria-label="Remove step">×</button></div></div>'+controls(s)+'</div>';
-}
-function groupIndices(tile){return Array.from(tile.parentElement.querySelectorAll(':scope > .step')).map(n=>+n.dataset.i);}
-function setStepControls(tile,i){
- const handle=tile.querySelector('.handle');
- if(handle){
-  const ids=groupIndices(tile),from=ids.indexOf(i),allowed=C.groupPositions(wf().steps,ids,from),movable=allowed.some(j=>j!==from);
-  tile.classList.toggle('locked',!movable);
-  handle.title=movable?'Drag or use ← / → within this sandbox':'Fixed within this sandbox';
-  handle.tabIndex=movable?0:-1;handle.setAttribute('aria-disabled',String(!movable));
-  handle.setAttribute('aria-label',stepNames[wf().steps[i].type]+(movable?': reorder with left or right arrow keys':': fixed position'));
-  handle.onkeydown=e=>{if(!movable||!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const target=e.key==='ArrowLeft'?allowed.filter(j=>j<from).at(-1):allowed.find(j=>j>from);if(target!==undefined&&structuralEdit(C.reorderedGroup(wf().steps,ids,from,target)))$('steps').querySelector('.step[data-i="'+ids[target]+'"] .handle')?.focus();};
- }
- const toggle=tile.querySelector('[data-toggle]'),remove=tile.querySelector('[data-remove]');
- const toggleError=C.orderError(toggleCandidate(i)),removeError=C.orderError(removalCandidate(i));
- toggle.disabled=!!toggleError;remove.disabled=!!removeError;
- if(toggleError)toggle.title=toggleError;if(removeError)remove.title=removeError;
+ const name=stepNames[s.type],hint=s.type==='regress'?'Toggle regression; ΔF/F needs regression':s.type==='dff'?'Toggle ΔF/F; regression is required':'Toggle '+name;
+ return '<div class="step step-'+s.type+' '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><button class="tile-toggle" aria-label="'+name+'" aria-pressed="'+s.enabled+'" title="'+hint+'"><strong>'+name+'</strong><span class="tile-state"><span class="state-dot"></span>'+(s.enabled?'On':'Off')+'</span></button><div class="tile-controls">'+(s.type==='filter'?filterPlacement(i):'')+controls(s)+'</div></div>';
 }
 const select=(key,val,options,label)=>'<label>'+label+'<select data-param="'+key+'">'+options.map(([v,l])=>'<option value="'+esc(v)+'" '+(String(v)===String(val)?'selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>';
 const num=(key,val,label,min,max,step)=>'<label>'+label+'<input data-param="'+key+'" type="number" value="'+esc(val)+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>';
 function controls(s){const p={...C.defaults[s.type],...s.params};switch(s.type){
- case 'bleach':return '<div class="fields two">'+select('model',p.model,[['single','Single'],['double','Double']],'Fit')+select('mode',p.mode,[['divide','Divide'],['subtract','Subtract']],'Correction')+'</div><div class="fields two">'+num('start',p.start,'Start (s)',0,1e7,1)+num('end',p.end,'End (0=all)',0,1e7,1)+'</div>';
+ case 'bleach':return '<div class="fields two">'+select('model',p.model,[['single','Single'],['double','Double']],'Fit')+select('mode',p.mode,[['divide','Divide'],['subtract','Subtract']],'Correction')+'</div>';
  case 'filter':return select('mode',p.mode,[['low','Low-pass'],['high','High-pass'],['band','Band-pass']],'Type')+'<div class="fields two">'+num('cutoff',p.cutoff,p.mode==='band'?'Low (Hz)':'Cutoff (Hz)',.001,10000,.1)+num('order',p.order,'Order',1,4,1)+'</div>'+(p.mode==='band'?num('high',p.high,'High (Hz)',.001,10000,.1):'');
  case 'regress':return select('method',p.method,[['ols','OLS'],['irls','IRLS · Tukey'],['lowess','LOWESS']],'Method')+(p.method==='irls'?'<div class="fields two">'+num('tuning',p.tuning,'Tuning c',.5,10,.1)+num('iterations',p.iterations,'Iterations',1,500,1)+'</div>':'');
  case 'dff':return select('mode',p.mode,[['prediction','Predicted F₀ (t)'],['median','Median F₀']],'Denominator');
- case 'z':return num('percentile',p.percentile,'Bottom percentile (%)',.1,100,1)+'<div class="fields two">'+num('start',p.start,'Start (s)',0,1e7,1)+num('end',p.end,'End (0=all)',0,1e7,1)+'</div>';
+ case 'z':return num('percentile',p.percentile,'Bottom percentile (%)',.1,100,1);
  }}
 function renderWorkflows(){
  $('workflow-list').innerHTML=workflows.map(w=>'<div class="workflow-chip '+(w.id===active?'active':'')+'"><input type="checkbox" data-select="'+esc(w.id)+'" aria-label="Compare '+esc(w.name)+'" '+(w.selected?'checked':'')+'><span class="dot" style="background:'+esc(w.color)+'"></span><button data-edit="'+esc(w.id)+'">'+esc(w.name)+'</button></div>').join('');
- $('workflow-list').querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{active=b.dataset.edit;renderWorkflows();changed()});
+ $('workflow-list').querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{active=b.dataset.edit;editNotice='';renderWorkflows();changed()});
  $('workflow-list').querySelectorAll('[data-select]').forEach(b=>b.onchange=()=>{workflows.find(w=>w.id===b.dataset.select).selected=b.checked;changed()});
  $('workflow-name').value=wf().name;
- const steps=wf().steps,{main,slots,groups}=C.workflowLayout(steps),names=gapNames(steps,main);
- const mainScroll=$('steps').scrollLeft,filterScroll=$('filter-rail').scrollLeft;
- $('steps').innerHTML=groups.map((g,gi)=>'<section class="stage-shade" data-stage="'+stageNames[g.phase]+'"><div class="stage-header"><span>'+stageNames[g.phase]+'</span>'+stageAdd(g,gi)+'</div><div class="stage-tiles">'+g.indices.map(i=>tileHTML(steps[i],i)).join('')+'</div></section>').join('');
- $('filter-rail').innerHTML=slots.map((ids,gap)=>'<section class="filter-slot '+(ids.length?'has-filter':'')+'" data-gap="'+gap+'"><div class="filter-slot-heading"><span>'+esc(names[gap])+'</span><button class="stage-add filter-add" data-gap-add="'+gap+'" aria-label="Add filter '+esc(names[gap])+'" title="Add filter '+esc(names[gap])+'" '+(steps.length>=25?'disabled':'')+'>+</button></div><div class="filter-tiles">'+ids.map(i=>tileHTML(steps[i],i)).join('')+'</div></section>').join('');
- $('steps').querySelectorAll('[data-group]').forEach(el=>{const add=type=>{if(type)addAt(type,C.stageInsertion(wf().steps,groups[+el.dataset.group],type));};if(el.tagName==='SELECT')el.onchange=()=>add(el.value);else el.onclick=()=>add(el.dataset.add);});
- $('filter-rail').querySelectorAll('[data-gap-add]').forEach(el=>el.onclick=()=>addAt('filter',C.filterGapInsertion(wf().steps,+el.dataset.gapAdd)));
- $('workflow-editor').querySelectorAll('.step').forEach(tile=>{
-  const i=+tile.dataset.i;
-  tile.querySelectorAll('[data-param]').forEach(el=>{const update=()=>{if(el.type==='number'&&!validNumber(el)){queueComparison();return;}wf().steps[i].params[el.dataset.param]=el.type==='number'?Number(el.value):el.value;if(['method','mode'].includes(el.dataset.param))renderWorkflows();changed()};if(el.type==='number')el.oninput=update;else el.onchange=update;});
-  tile.querySelector('[data-toggle]').onclick=()=>structuralEdit(toggleCandidate(i));tile.querySelector('[data-remove]').onclick=()=>structuralEdit(removalCandidate(i));
+ const steps=wf().steps,scroll=$('steps').scrollLeft;
+ $('steps').innerHTML=steps.map(tileHTML).join('');
+ $('steps').querySelectorAll('.step').forEach(tile=>{
+  const i=+tile.dataset.i,s=steps[i],toggle=()=>{const next=C.toggleStep(wf().steps,i);if(next.error){$('workflow-validation').hidden=false;$('workflow-validation').textContent=next.error;$('workflow-validation').style.color='var(--danger)';return;}structuralEdit(next.steps,next.note);};
+  tile.querySelector('.tile-toggle').onclick=()=>{toggle();$('steps').querySelector('.step[data-i="'+i+'"] .tile-toggle')?.focus({preventScroll:true});};
+  tile.onclick=e=>{if(!e.target.closest('button,input,select,label'))toggle();};
+  tile.querySelectorAll('[data-param]').forEach(el=>{
+   el.disabled=!s.enabled;
+   const update=()=>{if(el.type==='number'&&!validNumber(el)){queueComparison();return;}editNotice='';wf().steps[i].params[el.dataset.param]=el.type==='number'?Number(el.value):el.value;if(['method','mode'].includes(el.dataset.param))renderWorkflows();changed();};
+   if(el.type==='number')el.oninput=update;else el.onchange=update;
+  });
   const placement=tile.querySelector('.filter-position');
-  if(placement)placement.onchange=()=>{if(placement.value==='')return;const pos=+placement.value;if(C.allowedPositions(wf().steps,i).includes(pos))structuralEdit(C.movedSteps(wf().steps,i,pos));};
-  else tile.querySelector('.step-title').onpointerdown=e=>beginStepDrag(e,tile);
-  setStepControls(tile,i);
+  if(placement)placement.onchange=()=>{const pos=+placement.value;if(C.allowedPositions(wf().steps,i).includes(pos))structuralEdit(C.movedSteps(wf().steps,i,pos));};
  });
- $('steps').scrollLeft=mainScroll;$('filter-rail').scrollLeft=filterScroll;
- $('delete-workflow').disabled=workflows.length<2;validate();
+ $('steps').scrollLeft=scroll;$('delete-workflow').disabled=workflows.length<2;validate();
 }
-// Pointer-based sortable strip: a floating copy follows the pointer while siblings
-// move into their new positions. Commit the model only when the gesture ends.
-function beginStepDrag(e,tile){
- if(e.button!==0||!e.isPrimary||e.target.closest('button'))return;
- const scroller=$('steps'),strip=tile.parentElement,original=Array.from(strip.querySelectorAll(':scope > .step')),indices=original.map(n=>+n.dataset.i),initial=tile.getBoundingClientRect(),pointer=e.pointerId,from=original.indexOf(tile),allowed=C.groupPositions(wf().steps,indices,from);
- if(!allowed.some(i=>i!==from))return;
- const baseOffsets=original.map(n=>n.offsetLeft),minIndex=Math.min(...allowed),maxIndex=Math.max(...allowed),minLeft=baseOffsets[minIndex],maxLeft=baseOffsets[maxIndex];
- const startX=e.clientX,startY=e.clientY,offsetX=startX-initial.left,offsetY=startY-initial.top;
- let ghost=null,lastX=startX,lastY=startY,frame=0;
- const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
- e.preventDefault();
- function place(){
-  if(!ghost)return;
-  const viewport=scroller.getBoundingClientRect();
-  const edge=35;
-  if(lastX>viewport.right-edge&&lastX<viewport.right+edge)scroller.scrollLeft+=12;
-  else if(lastX<viewport.left+edge&&lastX>viewport.left-edge)scroller.scrollLeft-=12;
-  const bounds=strip.getBoundingClientRect();
-  const list=Array.from(strip.querySelectorAll(":scope > .step")).filter(n=>n!==tile);
-  // offsetLeft gives the actual layout position rather than an animated visual position.
-  const x=lastX-bounds.left;
-  const left=Math.min(maxLeft,Math.max(minLeft,x-offsetX)),screenLeft=bounds.left+left;
-  ghost.style.transform='translate3d('+screenLeft+'px,'+initial.top+'px,0)'+(reduced?'':' rotate(1deg)');
-  strip.style.setProperty('--sandbox-left',minLeft+'px');strip.style.setProperty('--sandbox-width',(maxLeft-minLeft+initial.width)+'px');
-  const proposed=list.findIndex(n=>x<n.offsetLeft+n.offsetWidth/2),desired=proposed<0?list.length:proposed;
-  const nearest=allowed.reduce((best,j)=>Math.abs(j-desired)<Math.abs(best-desired)?j:best,from);
-  const target=list[nearest]||null;
-  if((target&&tile.nextElementSibling!==target)||(!target&&strip.lastElementChild!==tile)){
-   const before=new Map(list.map(n=>[n,n.getBoundingClientRect()]));
-   strip.insertBefore(tile,target||null);
-   if(!reduced)for(const n of list){n.getAnimations().forEach(a=>a.cancel());const dx=before.get(n).left-n.getBoundingClientRect().left;if(Math.abs(dx)>1)n.animate([{transform:'translateX('+dx+'px)'},{transform:'translateX(0)'}],{duration:160,easing:'cubic-bezier(.2,.8,.2,1)'});}
-  }
-  frame=requestAnimationFrame(place);
- }
- function update(ev){
-  if(ev.pointerId!==pointer)return;
-  lastX=ev.clientX;lastY=ev.clientY;
-  if(!ghost&&Math.hypot(lastX-startX,lastY-startY)>5){
-   ghost=tile.cloneNode(true);ghost.classList.add('step-ghost');ghost.setAttribute('aria-hidden','true');ghost.inert=true;
-   ghost.style.width=initial.width+'px';ghost.style.height=initial.height+'px';
-   document.body.append(ghost);tile.classList.add('step-placeholder');strip.classList.add('sandbox-active');document.body.classList.add('sorting');place();
-  }
-  if(ghost)ev.preventDefault();
- }
- function finish(ev,cancelled=false){
-  if(ev&&ev.pointerId!==undefined&&ev.pointerId!==pointer)return;
-  document.removeEventListener('pointermove',update);document.removeEventListener('pointerup',up);document.removeEventListener('pointercancel',abort);document.removeEventListener('keydown',key);window.removeEventListener('blur',abort);
-  cancelAnimationFrame(frame);
-  if(!ghost)return;
-  ghost.remove();document.body.classList.remove('sorting');strip.classList.remove('sandbox-active');tile.classList.remove('step-placeholder');
-  if(cancelled)original.forEach(n=>strip.append(n));
-  else{const to=Array.from(strip.querySelectorAll(':scope > .step')).indexOf(tile),candidate=C.reorderedGroup(wf().steps,indices,from,to);if(allowed.includes(to)&&!C.orderError(candidate))wf().steps=candidate;else cancelled=true;}
-  renderWorkflows();if(!cancelled)changed();
- }
- const up=ev=>finish(ev),abort=ev=>finish(ev,true),key=ev=>{if(ev.key==='Escape')finish(null,true)};
- document.addEventListener('pointermove',update,{passive:false});document.addEventListener('pointerup',up);document.addEventListener('pointercancel',abort);document.addEventListener('keydown',key);window.addEventListener('blur',abort);
-}
-function validate(){let errs=[];for(const w of workflows.filter(w=>w.selected||w.id===active))try{C.validateWorkflow(w)}catch(e){errs.push(w.name+': '+e.message);}const el=$('workflow-validation');el.textContent=errs.length?errs.join(' · '):'Drag within sandboxes · choose a filter position below · saved locally.';el.style.color=errs.length?'var(--danger)':'';}
+function validate(){let errs=[];for(const w of workflows.filter(w=>w.selected||w.id===active))try{C.validateWorkflow(w)}catch(e){errs.push(w.name+': '+e.message);}const el=$('workflow-validation');el.textContent=errs.length?errs.join(' · '):[migrationNotice,editNotice].filter(Boolean).join(' · ');el.style.color=errs.length?'var(--danger)':'';el.hidden=!el.textContent;}
 $('workflow-name').onchange=()=>{wf().name=$('workflow-name').value.trim()||'Untitled';renderWorkflows();changed()};
-$('new-workflow').onclick=()=>{const w={...C.preset('Double + OLS'),name:'Workflow '+(workflows.length+1),id:uid(),selected:true,color:palette[workflows.length%palette.length]};workflows.push(w);active=w.id;renderWorkflows();changed()};
+$('new-workflow').onclick=()=>{const w={...C.preset('Double + OLS'),steps:C.editorSteps(C.preset('Double + OLS').steps),name:'Workflow '+(workflows.length+1),id:uid(),selected:true,color:palette[workflows.length%palette.length]};workflows.push(w);active=w.id;renderWorkflows();changed()};
 $('duplicate-workflow').onclick=()=>{const w={...clone(wf()),id:uid(),name:wf().name+' copy',color:palette[workflows.length%palette.length],selected:true};workflows.push(w);active=w.id;renderWorkflows();changed()};
 $('delete-workflow').onclick=()=>{if(workflows.length>1){workflows=workflows.filter(w=>w.id!==active);active=workflows[0].id;renderWorkflows();changed()}};
 $('restore-defaults').onclick=()=>{
  const previous=workflows.slice(),used=new Set();
  workflows=presetNames.map((name,i)=>{const existing=previous.find(w=>w.name===name&&!used.has(w.id));if(existing)used.add(existing.id);const preset=make(name,i);if(existing)preset.id=existing.id;return preset;});
  workflows.push(...previous.filter(w=>!used.has(w.id)).map(w=>({...w,selected:false})));
- active=workflows[1].id;
+ active=workflows[1].id;editNotice='';
  for(const [id,val] of Object.entries({pre:3,post:5,prominence:1.5,exclude:5,window:'60','play-speed':'20','time-slider':0}))$(id).value=val;
  pausePlayback();renderWorkflows();renderPlots();changed();
 };
 function download(name,data,type='text/plain'){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 $('export-workflow').onclick=()=>download('FPX-workflows.json',JSON.stringify({format:'FPX',version:C.VERSION,workflows},null,2),'application/json');
-$('import-workflow').onclick=()=>$('workflow-file').click();$('workflow-file').onchange=async()=>{try{const x=JSON.parse(await $('workflow-file').files[0].text()),arr=Array.isArray(x)?x:x.workflows||[x];if(!arr.length||arr.length>32)throw Error('Import 1–32 workflows');arr.forEach(C.validateWorkflow);const imported=arr.map((w,i)=>({name:w.name.slice(0,60),steps:clone(w.steps),id:uid(),selected:true,color:palette[(workflows.length+i)%palette.length]}));workflows.push(...imported);active=imported[0].id;renderWorkflows();changed();status('Imported '+imported.length+' workflows.','ok');}catch(e){status('Workflow import: '+e.message,'error')}finally{$('workflow-file').value='';}};
+$('import-workflow').onclick=()=>$('workflow-file').click();$('workflow-file').onchange=async()=>{try{const x=JSON.parse(await $('workflow-file').files[0].text()),arr=Array.isArray(x)?x:x.workflows||[x];if(!arr.length||arr.length>32)throw Error('Import 1–32 workflows');arr.forEach(C.validateWorkflow);if(arr.some(w=>C.hadTimeRange(w.steps)))migrationNotice='Imported fit/baseline windows removed: full recordings are now used.';const imported=arr.map((w,i)=>({name:w.name.slice(0,60),steps:C.editorSteps(w.steps),id:uid(),selected:true,color:palette[(workflows.length+i)%palette.length]}));workflows.push(...imported);active=imported[0].id;renderWorkflows();changed();status('Imported '+imported.length+' workflows.','ok');}catch(e){status('Workflow import: '+e.message,'error')}finally{$('workflow-file').value='';}};
 function addRecords(arr){for(const r of arr){r.id=uid();r.selected=true;records.push(r)}renderRecords();renderPlots();validate();queueComparison();}
 function renderRecords(){
  $('recording-count').textContent=records.filter(r=>r.selected).length+'/'+records.length+' selected';$('recordings').innerHTML=records.map(r=>'<div class="recording"><input data-rec="'+r.id+'" type="checkbox" aria-label="Select '+esc(r.name)+'" '+(r.selected?'checked':'')+'><button type="button" class="record-name" data-view="'+r.id+'" title="View this recording · '+esc(r.source||'')+(r.note?' · '+esc(r.note):'')+'"><strong>'+esc(r.name)+'</strong><span>'+duration(r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz · '+Object.values(r.events).flat().length+' events</span></button><button data-remove-record="'+r.id+'" aria-label="Remove '+esc(r.name)+'">×</button></div>').join('');
@@ -184,7 +94,7 @@ const pairKey=(r,w,cfg)=>JSON.stringify([r.id,w.id,w.steps,cfg]);
 function getPlan(){
  const selectedRecords=records.filter(r=>r.selected),selectedWorkflows=clone(workflows.filter(w=>w.selected));
  if(!selectedRecords.length||!selectedWorkflows.length)return null;
- if(wf().selected&&Array.from($('workflow-editor').querySelectorAll('input[type=number]')).some(el=>!validNumber(el)))throw Error('Enter a valid processing parameter');
+ if(wf().selected&&Array.from($('workflow-editor').querySelectorAll('input[type=number]:not(:disabled)')).some(el=>!validNumber(el)))throw Error('Enter a valid processing parameter');
  selectedWorkflows.forEach(C.validateWorkflow);
  const cfg=getCfg(),key=JSON.stringify([selectedRecords.map(r=>r.id),selectedWorkflows,cfg]);
  return {records:selectedRecords,workflows:selectedWorkflows,cfg,key};
