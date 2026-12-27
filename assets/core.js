@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.18';
+const VERSION='0.1.19';
 const QC=typeof module!=='undefined'?require('./fpviz-qc.js'):root.FPVizEngine;
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{percentile:25}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
@@ -234,6 +234,12 @@ function analyze(rec,out,cfg){const event={};for(const k of Object.keys(rec.even
  let qc;try{const input=out.qcInput??{signal:rec.y,reference:rec.x};qc=QC.workflowQuality(rec,out.y,input.signal,input.reference);}catch(e){qc={value:null,label:'Unscored',reason:e.message,source:'FPViz 0.41.0 (workflow adaptation)'};}
  return {event,qc,peaks:transientMetrics(rec,out.y,cfg.prominence,cfg.exclude),recovery:recovery(rec,out),referenceR:out.referenceR,units:out.units,warning:out.warning};}
 function rng(seed){let a=seed|0;return ()=>{a|=0;a=a+0x6D2B79F5|0;let x=Math.imul(a^a>>>15,1|a);x=x+Math.imul(x^x>>>7,61|x)^x;return ((x^x>>>14)>>>0)/4294967296;};}
+// Deterministic parameter variation for the random example button. The
+// underlying generator still accepts exact settings and a reproducible seed.
+function randomSyntheticConfig(seed){
+ const random=rng(seed^0x51f15e),between=(a,b)=>Math.round((a+(b-a)*random())*10000)/10000;
+ return {duration:540,rate:20,seed,bleach:between(.15,1.05),mismatch:between(.02,.65),motion:between(.003,.075),noise:between(.001,.009),degrade:between(0,.55),coupling:between(0,1.3),biologicalDecline:between(0,.3)};
+}
 function synthetic(opts={},seed=42){
  const p={duration:540,rate:20,bleach:.65,mismatch:.3,motion:.035,noise:.003,degrade:.3,coupling:.5,biologicalDecline:0,seed,...opts},rnd=rng(seed),r=+p.rate,n=Math.round(p.duration*r);if(n<100||n>500000||!(r>4))throw Error('Synthetic size or rate out of range');
  const t=range(0,(n-1)/r,1/r),y=new Float64Array(n),x=y.slice(),truth=y.slice(),move=y.slice(),ev=[],sp=[];
@@ -243,5 +249,5 @@ function synthetic(opts={},seed=42){
  for(let i=0;i<n;i++){const q=t[i]/p.duration,fy=(1+p.bleach*(.7*Math.exp(-t[i]/110)+.3*Math.exp(-t[i]/10)))*(1-p.degrade*q),fx=.8*(1+p.bleach*(.7*Math.exp(-t[i]/(110*(1-p.mismatch*.7)))+.3*Math.exp(-t[i]/(10*(1+p.mismatch*2)))))*(1-p.degrade*q*.5);x[i]=fx*(1+move[i])+p.noise*gaussian();y[i]=fy*(1+truth[i])*(1+move[i]*(1+p.degrade*q))+p.noise*(1+p.degrade*q)*gaussian();}
  return {name:'Synthetic '+seed,t,y,x,rate:r,events:{Cue:ev},truth,truthEvents:{evoked:ev,spontaneous:sp},source:'synthetic',config:p};
 }
-const api={VERSION,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,hadTimeRange,toggleStep,run,analyze,synthetic,epochs,eventTrials,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
+const api={VERSION,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);

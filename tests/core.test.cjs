@@ -141,3 +141,17 @@ console.log('Mean transient half-height kinetics passed.');
  assert.equal(I.parseCSV(input,'slow').rate,.5);
 }
 console.log('Automatic recording time unit inference passed.');
+
+// Random examples vary both the seed and artifact settings, while exact
+// configurations and seed remain reproducible.
+{
+ const first=C.randomSyntheticConfig(123),second=C.randomSyntheticConfig(456);
+ assert.deepEqual(first,C.randomSyntheticConfig(123));assert.notEqual(first.motion,second.motion);assert.notEqual(first.noise,second.noise);
+ const x=C.synthetic(first,first.seed),y=C.synthetic(second,second.seed);
+ assert.notDeepEqual(x.y,y.y);assert.deepEqual(x.y,C.synthetic(first,first.seed).y);
+ for(const seed of [1,123,456,999999]){
+  const p=C.randomSyntheticConfig(seed),r=C.synthetic(p,p.seed);
+  assert(r.x.every(Number.isFinite)&&r.y.every(Number.isFinite));
+ }
+}
+console.log('Random synthetic configuration and exact seed reproducibility passed.');

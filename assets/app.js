@@ -106,7 +106,10 @@ const synFields=[['duration','Duration (s)',540,60,3600,10],['rate','Sampling (H
 let synConfig=Object.fromEntries(synFields.map(([k,l,v])=>[k,v]));
 $('synthetic-fields').innerHTML=synFields.map(([k,l,v,min,max,step])=>'<label>'+l+'<input id="syn-'+k+'" type="number" value="'+v+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>').join('');
 function generateSynthetic(p){try{const r=C.synthetic(p,p.seed);++loadEpoch;synConfig={...p};setRecording(r);loadStatus();return true}catch(e){loadStatus(e.message,true);return false}}
-$('synthetic').onclick=()=>generateSynthetic(synConfig);
+$('synthetic').onclick=()=>{
+ let seed;do{seed=1+Math.floor(Math.random()*1000000);}while(seed===synConfig.seed);
+ generateSynthetic(C.randomSyntheticConfig(seed));
+};
 $('synthetic-settings').onclick=()=>{for(const [k] of synFields)$('syn-'+k).value=synConfig[k];$('synthetic-error').textContent='';$('synthetic-dialog').showModal()};
 $('generate').onclick=()=>{const p={};for(const [k,l] of synFields){const el=$('syn-'+k);if(!validNumber(el)){ $('synthetic-error').textContent='Invalid '+l;return;}p[k]=el.valueAsNumber;}if(![p.rate,p.seed].every(Number.isInteger)){$('synthetic-error').textContent='Rate and seed must be integers';return;}if(generateSynthetic(p))$('synthetic-dialog').close();else $('synthetic-error').textContent=$('load-status').textContent;};
 function validNumber(el){const n=el.valueAsNumber;return Number.isFinite(n)&&(!el.min||n>=Number(el.min))&&(!el.max||n<=Number(el.max));}

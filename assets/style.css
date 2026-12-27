@@ -282,3 +282,14 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 .qc-score.fair{color:var(--warn);background:color-mix(in srgb,var(--warn) 13%,var(--bg))}
 .qc-score.poor{color:var(--danger);background:color-mix(in srgb,var(--danger) 13%,var(--bg))}
 @media(max-width:900px){.analysis-dashboard .raw-panel,.analysis-dashboard .processed-panel,.analysis-dashboard .spontaneous-panel{grid-column:1;grid-row:auto}.analysis-dashboard #peak-chart{height:190px;flex:none}}
+
+/* Example recordings are a first-class load action, not secondary links. */
+.workspace aside .dataset-panel .sample-actions{grid-template-columns:minmax(0,1fr);gap:5px;margin-top:3px}
+.example-label{color:var(--muted);font-size:11px;text-align:center;display:flex;align-items:center;gap:7px;margin:1px 0}
+.example-label::before,.example-label::after{content:"";height:1px;background:var(--border);flex:1}
+.workspace aside .dataset-panel .sample-actions #sample,.workspace aside .dataset-panel .sample-actions #synthetic{display:flex;align-items:center;justify-content:space-between;gap:3px 6px;flex-wrap:wrap;text-align:left;padding:8px 9px;min-height:40px;font-size:11px;background:color-mix(in srgb,var(--accent) 10%,var(--panel2));border-color:color-mix(in srgb,var(--accent) 65%,var(--border))}
+.workspace aside .dataset-panel .sample-actions #synthetic{background:color-mix(in srgb,var(--tracking) 10%,var(--panel2));border-color:color-mix(in srgb,var(--tracking) 45%,var(--border))}
+.workspace aside .dataset-panel .sample-actions #sample:hover,.workspace aside .dataset-panel .sample-actions #synthetic:hover{border-color:var(--accent2);filter:brightness(1.15)}
+.example-detail{font-size:9px;font-weight:400;color:var(--muted)}
+.synthetic-row #synthetic-settings{width:32px;border-color:var(--border)}
+.awaiting-recording .example-label{color:var(--accent2)}
