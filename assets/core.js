@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.30';
+const VERSION='0.1.31';
 const QC=typeof module!=='undefined'?require('./fpviz-qc.js'):root.FPVizEngine;
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{percentile:25}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
@@ -247,7 +247,20 @@ function synthetic(opts={},seed=42){
  const t=range(0,(n-1)/r,1/r),y=new Float64Array(n),x=y.slice(),truth=y.slice(),move=y.slice(),ev=[],sp=[];
  const gaussian=()=>Math.sqrt(-2*Math.log(Math.max(rnd(),1e-12)))*Math.cos(2*Math.PI*rnd());let m=0;for(let i=0;i<n;i++){m=.94*m+.34*gaussian();move[i]=p.motion*m;}
  function add(arr,e,amp,rise,decay){for(let i=Math.max(0,Math.ceil(e*r));i<Math.min(n,(e+8)*r);i++){const d=t[i]-e;arr[i]+=amp*(1-Math.exp(-d/rise))*Math.exp(-d/decay);}}
- for(let e=12;e<p.duration-8;e+=12){ev.push(e);const f=1-p.biologicalDecline*e/p.duration;add(truth,e,.035*f,.08,.65);add(move,e,p.motion*p.coupling,.1,.8);const q=e+4+rnd()*2;if(q<p.duration-5){sp.push(q);add(truth,q,(rnd()<.15?-1:1)*(.012+rnd()*.035)*f,.05+rnd()*.08,.3+rnd()*.8);}}
+ // Separate seeded schedules prevent spontaneous events from being cue-locked.
+ // A short randomized lead-in permits evoked analysis even in short examples.
+ const cueRandom=rng(seed^0x75a260d),spRandom=rng(seed^0x1b7c43a);
+ for(let e=30+15*cueRandom();e<p.duration-8;e+=120+60*cueRandom()){
+  ev.push(e);const f=1-p.biologicalDecline*e/p.duration;
+  add(truth,e,.035*f,.08,.65);add(move,e,p.motion*p.coupling,.1,.8);
+ }
+ // Independent renewal process: 3 s refractory period + exponential 9 s
+ // mean wait (about 5 transients/minute), including occasional cue overlap.
+ const wait=()=>3-9*Math.log(Math.max(1e-12,1-spRandom()));
+ for(let e=wait();e<p.duration-5;e+=wait()){
+  sp.push(e);const f=1-p.biologicalDecline*e/p.duration;
+  add(truth,e,(spRandom()<.15?-1:1)*(.012+spRandom()*.035)*f,.05+spRandom()*.08,.3+spRandom()*.8);
+ }
  for(let i=0;i<n;i++){const q=t[i]/p.duration,fy=(1+p.bleach*(.7*Math.exp(-t[i]/110)+.3*Math.exp(-t[i]/10)))*(1-p.degrade*q),fx=.8*(1+p.bleach*(.7*Math.exp(-t[i]/(110*(1-p.mismatch*.7)))+.3*Math.exp(-t[i]/(10*(1+p.mismatch*2)))))*(1-p.degrade*q*.5);x[i]=fx*(1+move[i])+p.noise*gaussian();y[i]=fy*(1+truth[i])*(1+move[i]*(1+p.degrade*q))+p.noise*(1+p.degrade*q)*gaussian();}
  return {name:'Synthetic '+seed,t,y,x,rate:r,events:{Cue:ev},truth,truthEvents:{evoked:ev,spontaneous:sp},source:'synthetic',config:p};
 }

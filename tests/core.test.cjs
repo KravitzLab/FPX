@@ -150,10 +150,19 @@ console.log('Automatic recording time unit inference passed.');
  const first=C.randomSyntheticConfig(123),second=C.randomSyntheticConfig(456);
  assert.deepEqual(first,C.randomSyntheticConfig(123));assert.equal(first.duration,3600);assert.notEqual(first.motion,second.motion);assert.notEqual(first.noise,second.noise);
  const x=C.synthetic(first,first.seed),y=C.synthetic(second,second.seed);
- assert.equal(x.t.length,72000);assert(Math.abs(x.t.at(-1)-3599.95)<1e-8);assert.notDeepEqual(x.y,y.y);assert.deepEqual(x.y,C.synthetic(first,first.seed).y);
+ assert.equal(x.t.length,72000);assert(Math.abs(x.t.at(-1)-3599.95)<1e-8);assert.notDeepEqual(x.y,y.y);assert.notDeepEqual(x.events.Cue,y.events.Cue);assert.deepEqual(x.truthEvents,C.synthetic(first,first.seed).truthEvents);assert.deepEqual(x.y,C.synthetic(first,first.seed).y);
  for(const seed of [1,123,456,999999]){
   const p=C.randomSyntheticConfig(seed),r=C.synthetic(p,p.seed);
   assert(r.x.every(Number.isFinite)&&r.y.every(Number.isFinite));
+  const cues=r.events.Cue,sp=r.truthEvents.spontaneous;
+  assert.deepEqual(cues,r.truthEvents.evoked);assert(cues.length>=20&&cues.length<=30);
+  assert(cues[0]>=30&&cues[0]<=45);
+  assert(cues.slice(1).every((e,i)=>e-cues[i]>=120&&e-cues[i]<=180));
+  assert(sp.length>=200&&sp.length<=420);
+  assert(sp.slice(1).every((e,i)=>e-sp[i]>=3));
+  for(let quarter=0;quarter<4;quarter++)assert(sp.filter(e=>e>=quarter*900&&e<(quarter+1)*900).length>=35);
+  assert(sp.filter(e=>cues.every(c=>Math.abs(e-c)>5)).length>sp.length*.8);
+  assert(sp.some(e=>cues.every(c=>Math.abs(e-c)>30)));
  }
 }
 console.log('Random synthetic configuration and exact seed reproducibility passed.');
