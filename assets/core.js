@@ -1,7 +1,8 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.13';
+const VERSION='0.1.14';
+const QC=typeof module!=='undefined'?require('./fpviz-qc.js'):root.FPVizEngine;
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{percentile:25}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
 const preset=(name)=>({name,steps:name==='FPViz legacy'?[step('bleach',{mode:'subtract'}),step('regress'),step('z'),step('filter')]:name==='Direct IRLS'?[step('filter'),step('regress',{method:'irls'}),step('dff'),step('z')]:[step('bleach'),step('filter'),step('regress',{method:name==='Double + IRLS'?'irls':'ols'}),step('dff'),step('z')]});
@@ -80,13 +81,22 @@ function groupPositions(steps,indices,from){
 }
 function editorSteps(steps){
  const result=steps.map(s=>{const params={...defaults[s.type],...s.params};if(s.type==='bleach'||s.type==='z'){delete params.start;delete params.end;}return {...s,params};});
- for(const type of ['bleach','regress','dff','z','filter']){
+ for(const type of ['bleach','regress','dff','z']){
   if(result.some(s=>s.type===type)||result.length>=25)continue;
   const disabled={...step(type),enabled:false};
-  if(type==='filter'){const i=result.findIndex(s=>s.type==='bleach');result.splice(i+1,0,disabled);}
-  else{const rank=stageRank[type],at=result.findIndex(s=>stageRank[s.type]>rank);result.splice(at<0?result.length:at,0,disabled);}
+  const rank=stageRank[type],at=result.findIndex(s=>stageRank[s.type]>rank);result.splice(at<0?result.length:at,0,disabled);
  }
- return result;
+ // Preserve every existing filter and its execution order; only fill missing
+ // gaps with bypassed filters. In particular, restoring an old workflow
+ // must not enable any additional filtering or change its numerical output.
+ const padded=[],gaps=workflowLayout(result);let spare=25-result.length;
+ for(let gap=0;gap<gaps.slots.length;gap++){
+  const filters=gaps.slots[gap];
+  if(filters.length)padded.push(...filters.map(i=>result[i]));
+  else if(spare>0){padded.push({...step('filter'),enabled:false});spare--;}
+  if(gap<gaps.main.length)padded.push(result[gaps.main[gap]]);
+ }
+ return padded;
 }
 function hadTimeRange(steps){return steps.some(s=>['bleach','z'].includes(s.type)&&(Number(s.params?.start||0)!==0||Number(s.params?.end||0)!==0));}
 function toggleStep(steps,index){
@@ -155,17 +165,17 @@ function irls(x,y,tuning,limit){
 function zscore(t,y,p){if(t.length<12)throw Error('Recording has fewer than 12 samples');const v=y.slice(),q=N.quantileInPlace(v,p.percentile/100),base=y.filter(x=>x<=q),avg=mean(base),s=sd(base);if(!(s>0))throw Error('Baseline SD is zero');return y.map(x=>(x-avg)/s);}
 function corr(a,b){try{return N.regression(a,b).r;}catch{return NaN;}}
 function run(rec,w){
- validateWorkflow(w);const {t,rate}=rec;let y=rec.y.slice(),x=rec.x.slice(),prediction=null,physical=null,units='AU',single=false,warning=[],traceStages=[];const base=med(y);
+ validateWorkflow(w);const {t,rate}=rec;let y=rec.y.slice(),x=rec.x.slice(),prediction=null,physical=null,units='AU',single=false,warning=[],traceStages=[],qcInput=null;const base=med(y);
  for(const s of w.steps){if(!s.enabled)continue;const p={...defaults[s.type],...s.params};
   if(s.type==='bleach'){y=bleach(t,y,p).v;x=bleach(t,x,p).v;units=p.mode==='divide'?'ratio':'AU';}
   if(s.type==='filter'){y=filt(y,rate,p);if(!single)x=filt(x,rate,p);if(prediction&&!physical)prediction=filt(prediction,rate,p);if(physical)physical=filt(physical,rate,p);}
-  if(s.type==='regress'){let q;if(p.method==='irls'){q=irls(x,y,p.tuning,p.iterations);if(!q.converged)warning.push('IRLS reached iteration limit ('+q.iterations+')');}else if(p.method==='lowess')q=N.lowess(x,y);else{const f=N.regression(x,y);q={estimated:x.map(v=>f.intercept+f.slope*v)};}prediction=q.estimated;const before=y;y=y.map((v,i)=>v-prediction[i]);if(!finite(y)||!finite(prediction))throw Error('Non-finite regression output');single=true;}
+  if(s.type==='regress'){qcInput={signal:y,reference:x};let q;if(p.method==='irls'){q=irls(x,y,p.tuning,p.iterations);if(!q.converged)warning.push('IRLS reached iteration limit ('+q.iterations+')');}else if(p.method==='lowess')q=N.lowess(x,y);else{const f=N.regression(x,y);q={estimated:x.map(v=>f.intercept+f.slope*v)};}prediction=q.estimated;const before=y;y=y.map((v,i)=>v-prediction[i]);if(!finite(y)||!finite(prediction))throw Error('Non-finite regression output');single=true;}
   if(s.type==='dff'){const denom=p.mode==='median'?new Float64Array(y.length).fill(med(prediction)):prediction;if(!(min(denom)>.05*Math.abs(med(prediction)))||min(denom)<=0)throw Error('Invalid ΔF/F denominator. Use positive channel ratios or raw fluorescence before regression.');y=y.map((v,i)=>100*v/denom[i]);physical=y.slice();units='% ΔF/F';}
-  if(s.type==='z'){y=zscore(t,y,p);units='Z';single=true;}
+  if(s.type==='z'){qcInput??={signal:y,reference:x};y=zscore(t,y,p);units='Z';single=true;}
   if(!finite(y))throw Error('Non-finite processing output');
   traceStages.push(s.type);
  }
- return {y,physical,units,warning,referenceR:corr(y,rec.x),traceStages};
+ const out={y,physical,units,warning,referenceR:corr(y,rec.x),traceStages};Object.defineProperty(out,'qcInput',{value:qcInput??{signal:y,reference:x}});return out;
 }
 function epoch(t,y,e,rel,pre){const v=N.interpolate(rel,t,y,true,e);if(!finite(v))return null;const b=v.filter((_,i)=>rel[i]<-pre*.1);const ref=mean(b);return v.map(x=>x-ref);}
 function average(rows,n){if(!rows.length)return null;const a=new Float64Array(n);for(const r of rows)for(let i=0;i<n;i++)a[i]+=r[i]/rows.length;return a;}
@@ -189,7 +199,7 @@ function postEventAUC(rel,row,post){
  return auc;
 }
 function epochs(rec,y,kind,pre=3,post=5){const {rel,rows,events}=eventTrials(rec,y,kind,pre,post),curve=average(rows,rel.length);if(!curve)return {rel,curve:null,n:0,trials:[]};
- const trials=rows.map((row,i)=>({time:events[i],auc:postEventAUC(rel,row,post)}));
+ const trials=rows.map((row,i)=>({time:events[i],auc:postEventAUC(rel,row,post),peak:max(row.filter((_,j)=>rel[j]>=0&&rel[j]<=post))}));
  const amps=rows.map(v=>mean(v.filter((_,i)=>rel[i]>=0&&rel[i]<=Math.min(1.5,post)))),mu=mean(amps),half=Math.floor(amps.length/2);return {rel,curve,n:rows.length,trials,peak:max(curve.filter((_,i)=>rel[i]>=0)),mean:mu,effect:amps.length>1&&sd(amps)>0?mu/sd(amps):null,early:half?mean(amps.slice(0,half)):null,late:half?mean(amps.slice(-half)):null};
 }
 function transientMetrics(rec,y,threshold=1.5,exclude=5){
@@ -206,7 +216,9 @@ function recovery(rec,out){
  if(rows.length){const mid=rec.t.at(-1)/2,early=rows.filter(x=>x.e<mid),late=rows.filter(x=>x.e>=mid);result[kind]={n:rows.length,error:med(rows.map(x=>x.error)),retained:med(rows.map(x=>x.ret)),early:early.length?med(early.map(x=>x.ret)):null,late:late.length?med(late.map(x=>x.ret)):null};}}
  return result;
 }
-function analyze(rec,out,cfg){const event={};for(const k of Object.keys(rec.events))event[k]=epochs(rec,out.y,k,cfg.pre,cfg.post);return {event,peaks:transientMetrics(rec,out.y,cfg.prominence,cfg.exclude),recovery:recovery(rec,out),referenceR:out.referenceR,units:out.units,warning:out.warning};}
+function analyze(rec,out,cfg){const event={};for(const k of Object.keys(rec.events))event[k]=epochs(rec,out.y,k,cfg.pre,cfg.post);
+ let qc;try{const input=out.qcInput??{signal:rec.y,reference:rec.x};qc=QC.workflowQuality(rec,out.y,input.signal,input.reference);}catch(e){qc={value:null,label:'Unscored',reason:e.message,source:'FPViz 0.41.0 (workflow adaptation)'};}
+ return {event,qc,peaks:transientMetrics(rec,out.y,cfg.prominence,cfg.exclude),recovery:recovery(rec,out),referenceR:out.referenceR,units:out.units,warning:out.warning};}
 function rng(seed){let a=seed|0;return ()=>{a|=0;a=a+0x6D2B79F5|0;let x=Math.imul(a^a>>>15,1|a);x=x+Math.imul(x^x>>>7,61|x)^x;return ((x^x>>>14)>>>0)/4294967296;};}
 function synthetic(opts={},seed=42){
  const p={duration:540,rate:20,bleach:.65,mismatch:.3,motion:.035,noise:.003,degrade:.3,coupling:.5,biologicalDecline:0,seed,...opts},rnd=rng(seed),r=+p.rate,n=Math.round(p.duration*r);if(n<100||n>500000||!(r>4))throw Error('Synthetic size or rate out of range');

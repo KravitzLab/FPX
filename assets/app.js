@@ -10,19 +10,18 @@ function status(s,type='',detail=s){const el=$('status');el.className='status '+
 function changed(){dirty=true;try{localStorage.setItem('fpx-workflows-v1',JSON.stringify({workflows,active}));}catch{}validate();queueComparison();}
 const stepNames={bleach:'Bleaching',filter:'Filter',regress:'Regression',dff:'ΔF/F',z:'Z-score'};
 function structuralEdit(steps,note=''){const error=C.orderError(steps);if(error){$('workflow-validation').hidden=false;$('workflow-validation').textContent=error;$('workflow-validation').style.color='var(--danger)';return false;}editNotice=note;wf().steps=steps;renderWorkflows();changed();return true;}
-function filterPlacement(i){
- const steps=wf().steps,remaining=steps.filter((_,j)=>j!==i),{main,slots}=C.workflowLayout(remaining);
- const counts={};const names=['Raw input',...main.map(j=>{const s=remaining[j],n=(counts[s.type]||0)+1;counts[s.type]=n;return 'After '+stepNames[s.type]+(main.filter(k=>remaining[k].type===s.type).length>1?' '+n:'')+(s.enabled?'':' (off)');})];
- const allowed=C.allowedPositions(steps,i),choices=[];
- slots.forEach((filters,gap)=>{const end=C.filterGapInsertion(remaining,gap);for(let at=end-filters.length;at<=end;at++)if(allowed.includes(at)){
-  const label=names[gap]+(filters.length?' · '+(at===end?'last':'before filter '+(at-end+filters.length+1)):'');
-  choices.push('<option value="'+at+'" '+(at===i?'selected':'')+'>'+esc(label)+'</option>');
- }});
- return '<label class="filter-placement">Position<select class="filter-position" aria-label="Filter execution position" title="Change where filtering runs">'+choices.join('')+'</select></label>';
+function tileHTML(s,i,filterLabel=''){
+ const name=stepNames[s.type],accessible=filterLabel||name,hint=s.type==='regress'?'Toggle regression; ΔF/F needs regression':s.type==='dff'?'Toggle ΔF/F; regression is required':'Toggle '+accessible;
+ return '<div class="step step-'+s.type+' '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><button class="tile-toggle" aria-label="'+esc(accessible)+'" aria-pressed="'+s.enabled+'" title="'+esc(hint)+'"><strong>'+name+'</strong><span class="tile-state"><span class="state-dot"></span>'+(s.enabled?'On':'Off')+'</span></button><div class="tile-controls">'+controls(s)+'</div></div>';
 }
-function tileHTML(s,i){
- const name=stepNames[s.type],hint=s.type==='regress'?'Toggle regression; ΔF/F needs regression':s.type==='dff'?'Toggle ΔF/F; regression is required':'Toggle '+name;
- return '<div class="step step-'+s.type+' '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><button class="tile-toggle" aria-label="'+name+'" aria-pressed="'+s.enabled+'" title="'+hint+'"><strong>'+name+'</strong><span class="tile-state"><span class="state-dot"></span>'+(s.enabled?'On':'Off')+'</span></button><div class="tile-controls">'+(s.type==='filter'?filterPlacement(i):'')+controls(s)+'</div></div>';
+function workflowRows(steps){
+ const {main,slots}=C.workflowLayout(steps);
+ return slots.map((indices,gap)=>{
+  const i=main[gap-1],label=gap?'after '+stepNames[steps[i].type]:'raw input';
+  const stage=gap?tileHTML(steps[i],i):'<div class="raw-stage">Raw input</div>';
+  const filters=indices.map((j,k)=>tileHTML(steps[j],j,'Filter '+label+(indices.length>1?' '+(k+1):''))).join('');
+  return '<div class="stage-row" data-gap="'+gap+'">'+stage+'<div class="filter-stack">'+filters+'</div></div>';
+ }).join('');
 }
 const select=(key,val,options,label)=>'<label>'+label+'<select data-param="'+key+'">'+options.map(([v,l])=>'<option value="'+esc(v)+'" '+(String(v)===String(val)?'selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>';
 const num=(key,val,label,min,max,step)=>'<label>'+label+'<input data-param="'+key+'" type="number" value="'+esc(val)+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>';
@@ -43,7 +42,7 @@ function renderWorkflows(){
  });
  $('workflow-list').querySelectorAll('[data-select]').forEach(b=>b.onchange=()=>{workflows.find(w=>w.id===b.dataset.select).selected=b.checked;changed()});
  const steps=wf().steps,scroll=$('steps').scrollLeft;
- $('steps').innerHTML=steps.map(tileHTML).join('');
+ $('steps').innerHTML=workflowRows(steps);
  $('steps').querySelectorAll('.step').forEach(tile=>{
   const i=+tile.dataset.i,s=steps[i],toggle=()=>{const next=C.toggleStep(wf().steps,i);if(next.error){$('workflow-validation').hidden=false;$('workflow-validation').textContent=next.error;$('workflow-validation').style.color='var(--danger)';return;}structuralEdit(next.steps,next.note);};
   tile.querySelector('.tile-toggle').onclick=()=>{toggle();$('steps').querySelector('.step[data-i="'+i+'"] .tile-toggle')?.focus({preventScroll:true});};
@@ -53,8 +52,7 @@ function renderWorkflows(){
    const update=()=>{if(el.type==='number'&&!validNumber(el)){queueComparison();return;}editNotice='';wf().steps[i].params[el.dataset.param]=el.type==='number'?Number(el.value):el.value;if(['method','mode'].includes(el.dataset.param))renderWorkflows();changed();};
    if(el.type==='number')el.oninput=update;else el.onchange=update;
   });
-  const placement=tile.querySelector('.filter-position');
-  if(placement)placement.onchange=()=>{const pos=+placement.value;if(C.allowedPositions(wf().steps,i).includes(pos))structuralEdit(C.movedSteps(wf().steps,i,pos));};
+
  });
  $('steps').scrollLeft=scroll;$('delete-workflow').disabled=workflows.length<2;validate();
 }
@@ -225,32 +223,33 @@ function renderTraces(){
  $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';
  $('export-trace').disabled=stale||!valid.length;$('chart-png').disabled=stale||!valid.length;
 }
-function renderEventAUC(list,kind){
+function renderEventPeak(list,kind){
  const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).filter(({run})=>run?.metrics.event[kind]?.trials?.length);
  const units=new Set(rows.map(({run})=>run.metrics.units)),mixed=units.size>1,post=runCfg?.post??5;
  const series=rows.map(({w,run})=>{
   const trials=run.metrics.event[kind].trials.slice().sort((a,b)=>a.time-b.time);
-  return {name:w.name,x:trials.map(t=>t.time/60),y:trials.map(t=>t.auc),color:w.color,points:true,width:1.2,alpha:.9};
+  return {name:w.name,x:trials.map(t=>t.time/60),y:trials.map(t=>t.peak),color:w.color,points:true,width:1.2,alpha:.9};
  });
  const end=(currentRec()?.t.at(-1)||0)/60;
- chart('auc-chart',mixed?[]:series,{lo:0,hi:end,zeroLine:true,rightPadding:20,title:units.size===1?'AUC ('+[...units][0]+'·s) · recording time (min)':'Recording time (min)',empty:mixed?'Use workflows with the same output units':'No complete events'});
+ chart('evoked-peak-chart',mixed?[]:series,{lo:0,hi:end,zeroLine:true,rightPadding:20,title:units.size===1?'Peak ('+[...units][0]+') · recording time (min)':'Recording time (min)',empty:mixed?'Use workflows with the same output units':'No complete events'});
  const n=rows[0]?.run.metrics.event[kind].trials.length;
- $('auc-count').textContent=n&&!mixed?n+' events':'';
- $('auc-note').textContent=mixed?'Mixed units cannot be compared directly.':n?'Signed area · 0–'+post+' s after event · baseline-subtracted':'';
+ $('evoked-peak-count').textContent=n&&!mixed?n+' events':'';
+ $('evoked-peak-note').textContent=mixed?'Mixed units cannot be compared directly.':n?'Peak · 0–'+post+' s after event · baseline-subtracted':'';
 }
 function renderPeakMetrics(list){
- const labels=['Workflow','n','/min','Prom. SD'];
+ const labels=['Workflow','n','/min','Prom. SD','QC*'];
  const rows=runWorkflows.map(w=>({w,q:list.filter(a=>a.workflowId===w.id)})).filter(a=>a.q.length);
- $('peak-metrics').parentElement.hidden=!rows.length;table('peak-metrics',labels,rows.map(({w,q})=>[w.name,q.reduce((n,r)=>n+(r.metrics.peaks.count||0),0),fmt(meanValid(q.map(r=>r.metrics.peaks.rate))),fmt(meanValid(q.map(r=>r.metrics.peaks.prom)))]));
- for(const [i,tr] of Array.from($('peak-metrics').querySelectorAll('tbody tr')).entries())tr.firstElementChild.style.color=rows[i].w.color;
+ $('peak-metrics').parentElement.hidden=!rows.length;table('peak-metrics',labels,rows.map(({w,q})=>[w.name,q.reduce((n,r)=>n+(r.metrics.peaks.count||0),0),fmt(meanValid(q.map(r=>r.metrics.peaks.rate))),fmt(meanValid(q.map(r=>r.metrics.peaks.prom))),fmt(meanValid(q.map(r=>r.metrics.qc?.value)),0)]));
+ $('peak-metrics').querySelector('th:last-child').title='FPViz-QC (0–100), adapted to workflow output. Same integrated-v1 weights and raw acquisition safeguards; pre-regression reference overlap.';
+ for(const [i,tr] of Array.from($('peak-metrics').querySelectorAll('tbody tr')).entries()){tr.firstElementChild.style.color=rows[i].w.color;const qc=rows[i].q[0].metrics.qc,cell=tr.lastElementChild;cell.title=qc?.reason||('FPViz QC · '+(qc?.label||'Unscored')+(qc?.caps?.length?' · '+qc.caps.map(c=>c.reason+' ≤'+c.limit).join(', '):''));if(Number.isFinite(qc?.value))cell.style.color=qc.value>=80?'var(--accent2)':qc.value>=50?'var(--warn)':'var(--danger)';}
 }
 function renderPlots(){renderTraces();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
- const list=valid,kind=$('event-type').value,ev=curves(list,'event',kind),pk=curves(list,'peak');const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,title:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});renderPeakMetrics(list);chart('peak-chart',pk,{event:true,title:'Mean transient (SD)'});renderEventAUC(list,kind);
+ const list=valid,kind=$('event-type').value,ev=curves(list,'event',kind),pk=curves(list,'peak');const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,title:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});renderPeakMetrics(list);chart('peak-chart',pk,{event:true,title:'Mean transient (SD)'});renderEventPeak(list,kind);
  $('event-note').textContent=(eu.size>1?'Mixed units cannot be averaged. ':'')+'Baseline-subtracted.';$('export-trace').disabled=stale||!valid.length;$('chart-png').disabled=stale||!valid.length;
 }
 function meanValid(a){a=a.filter(Number.isFinite);return a.length?C.mean(a):null;}
-function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late];}
-const columns=['Events','Evoked peak','Evoked effect','Early response','Late response','Peaks/min','Prom. SD','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained'];
+function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.qc?.value,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late];}
+const columns=['Events','Evoked peak','Evoked effect','Early response','Late response','Peaks/min','Prom. SD','FPViz QC*','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained'];
 function table(id,head,rows){$(id).innerHTML='<thead><tr>'+head.map(v=>'<th>'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody>';}
 function renderTables(){const kind=$('event-type').value;table('detail-table',['Workflow','Units',...columns,'Status'],results.map(r=>[workflowBy(r.workflowId)?.name,r.metrics?.units||'—',...metrics(r,kind).map(x=>fmt(x)),r.error||r.metrics?.warning.join('; ')||'OK']));['export-metrics','export-session'].forEach(id=>$(id).disabled=stale||!results.length);}
 $('event-type').addEventListener('change',renderTables);const csvVal=v=>'"'+String(v??'').replace(/"/g,'""')+'"';

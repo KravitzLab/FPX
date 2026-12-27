@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');const C=require('../assets/core.js'),I=require('../assets/import.js'),fs=require('fs'),zlib=require('zlib');
 const cfg={pre:3,post:5,prominence:1.5,exclude:5};
 const a=C.synthetic({duration:120,rate:20},42),b=C.synthetic({duration:120,rate:20},42);assert.deepEqual(a.y,b.y);
-for(const name of ['FPViz legacy','Double + OLS','Double + IRLS','Direct IRLS']){const q=C.run(a,C.preset(name));assert.equal(q.y.length,a.t.length);assert(q.y.every(Number.isFinite));const m=C.analyze(a,q,cfg);assert(m.event.Cue.n>0);assert(m.peaks.rate>=0);if(name!=='FPViz legacy')assert(Number.isFinite(m.recovery.traceNRMSE));}
+for(const name of ['FPViz legacy','Double + OLS','Double + IRLS','Direct IRLS']){const q=C.run(a,C.preset(name));assert.equal(q.y.length,a.t.length);assert(q.y.every(Number.isFinite));const m=C.analyze(a,q,cfg);assert(m.event.Cue.n>0);assert.equal(m.qc.protocol,'integrated-v1',m.qc.reason);assert(m.qc.value===null||(m.qc.value>=0&&m.qc.value<=100));assert(m.peaks.rate>=0);if(name!=='FPViz legacy')assert(Number.isFinite(m.recovery.traceNRMSE));}
 const invalid={name:'Invalid',steps:[C.step('dff')]};assert.throws(()=>C.validateWorkflow(invalid),/requires/);
 for(const method of ['ols','irls','lowess']){const q=C.run(a,{name:'test',steps:[C.step('bleach',{model:'single'}),C.step('regress',{method}),C.step('dff'),C.step('filter',{mode:'band',cutoff:.1,high:2})]});assert(q.y.every(Number.isFinite));}
 const t=Float64Array.from({length:1000},(_,i)=>i===0?1:1);const h=C.filt(t,20,{mode:'high',cutoff:2,order:2,high:4});assert(Math.max(...h.map(Math.abs))<1e-8);
@@ -82,7 +82,7 @@ console.log('Core, import, sample and pipeline tests passed.');
  assert(Math.abs(meanAUC-area)<1e-9);
  assert.deepEqual(C.epochs(edge,out.y,'Cue',3,5).trials.map(t=>t.time),[12]);assert.deepEqual(C.epochs(rec,out.y,'missing',3,5).trials,[]);
  const t=C.range(0,50,.05),y=t.map(v=>v>=10&&v<=15?3+2*(v-10):v>=30&&v<=35?3-(v-30):3),fixture={t,events:{test:[0,10,30,50]}};
- const exact=C.epochs(fixture,y,'test',3,5);assert.equal(exact.n,2);assert.deepEqual(exact.trials.map(v=>v.time),[10,30]);assert(Math.abs(exact.trials[0].auc-25)<1e-9);assert(Math.abs(exact.trials[1].auc+12.5)<1e-9);
+ const exact=C.epochs(fixture,y,'test',3,5);assert.equal(exact.n,2);assert.deepEqual(exact.trials.map(v=>v.time),[10,30]);assert(Math.abs(exact.trials[0].auc-25)<1e-9);assert(Math.abs(exact.trials[1].auc+12.5)<1e-9);assert(Math.abs(exact.trials[0].peak-10)<1e-9);assert(Math.abs(exact.trials[1].peak)<1e-9);
  console.log('Evoked trial AUC, signed area, edge exclusion and alignment tests passed.');
 }
 
@@ -91,13 +91,13 @@ console.log('Core, import, sample and pipeline tests passed.');
  const rec=C.synthetic({duration:120,rate:20},104);
  for(const name of ['FPViz legacy','Double + OLS','Double + IRLS','Direct IRLS']){
   const w=C.preset(name),steps=C.editorSteps(w.steps);
-  assert.equal(steps.length,5);
+  assert.equal(steps.length,9);assert.equal(steps.filter(s=>s.type==="filter").length,5);assert.deepEqual(C.editorSteps(steps),steps);
   assert.deepEqual(steps.filter(s=>s.enabled),w.steps);
   assert.deepEqual(C.run(rec,w).y,C.run(rec,{...w,steps}).y);
   const reg=steps.findIndex(s=>s.type==='regress'),dff=steps.findIndex(s=>s.type==='dff'),off=C.toggleStep(steps,reg);
   assert.equal(off.error,'');assert.equal(off.steps[reg].enabled,false);assert.equal(off.steps[dff].enabled,false);
   const on=C.toggleStep(off.steps,dff);assert.equal(on.error,'');assert(on.steps[reg].enabled&&on.steps[dff].enabled);
-  const f=steps.findIndex(s=>s.type==='filter');assert.equal(C.toggleStep(steps,f).steps[f].enabled,false);
+  const f=steps.findIndex(s=>s.type==='filter'&&s.enabled);assert.equal(C.toggleStep(steps,f).steps[f].enabled,false); const all=steps.map(s=>s.type==='filter'?{...s,enabled:true}:s);assert.equal(C.orderError(all),'');assert.equal(C.run(rec,{...w,steps:all}).traceStages.filter(t=>t==='filter').length,5);
   for(const to of C.allowedPositions(steps,f))assert.equal(C.orderError(C.movedSteps(steps,f,to)),'');
  }
  const old=C.preset('Double + OLS');old.steps[0].params.start=5;old.steps[0].params.end=60;
