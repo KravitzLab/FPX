@@ -360,7 +360,45 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 #peak-metrics .qc-score{font-size:14px}
 #peak-metrics .metric-error{color:var(--danger)}
 #peak-metrics .metric-warning{color:var(--warn)}
-@media(min-width:901px){.analysis-dashboard .raw-panel{align-self:stretch;display:flex;flex-direction:column}.analysis-dashboard .raw-overview{flex:1;min-height:clamp(112px,18vh,174px)}}
+
 
 /* Match the chart's shared axis gutters and navigation hit geometry. */
 .raw-window-track{left:58px;right:43px;top:8px;bottom:32px}
+
+/* Persistent app chrome and viewport-efficient plots. */
+.app-header{position:sticky;top:0;z-index:30;background:var(--bg)}
+@media(min-width:721px){
+ .workspace aside{top:var(--header-height,44px);height:calc(100vh - var(--header-height,44px));height:calc(100dvh - var(--header-height,44px))}
+}
+.analysis-dashboard .peak-view,.analysis-dashboard .peak-view:has(.metrics-compact:not([hidden])){margin-top:1px}
+#peak-metrics th,#peak-metrics td{padding:1px 4px;line-height:1.18}
+#peak-metrics thead th{padding:2px 4px}
+#peak-metrics thead th small{display:inline;margin:0 0 0 2px}
+#peak-metrics .qc-score{font-size:13px;line-height:1.05;padding:1px 4px;min-width:28px}
+@media(min-width:901px){
+ .analysis-dashboard{row-gap:3px}
+ .analysis-dashboard .raw-panel{align-self:stretch;display:flex;flex-direction:column}
+ /* The chart fills the natural height of the metrics row, but its canvas
+    intrinsic dimensions must not keep the row tall after data changes. */
+ .analysis-dashboard .raw-overview{height:0;flex:1 1 0;min-height:clamp(100px,14vh,148px);contain:size}
+ .analysis-dashboard .spontaneous-panel{padding-top:2px;padding-bottom:3px}
+}
+@media(min-width:901px) and (max-height:800px){
+ .analysis-dashboard .splithead{min-height:21px}
+ .analysis-dashboard>.card,.evoked-row>.card{padding-top:3px;padding-bottom:3px}
+ .analysis-dashboard .chart-container.large{height:clamp(116px,22vh,165px)}
+ .analysis-dashboard .chart{height:clamp(105px,19vh,140px)}
+ .analysis-dashboard .spontaneous-wave-panel .spontaneous-wave-heading{height:37px}
+ .analysis-dashboard .timeline{gap:4px}
+}
+
+/* Playful geometric exchange-style wordmark; the name remains FPX. */
+.brand .fpx-wordmark{display:inline-flex;align-items:center;gap:7px;font-family:Arial,Helvetica,sans-serif;font-size:29px;font-weight:900;letter-spacing:-1px;line-height:1;color:#f7f8fa;white-space:nowrap}
+html[data-theme=light] .brand .fpx-wordmark{color:#101820}
+.fpx-mark{position:relative;display:inline-block;width:31px;height:24px;flex:none}
+.fpx-mark i{position:absolute;display:block;height:6px}
+.fpx-mark i:nth-child(1){left:8px;top:0;width:22px;background:#00a9c1}
+.fpx-mark i:nth-child(2){left:0;top:9px;width:6px;background:#38c5d9}
+.fpx-mark i:nth-child(3){left:8px;top:9px;width:16px;background:#38c5d9}
+.fpx-mark i:nth-child(4){left:8px;top:18px;width:6px;background:#ade6f0}
+@media(max-width:720px){.brand .fpx-wordmark{font-size:25px;gap:5px}.fpx-mark{transform:scale(.85);transform-origin:left center;margin-right:-4px}}

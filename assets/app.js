@@ -295,7 +295,7 @@ function renderRecordingMetrics(){
  }
  const statusText=r=>r.error||r.metrics?.warning?.join('; ')||'';
  if(rows.some(({r})=>statusText(r)))labels.push(['Status','Processing warnings and errors.',(m,r)=>r.error?'Failed':statusText(r)?'Warning':'OK','status']);
- t.innerHTML='<thead><tr><th scope="col">Metric</th>'+rows.map(({w,r})=>'<th scope="col" style="color:'+esc(w.color)+'">'+esc(w.name)+'<small>'+esc(r.metrics?.units||'')+'</small></th>').join('')+'</tr></thead><tbody>'+labels.map(([label,help,value,type])=>'<tr><th scope="row" title="'+esc(help)+'">'+esc(label)+'</th>'+rows.map(({r})=>{
+ t.innerHTML='<thead><tr><th scope="col">Metric</th>'+rows.map(({w,r})=>'<th scope="col" style="color:'+esc(w.color)+'">'+esc(w.name)+'<small>'+esc(r.metrics?.units?'('+r.metrics.units+')':'')+'</small></th>').join('')+'</tr></thead><tbody>'+labels.map(([label,help,value,type])=>'<tr><th scope="row" title="'+esc(help)+'">'+esc(label)+'</th>'+rows.map(({r})=>{
   const m=r.metrics,v=value(m,r);
   if(type==='qc'){
    const q=m?.qc,cls=Number.isFinite(q?.value)?q.value>=80?'good':q.value>=50?'fair':'poor':'unscored',title=q?.reason||('FPViz QC · '+(q?.label||'Unscored')+(q?.caps?.length?' · '+q.caps.map(c=>c.reason+' ≤'+c.limit).join(', '):''));
@@ -332,4 +332,5 @@ $('settings-toggle').onclick=()=>{themeUI();FPXAnalytics.refresh();$('settings-d
 $('settings-close').onclick=()=>$('settings-drawer').close();
 $('settings-drawer').onclick=e=>{if(e.target===$('settings-drawer')&&(e.clientX>$('settings-drawer').getBoundingClientRect().right))$('settings-drawer').close()};
 for(const mode of ['light','dark'])$('theme-'+mode).onclick=()=>{document.documentElement.dataset.theme=mode;try{localStorage.setItem('fpx-theme',mode)}catch{}themeUI();renderPlots()};
-let timer;new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)}).observe(document.querySelector('.results'));renderWorkflows();renderRecords();renderPlots();syncMetricExports();
+const appHeader=document.querySelector('.app-header');const sizeHeader=()=>document.documentElement.style.setProperty('--header-height',appHeader.getBoundingClientRect().height+'px');sizeHeader();new ResizeObserver(sizeHeader).observe(appHeader);
+let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
