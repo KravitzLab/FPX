@@ -299,8 +299,8 @@ function renderEventPeak(list,kind){
 }
 function renderRecordingMetrics(){
  const kind=$('event-type').value,rows=runWorkflows.map(w=>({w,r:results.find(a=>a.workflowId===w.id&&a.recordId===currentRec()?.id)})).filter(a=>a.r);
- const t=$('peak-metrics'),actions=$('metric-actions');$('metric-export-home').append(actions);t.parentElement.hidden=!rows.length;
- if(!rows.length){t.innerHTML='';return;}
+ const t=$('peak-metrics'),expanded=$('expanded-metrics'),link=$('more-metrics');$('metric-export-home').append(link);t.parentElement.hidden=!rows.length;
+ if(!rows.length){t.innerHTML='';expanded.innerHTML='';if($('metrics-dialog').open)$('metrics-dialog').close();return;}
  const pair=(a,b,d=2)=>fmt(a,d)+' / '+fmt(b,d);
  const labels=[
   ['QC*','FPViz-QC (0–100), adapted to workflow output; integrated-v1 weights and safeguards.',m=>fmt(m?.qc?.value,0),'qc'],
@@ -320,7 +320,7 @@ function renderRecordingMetrics(){
  }
  const statusText=r=>r.error||r.metrics?.warning?.join('; ')||'';
  if(rows.some(({r})=>statusText(r)))labels.push(['Status','Processing warnings and errors.',(m,r)=>r.error?'Failed':statusText(r)?'Warning':'OK','status']);
- t.innerHTML='<thead><tr><th scope="col" aria-label="Metric and export actions"></th>'+rows.map(({w,r})=>'<th scope="col" style="color:'+esc(w.color)+'">'+esc(w.name)+'<small>'+esc(r.metrics?.units?'('+r.metrics.units+')':'')+'</small></th>').join('')+'</tr></thead><tbody>'+labels.map(([label,help,value,type])=>'<tr><th scope="row" title="'+esc(help)+'">'+esc(label)+'</th>'+rows.map(({r})=>{
+ const makeTable=items=>'<thead><tr><th scope="col" aria-label="Metric"></th>'+rows.map(({w,r})=>'<th scope="col" style="color:'+esc(w.color)+'">'+esc(w.name)+'<small>'+esc(r.metrics?.units?'('+r.metrics.units+')':'')+'</small></th>').join('')+'</tr></thead><tbody>'+items.map(([label,help,value,type])=>'<tr><th scope="row" title="'+esc(help)+'">'+esc(label)+'</th>'+rows.map(({r})=>{
   const m=r.metrics,v=value(m,r);
   if(type==='qc'){
    const q=m?.qc,cls=Number.isFinite(q?.value)?q.value>=80?'good':q.value>=50?'fair':'poor':'unscored',title=q?.reason||('FPViz QC · '+(q?.label||'Unscored')+(q?.caps?.length?' · '+q.caps.map(c=>c.reason+' ≤'+c.limit).join(', '):''));
@@ -329,8 +329,17 @@ function renderRecordingMetrics(){
   if(type==='status')return '<td class="'+(r.error?'metric-error':statusText(r)?'metric-warning':'')+'" title="'+esc(statusText(r)||'OK')+'">'+esc(v)+'</td>';
   return '<td>'+esc(v)+'</td>';
  }).join('')+'</tr>').join('')+'</tbody>';
- t.querySelector('thead th').append(actions);
+ expanded.innerHTML=makeTable(labels);
+ const compact=labels.filter(([label,help,value,type])=>['QC*','Peaks (n / min⁻¹)','Prom. (SD)','Rise / fall (s)','Evoked peak (n)'].includes(label)||type==='status').map(row=>{
+  if(row[0]==='Peaks (n / min⁻¹)')return ['Peaks/min',row[1],m=>fmt(m?.peaks?.rate)];
+  if(row[0]==='Prom. (SD)')return ['Prominence (SD)',...row.slice(1)];
+  if(row[0]==='Evoked peak (n)')return ['Evoked peak',row[1],m=>fmt(m?.event[kind]?.peak)];
+  return row;
+ });
+ t.innerHTML=makeTable(compact);t.querySelector('thead th').append(link);
 }
+$('more-metrics').onclick=()=>$('metrics-dialog').showModal();
+$('metrics-close').onclick=()=>$('metrics-dialog').close();
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
  chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'UV'}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:43,channelLabels:true,yLabel:'AU',xLabel:'Time (min)',xUnit:60,empty:'Load a recording'});

@@ -229,7 +229,7 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 .analysis-dashboard .raw-overview{height:clamp(112px,17vh,160px);position:relative}
 .raw-overview canvas{cursor:crosshair}
 .raw-window-track{position:absolute;left:43px;right:7px;top:19px;bottom:20px;pointer-events:none;overflow:hidden}
-#raw-window{position:absolute;top:0;bottom:0;border:1px solid var(--accent2);background:color-mix(in srgb,var(--accent) 12%,transparent);min-width:2px}
+#raw-window{position:absolute;top:0;bottom:0;border:0;background:color-mix(in srgb,var(--accent) 18%,transparent);min-width:2px}
 .awaiting-recording .raw-overview canvas{cursor:default}
 
 /* Keep the recording load controls unmistakable without a blocking modal. */
@@ -451,3 +451,17 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 #processing-progress::-moz-progress-bar{background:var(--accent2);border-radius:4px}
 #processing-progress:not([value]){appearance:auto}
 @media(prefers-reduced-motion:reduce){#processing-progress::-webkit-progress-value{transition:none}}
+
+/* Compact comparison table; scientific diagnostics and exports on demand. */
+#more-metrics{background:transparent;border:0;color:var(--muted);font-size:10px;font-weight:500;padding:1px 0;white-space:nowrap;text-align:left}
+#more-metrics:hover{background:transparent;color:var(--accent2);text-decoration:underline}
+#metrics-dialog{width:min(850px,94vw);max-width:94vw;max-height:88vh;padding:16px}
+#metrics-dialog .splithead{margin-bottom:10px}
+#metrics-dialog .expanded-metrics-scroll{overflow:auto;max-height:70vh}
+#expanded-metrics{width:100%;font-variant-numeric:tabular-nums}
+#expanded-metrics th,#expanded-metrics td{text-align:center;padding:7px 9px;white-space:nowrap;font-size:12px}
+#expanded-metrics th:first-child{text-align:left;white-space:normal}
+#expanded-metrics thead th{white-space:normal}
+#expanded-metrics thead small{display:block;color:var(--muted);font-weight:400}
+#expanded-metrics .metric-error{color:var(--danger)}
+#expanded-metrics .metric-warning{color:var(--warn)}
