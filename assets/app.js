@@ -1,28 +1,28 @@
 'use strict';
 const C=FPXCore,I=FPXImport,$=id=>document.getElementById(id),uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2),clone=x=>JSON.parse(JSON.stringify(x)),palette=['#38ad86','#c4a6ff','#659df0','#e8b45e','#ef766f','#7dded1','#cc8be0','#a7ba6a'];
 const make=(name,i)=>({...C.preset(name),id:uid(),selected:i!==3,color:palette[i]});
-let workflows=[make('FPViz legacy',0),make('Double + OLS',1),make('Double + IRLS',2),make('Direct IRLS',3)],active=workflows[1].id,records=[],results=[],runWorkflows=[],runRecords=[],worker=null,busy=false,dirty=false;
+const presetNames=['FPViz legacy','Double + OLS','Double + IRLS','Direct IRLS'];
+let workflows=presetNames.map(make),active=workflows[1].id,records=[],results=[],runWorkflows=[],runRecords=[],worker=null,busy=false,dirty=false;
 try{const data=JSON.parse(localStorage.getItem('fpx-workflows-v1')||'null');if(data?.workflows?.length){data.workflows.forEach(C.validateWorkflow);workflows=data.workflows;active=workflows.some(w=>w.id===data.active)?data.active:workflows[0].id;}}catch{}
 const wf=()=>workflows.find(w=>w.id===active),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),fmt=(x,d=2)=>Number.isFinite(x)?x.toFixed(d):'—',duration=s=>s>=3600?Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0'):Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
-function status(s,type=''){$('status').className='status '+type;$('status').textContent=s;}
-function save(){try{localStorage.setItem('fpx-workflows-v1',JSON.stringify({workflows,active}));dirty=false;$('save-workflow').textContent='Saved';setTimeout(()=>{$('save-workflow').textContent='Save'},1000);}catch(e){status('Browser storage unavailable; export workflows to keep changes.','warn');}}
+function status(s,type='',detail=s){const el=$('status');el.className='status '+type;el.textContent=s;el.title=detail;el.setAttribute('aria-label',detail);el.dataset.state=type;}
 function changed(){dirty=true;try{localStorage.setItem('fpx-workflows-v1',JSON.stringify({workflows,active}));}catch{}validate();queueComparison();}
 const stepNames={bleach:'Bleaching',filter:'Filter',regress:'Regression',dff:'ΔF/F',z:'Z-score'};
 const select=(key,val,options,label)=>'<label>'+label+'<select data-param="'+key+'">'+options.map(([v,l])=>'<option value="'+esc(v)+'" '+(String(v)===String(val)?'selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>';
 const num=(key,val,label,min,max,step)=>'<label>'+label+'<input data-param="'+key+'" type="number" value="'+esc(val)+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>';
 function controls(s){const p={...C.defaults[s.type],...s.params};switch(s.type){
- case 'bleach':return '<div class="fields two">'+select('model',p.model,[['single','Single exp.'],['double','Double exp.']],'Fit')+select('mode',p.mode,[['divide','Divide by fit'],['subtract','Subtract fit']],'Correction')+'</div><div class="fields two">'+num('start',p.start,'Start (s)',0,1e7,1)+num('end',p.end,'End (0 = all)',0,1e7,1)+'</div>';
+ case 'bleach':return '<div class="fields two">'+select('model',p.model,[['single','Single'],['double','Double']],'Fit')+select('mode',p.mode,[['divide','Divide'],['subtract','Subtract']],'Correction')+'</div><div class="fields two">'+num('start',p.start,'Start (s)',0,1e7,1)+num('end',p.end,'End (0=all)',0,1e7,1)+'</div>';
  case 'filter':return select('mode',p.mode,[['low','Low-pass'],['high','High-pass'],['band','Band-pass']],'Type')+'<div class="fields two">'+num('cutoff',p.cutoff,p.mode==='band'?'Low (Hz)':'Cutoff (Hz)',.001,10000,.1)+num('order',p.order,'Order',1,4,1)+'</div>'+(p.mode==='band'?num('high',p.high,'High (Hz)',.001,10000,.1):'');
- case 'regress':return select('method',p.method,[['ols','OLS'],['irls','IRLS · Tukey'],['lowess','LOWESS']],'Method')+(p.method==='irls'?'<div class="fields two">'+num('tuning',p.tuning,'Tuning c',.5,10,.1)+num('iterations',p.iterations,'Iterations',1,500,1)+'</div>':'<span class="hint">'+(p.method==='lowess'?'FPViz LOWESS · fixed span 0.4':'Linear fit')+'</span>');
- case 'dff':return select('mode',p.mode,[['prediction','Time-varying predicted F₀'],['median','Median predicted F₀']],'Denominator')+'<span class="hint">Requires positive fitted signal</span>';
- case 'z':return num('percentile',p.percentile,'Lowest percentile (%)',.1,100,1)+'<div class="fields two">'+num('start',p.start,'Start (s)',0,1e7,1)+num('end',p.end,'End (0 = all)',0,1e7,1)+'</div>';
+ case 'regress':return select('method',p.method,[['ols','OLS'],['irls','IRLS · Tukey'],['lowess','LOWESS']],'Method')+(p.method==='irls'?'<div class="fields two">'+num('tuning',p.tuning,'Tuning c',.5,10,.1)+num('iterations',p.iterations,'Iterations',1,500,1)+'</div>':'');
+ case 'dff':return select('mode',p.mode,[['prediction','Predicted F₀ (t)'],['median','Median F₀']],'Denominator');
+ case 'z':return num('percentile',p.percentile,'Bottom percentile (%)',.1,100,1)+'<div class="fields two">'+num('start',p.start,'Start (s)',0,1e7,1)+num('end',p.end,'End (0=all)',0,1e7,1)+'</div>';
  }}
 function renderWorkflows(){
  $('workflow-list').innerHTML=workflows.map(w=>'<div class="workflow-chip '+(w.id===active?'active':'')+'"><input type="checkbox" data-select="'+esc(w.id)+'" aria-label="Compare '+esc(w.name)+'" '+(w.selected?'checked':'')+'><span class="dot" style="background:'+esc(w.color)+'"></span><button data-edit="'+esc(w.id)+'">'+esc(w.name)+'</button></div>').join('');
  $('workflow-list').querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{active=b.dataset.edit;renderWorkflows();changed()});
  $('workflow-list').querySelectorAll('[data-select]').forEach(b=>b.onchange=()=>{workflows.find(w=>w.id===b.dataset.select).selected=b.checked;changed()});
  $('workflow-name').value=wf().name;
- $('steps').innerHTML=wf().steps.map((s,i)=>'<div class="step '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><div class="step-title"><span class="handle" title="Drag to reorder">⠿</span><strong>'+stepNames[s.type]+'</strong><div class="step-actions"><button data-move="-1" title="Move left" aria-label="Move left" '+(i===0?'disabled':'')+'>‹</button><button data-move="1" title="Move right" aria-label="Move right" '+(i===wf().steps.length-1?'disabled':'')+'>›</button><button data-toggle title="'+(s.enabled?'Disable':'Enable')+'" aria-label="'+(s.enabled?'Disable':'Enable')+' step">'+(s.enabled?'✓':'○')+'</button><button data-remove title="Remove step" aria-label="Remove step">×</button></div></div>'+controls(s)+'</div>').join('');
+ $('steps').innerHTML=wf().steps.map((s,i)=>'<div class="step step-'+s.type+' '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><div class="step-title"><span class="handle" title="Drag to reorder">⠿</span><strong>'+stepNames[s.type]+'</strong><div class="step-actions"><button data-move="-1" title="Move left" aria-label="Move left" '+(i===0?'disabled':'')+'>‹</button><button data-move="1" title="Move right" aria-label="Move right" '+(i===wf().steps.length-1?'disabled':'')+'>›</button><button data-toggle title="'+(s.enabled?'Disable':'Enable')+'" aria-label="'+(s.enabled?'Disable':'Enable')+' step">'+(s.enabled?'✓':'○')+'</button><button data-remove title="Remove step" aria-label="Remove step">×</button></div></div>'+controls(s)+'</div>').join('');
  $('steps').querySelectorAll('.step').forEach(tile=>{const i=+tile.dataset.i;tile.querySelectorAll('[data-param]').forEach(el=>{const update=()=>{if(el.type==='number'&&!validNumber(el)){queueComparison();return;}wf().steps[i].params[el.dataset.param]=el.type==='number'?Number(el.value):el.value;if(['method','mode'].includes(el.dataset.param))renderWorkflows();changed()};if(el.type==='number')el.oninput=update;else el.onchange=update;});tile.querySelectorAll('[data-move]').forEach(el=>el.onclick=()=>move(i,i+ +el.dataset.move));tile.querySelector('[data-toggle]').onclick=()=>{wf().steps[i].enabled=!wf().steps[i].enabled;renderWorkflows();changed()};tile.querySelector('[data-remove]').onclick=()=>{wf().steps.splice(i,1);renderWorkflows();changed()};tile.querySelector('.step-title').onpointerdown=e=>beginStepDrag(e,tile);});
  $('delete-workflow').disabled=workflows.length<2;validate();
 }
@@ -77,22 +77,30 @@ function beginStepDrag(e,tile){
  document.addEventListener('pointermove',update,{passive:false});document.addEventListener('pointerup',up);document.addEventListener('pointercancel',abort);document.addEventListener('keydown',key);window.addEventListener('blur',abort);
 }
 function move(i,j){if(j<0||j>=wf().steps.length||i===j)return;const [s]=wf().steps.splice(i,1);wf().steps.splice(j,0,s);renderWorkflows();changed();}
-function validate(){let errs=[];for(const w of workflows.filter(w=>w.selected||w.id===active))try{C.validateWorkflow(w)}catch(e){errs.push(w.name+': '+e.message);}const el=$('workflow-validation');el.textContent=errs.length?errs.join(' · '):'Drag to reorder · updates automatically · saved locally.';el.style.color=errs.length?'var(--danger)':'';$('run').disabled=!records.some(r=>r.selected)||!workflows.some(w=>w.selected)||workflows.filter(w=>w.selected).some(w=>{try{C.validateWorkflow(w);return false}catch{return true}});}
+function validate(){let errs=[];for(const w of workflows.filter(w=>w.selected||w.id===active))try{C.validateWorkflow(w)}catch(e){errs.push(w.name+': '+e.message);}const el=$('workflow-validation');el.textContent=errs.length?errs.join(' · '):'Drag to reorder · updates automatically · saved locally.';el.style.color=errs.length?'var(--danger)':'';}
 $('workflow-name').onchange=()=>{wf().name=$('workflow-name').value.trim()||'Untitled';renderWorkflows();changed()};
 $('add-step').onchange=()=>{const k=$('add-step').value;if(k){wf().steps.push(C.step(k));$('add-step').value='';renderWorkflows();changed();$('steps').scrollLeft=$('steps').scrollWidth;}};
 $('new-workflow').onclick=()=>{const w={...C.preset('Double + OLS'),name:'Workflow '+(workflows.length+1),id:uid(),selected:true,color:palette[workflows.length%palette.length]};workflows.push(w);active=w.id;renderWorkflows();changed()};
 $('duplicate-workflow').onclick=()=>{const w={...clone(wf()),id:uid(),name:wf().name+' copy',color:palette[workflows.length%palette.length],selected:true};workflows.push(w);active=w.id;renderWorkflows();changed()};
 $('delete-workflow').onclick=()=>{if(workflows.length>1){workflows=workflows.filter(w=>w.id!==active);active=workflows[0].id;renderWorkflows();changed()}};
-$('save-workflow').onclick=save;
+$('restore-defaults').onclick=()=>{
+ const previous=workflows.slice(),used=new Set();
+ workflows=presetNames.map((name,i)=>{const existing=previous.find(w=>w.name===name&&!used.has(w.id));if(existing)used.add(existing.id);const preset=make(name,i);if(existing)preset.id=existing.id;return preset;});
+ workflows.push(...previous.filter(w=>!used.has(w.id)).map(w=>({...w,selected:false})));
+ active=workflows[1].id;
+ for(const [id,val] of Object.entries({pre:3,post:5,prominence:1.5,exclude:5,window:'60','play-speed':'20','time-slider':0}))$(id).value=val;
+ pausePlayback();renderWorkflows();renderPlots();changed();
+};
 function download(name,data,type='text/plain'){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 $('export-workflow').onclick=()=>download('FPX-workflows.json',JSON.stringify({format:'FPX',version:C.VERSION,workflows},null,2),'application/json');
 $('import-workflow').onclick=()=>$('workflow-file').click();$('workflow-file').onchange=async()=>{try{const x=JSON.parse(await $('workflow-file').files[0].text()),arr=Array.isArray(x)?x:x.workflows||[x];if(!arr.length||arr.length>32)throw Error('Import 1–32 workflows');arr.forEach(C.validateWorkflow);const imported=arr.map((w,i)=>({name:w.name.slice(0,60),steps:clone(w.steps),id:uid(),selected:true,color:palette[(workflows.length+i)%palette.length]}));workflows.push(...imported);active=imported[0].id;renderWorkflows();changed();status('Imported '+imported.length+' workflows.','ok');}catch(e){status('Workflow import: '+e.message,'error')}finally{$('workflow-file').value='';}};
 function addRecords(arr){for(const r of arr){r.id=uid();r.selected=true;records.push(r)}renderRecords();renderPlots();validate();queueComparison();}
 function renderRecords(){
- $('recording-count').textContent=records.length+' recording'+(records.length===1?'':'s')+' · '+records.filter(r=>r.selected).length+' selected';$('recordings').innerHTML=records.map(r=>'<div class="recording"><input data-rec="'+r.id+'" type="checkbox" aria-label="Select '+esc(r.name)+'" '+(r.selected?'checked':'')+'><div class="record-name"><strong>'+esc(r.name)+'</strong><span>'+duration(r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz · '+Object.values(r.events).flat().length+' events</span><span title="'+esc(r.note||'')+'">'+esc(r.source)+'</span></div><button data-remove-record="'+r.id+'" aria-label="Remove '+esc(r.name)+'">×</button></div>').join('');
+ $('recording-count').textContent=records.length+' recording'+(records.length===1?'':'s')+' · '+records.filter(r=>r.selected).length+' selected';$('recordings').innerHTML=records.map(r=>'<div class="recording"><input data-rec="'+r.id+'" type="checkbox" aria-label="Select '+esc(r.name)+'" '+(r.selected?'checked':'')+'><button type="button" class="record-name" data-view="'+r.id+'" title="View this recording"><strong>'+esc(r.name)+'</strong><span>'+duration(r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz · '+Object.values(r.events).flat().length+' events</span><span title="'+esc(r.note||'')+'">'+esc(r.source)+'</span></button><button data-remove-record="'+r.id+'" aria-label="Remove '+esc(r.name)+'">×</button></div>').join('');
  $('recordings').querySelectorAll('[data-rec]').forEach(b=>b.onchange=()=>{records.find(r=>r.id===b.dataset.rec).selected=b.checked;renderRecords();validate();renderPlots();queueComparison()});
  $('recordings').querySelectorAll('[data-remove-record]').forEach(b=>b.onclick=()=>{records=records.filter(r=>r.id!==b.dataset.removeRecord);renderRecords();renderPlots();validate();queueComparison()});
- const old=$('view-recording').value;$('view-recording').innerHTML=records.map(r=>'<option value="'+r.id+'">'+esc(r.name)+'</option>').join('');if(records.some(r=>r.id===old))$('view-recording').value=old;updateEventTypes();
+ $('recordings').querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{$('view-recording').value=b.dataset.view;changeRecording()});
+ const old=$('view-recording').value;$('view-recording').innerHTML=records.map(r=>'<option value="'+r.id+'">'+esc(r.name)+'</option>').join('');if(records.some(r=>r.id===old))$('view-recording').value=old;else{pausePlayback();$('time-slider').value=0;}highlightRecording();updateEventTypes();
 }
 $('clear-recordings').onclick=()=>{records=[];renderRecords();queueComparison();status('Recordings cleared.');};
 $('toggle-recordings').onclick=()=>{const on=records.some(r=>!r.selected);records.forEach(r=>r.selected=on);renderRecords();validate();renderPlots();queueComparison()};
@@ -115,7 +123,7 @@ function getPlan(){
  const cfg=getCfg(),key=JSON.stringify([selectedRecords.map(r=>r.id),selectedWorkflows,cfg]);
  return {records:selectedRecords,workflows:selectedWorkflows,cfg,key};
 }
-function stopPending(){clearTimeout(refreshTimer);refreshTimer=null;worker?.terminate();worker=null;activePlan=null;busy=false;$('cancel').hidden=true;}
+function stopPending(){clearTimeout(refreshTimer);refreshTimer=null;worker?.terminate();worker=null;activePlan=null;busy=false;}
 function markStale(on){stale=on;for(const id of ['export-trace','chart-png','export-metrics','export-session'])if(on)$(id).disabled=true;}
 function queueComparison(force=false){
  let plan;
@@ -123,57 +131,81 @@ function queueComparison(force=false){
  if(!plan){stopPending();committedKey=null;results=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);renderPlots();renderTables();validate();status(records.length?'Select recordings and workflows to compare.':'Choose a sample or drop your own recordings to get started.');return;}
  if(!force&&(plan.key===activePlan?.key||(plan.key===committedKey&&!activePlan&&!refreshTimer&&!stale)))return;
  stopPending();markStale(true);
- if(plan.key===committedKey&&!force){markStale(false);renderPlots();renderTables();reportComplete(0);return;}
- status('Updating comparison…'+(results.length?' Previous results shown.':''));
- $('cancel').hidden=false;
+ if(plan.key===committedKey&&!force){markStale(false);renderPlots();renderTables();reportComplete(0,0);return;}
+ status('Updating…','updating',results.length?'Updating comparison; previous results shown.':'Calculating comparison.');
  refreshTimer=setTimeout(()=>startComparison(plan,force),force?0:350);
 }
-function reportComplete(reused){const failed=results.filter(r=>r.error).length,warnings=results.filter(r=>r.metrics?.warning.length).length;status('Completed '+(results.length-failed)+' successful runs · '+failed+' failed · '+warnings+' with warnings'+(reused?' · '+reused+' reused':'')+'.',failed||warnings?'warn':'ok');}
+function reportComplete(reused,elapsed){
+ const failed=results.filter(r=>r.error).length,warnings=results.filter(r=>r.metrics?.warning.length).length,ms=Math.max(0,Math.round(elapsed)),time=ms<1000?ms+' ms':(ms/1000).toFixed(2)+' s';
+ const detail='Completed '+(results.length-failed)+' successful runs · '+failed+' failed · '+warnings+' with warnings'+(reused?' · '+reused+' reused':'')+' · '+time;
+ status('Updated · '+time+(failed?' · '+failed+' failed':'')+(warnings?' · '+warnings+' warnings':''),failed||warnings?'warn':'ok',detail);
+ Object.assign($('status').dataset,{runs:String(results.length-failed),failed:String(failed),reused:String(reused),elapsedMs:String(ms)});
+}
 function startComparison(plan,force=false){
- refreshTimer=null;activePlan=plan;busy=true;$('cancel').hidden=false;
+ const started=performance.now();refreshTimer=null;activePlan=plan;busy=true;
  const next=new Map(),jobs=[];
  for(const r of plan.records)for(const w of plan.workflows){const key=pairKey(r,w,plan.cfg),value=force?null:cache.get(key);if(value&&!value.error)next.set(key,value);else jobs.push({recordId:r.id,workflowId:w.id,key});}
  const reused=next.size;
  function complete(){
   if(activePlan!==plan)return;
   stopPending();cache=next;runCfg=plan.cfg;runRecords=plan.records;runWorkflows=plan.workflows;
-  results=plan.records.flatMap(r=>plan.workflows.map(w=>next.get(pairKey(r,w,plan.cfg))).filter(Boolean));committedKey=plan.key;markStale(false);validate();renderPlots();renderTables();reportComplete(reused);
+  results=plan.records.flatMap(r=>plan.workflows.map(w=>next.get(pairKey(r,w,plan.cfg))).filter(Boolean));committedKey=plan.key;markStale(false);validate();renderPlots();renderTables();reportComplete(reused,performance.now()-started);
  }
  function fail(message){if(activePlan!==plan)return;stopPending();markStale(true);validate();status(message+' · previous results retained.','error');}
  if(!jobs.length){complete();return;}
  try{
   const byPair=new Map(jobs.map(j=>[j.recordId+'|'+j.workflowId,j.key]));
   const current=new Worker('assets/worker.js?v='+C.VERSION);worker=current;
-  status('Updating '+jobs.length+' run'+(jobs.length===1?'':'s')+(reused?' · '+reused+' unchanged':'')+'…'+(results.length?' Previous results shown.':''));
-  current.onmessage=({data})=>{if(worker!==current||activePlan!==plan)return;if(data.type==='result'){const key=byPair.get(data.recordId+'|'+data.workflowId);if(key)next.set(key,data);status('Updating '+data.done+' / '+data.total+(reused?' · '+reused+' unchanged':'')+(results.length?' · previous results shown.':''));}else if(data.type==='complete')complete();};
+  status('Updating…','updating','Updating '+jobs.length+' runs · '+reused+' unchanged.');
+  current.onmessage=({data})=>{if(worker!==current||activePlan!==plan)return;if(data.type==='result'){const key=byPair.get(data.recordId+'|'+data.workflowId);if(key)next.set(key,data);status('Updating…','updating','Updating '+data.done+' / '+data.total+' · '+reused+' unchanged.');}else if(data.type==='complete')complete();};
   current.onerror=e=>fail('Worker failed: '+e.message);
   const recIds=new Set(jobs.map(j=>j.recordId)),wfIds=new Set(jobs.map(j=>j.workflowId));
   current.postMessage({records:plan.records.filter(r=>recIds.has(r.id)),workflows:plan.workflows.filter(w=>wfIds.has(w.id)),cfg:plan.cfg,jobs:jobs.map(({recordId,workflowId})=>({recordId,workflowId}))});
  }catch(e){fail(e.message);}
 }
-$('run').onclick=()=>queueComparison(true);
-$('cancel').onclick=()=>{stopPending();markStale(true);validate();status('Stopped. Previous results retained; edit or refresh to resume.','warn');};
 for(const id of ['pre','post','prominence','exclude'])$(id).oninput=()=>queueComparison();
 const currentRec=()=>records.find(r=>r.id===$('view-recording').value),ok=()=>results.filter(r=>!r.error),workflowBy=id=>runWorkflows.find(w=>w.id===id),recordBy=id=>runRecords.find(r=>r.id===id),enabledRecIds=()=>new Set(records.filter(r=>r.selected).map(r=>r.id));
 function updateEventTypes(){const old=$('event-type').value,keys=[...new Set(($('aggregate').checked?records.filter(r=>r.selected):[currentRec()].filter(Boolean)).flatMap(r=>Object.keys(r.events)))];$('event-type').innerHTML=keys.map(k=>'<option>'+esc(k)+'</option>').join('');if(keys.includes(old))$('event-type').value=old;}
-$('view-recording').onchange=()=>{$('time-slider').value=0;updateEventTypes();renderPlots()};$('event-type').onchange=renderPlots;$('aggregate').onchange=()=>{updateEventTypes();renderPlots()};$('window').onchange=()=>{$('time-slider').value=0;renderPlots()};$('time-slider').oninput=renderPlots;
+let playbackFrame=0,playing=false,playClock=0,lastDraw=0,playPosition=0;
+function highlightRecording(){for(const b of $('recordings').querySelectorAll('[data-view]'))b.classList.toggle('viewing',b.dataset.view===$('view-recording').value);}
+function changeRecording(){pausePlayback();$('time-slider').value=0;highlightRecording();updateEventTypes();renderPlots();}
+function pausePlayback(){playing=false;cancelAnimationFrame(playbackFrame);playbackFrame=0;$('play').textContent='▶';$('play').setAttribute('aria-label','Play timeline');$('play').title='Play timeline';}
+function playbackTick(now){
+ if(!playing)return;
+ const slider=$('time-slider'),max=Number(slider.max);
+ playPosition=Math.min(max,playPosition+(now-playClock)/1000*Number($('play-speed').value));playClock=now;
+ if(now-lastDraw>=65||playPosition>=max){slider.value=playPosition;renderTraces();lastDraw=now;}
+ if(playPosition>=max){pausePlayback();return;}playbackFrame=requestAnimationFrame(playbackTick);
+}
+$('play').onclick=()=>{
+ if(playing){pausePlayback();return;}
+ const slider=$('time-slider');if(slider.disabled)return;
+ if(Number(slider.value)>=Number(slider.max))slider.value=0;
+ playing=true;playPosition=Number(slider.value);playClock=performance.now();lastDraw=0;$('play').textContent='❚❚';$('play').setAttribute('aria-label','Pause timeline');$('play').title='Pause timeline';playbackFrame=requestAnimationFrame(playbackTick);
+};
+$('view-recording').onchange=changeRecording;$('event-type').onchange=renderPlots;$('aggregate').onchange=()=>{updateEventTypes();renderPlots()};$('window').onchange=()=>{pausePlayback();$('time-slider').value=0;renderTraces();};$('time-slider').oninput=()=>{if(playing){playPosition=Number($('time-slider').value);playClock=performance.now();}renderTraces();};
+function bound(x,v,upper=false){let a=0,b=x.length;while(a<b){const m=(a+b)>>1;if(x[m]<v||(upper&&x[m]===v))a=m+1;else b=m;}return a;}
 function chart(id,series,opt={}){
- const c=$(id),rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(200,rect.width),h=Math.max(100,rect.height);c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);const css=getComputedStyle(document.documentElement),color=k=>css.getPropertyValue(k).trim();ctx.fillStyle=color('--panel');ctx.fillRect(0,0,w,h);ctx.font='11px system-ui';ctx.fillStyle=color('--muted');ctx.fillText(opt.title||'',12,15);const s=series.filter(a=>a.x?.length&&a.y?.length);if(!s.length){ctx.textAlign='center';ctx.fillText(opt.empty||'Results update automatically',w/2,h/2);return;}
- const lo=opt.lo??Math.min(...s.map(a=>a.x[0])),hi=opt.hi??Math.max(...s.map(a=>a.x.at(-1))),left=54,right=w-12,top=26,bottom=h-27;let ymin=Infinity,ymax=-Infinity;for(const a of s)for(let i=0;i<a.x.length;i++)if(a.x[i]>=lo&&a.x[i]<=hi&&Number.isFinite(a.y[i])){ymin=Math.min(ymin,a.y[i]);ymax=Math.max(ymax,a.y[i]);}
+ const c=$(id),rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(200,rect.width),h=Math.max(100,rect.height);c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);const css=getComputedStyle(document.documentElement),color=k=>css.getPropertyValue(k).trim();ctx.fillStyle=color('--bg');ctx.fillRect(0,0,w,h);ctx.font='11px system-ui';ctx.fillStyle=color('--muted');ctx.fillText(opt.title||'',12,15);const s=series.filter(a=>a.x?.length&&a.y?.length);if(!s.length){ctx.textAlign='center';ctx.fillText(opt.empty||'Results update automatically',w/2,h/2);return;}
+ const lo=opt.lo??Math.min(...s.map(a=>a.x[0])),hi=opt.hi??Math.max(...s.map(a=>a.x.at(-1))),left=54,right=w-12,top=26,bottom=h-27;let ymin=Infinity,ymax=-Infinity;for(const a of s)for(let i=bound(a.x,lo),end=bound(a.x,hi,true);i<end;i++)if(Number.isFinite(a.y[i])){ymin=Math.min(ymin,a.y[i]);ymax=Math.max(ymax,a.y[i]);}
  if(!Number.isFinite(ymin)){return}const pad=(ymax-ymin||1)*.08;ymin-=pad;ymax+=pad;const X=x=>left+(x-lo)/Math.max(hi-lo,1e-9)*(right-left),Y=y=>bottom-(y-ymin)/(ymax-ymin)*(bottom-top);
  ctx.strokeStyle=color('--grid');ctx.lineWidth=.8;ctx.textAlign='right';ctx.textBaseline='middle';for(let i=0;i<=4;i++){const a=ymin+(ymax-ymin)*i/4,b=Y(a);ctx.beginPath();ctx.moveTo(left,b);ctx.lineTo(right,b);ctx.stroke();ctx.fillStyle=color('--muted');ctx.fillText(Math.abs(a)>=10000?a.toExponential(1):fmt(a,Math.abs(a)<1?2:1),left-5,b);}
  ctx.textAlign='center';ctx.textBaseline='top';for(let i=0;i<=5;i++){const a=lo+(hi-lo)*i/5,b=X(a);ctx.beginPath();ctx.moveTo(b,top);ctx.lineTo(b,bottom);ctx.stroke();ctx.fillText(fmt(a,hi-lo<20?1:0),b,bottom+5);}
  if(opt.event&&lo<=0&&hi>=0){ctx.strokeStyle=color('--muted');ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(X(0),top);ctx.lineTo(X(0),bottom);ctx.stroke();ctx.setLineDash([]);}
  ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
- for(const a of s){ctx.strokeStyle=a.color;ctx.lineWidth=a.width||1.5;ctx.beginPath();let started=false;const count=a.x.length,step=Math.max(1,Math.floor(count/Math.max(1,(right-left)*2)*Math.min(1,(hi-lo)/(a.x.at(-1)-a.x[0]||1))));for(let i=0;i<count;i+=step){if(a.x[i]<lo||a.x[i]>hi||!Number.isFinite(a.y[i]))continue;let minv=a.y[i],maxv=a.y[i],mi=i,ma=i;for(let j=i+1;j<Math.min(count,i+step)&&a.x[j]<=hi;j++){if(a.y[j]<minv){minv=a.y[j];mi=j}if(a.y[j]>maxv){maxv=a.y[j];ma=j}}const js=mi===ma?[mi]:[mi,ma].sort((a,b)=>a-b);for(const j of js){const xx=X(a.x[j]),yy=Y(a.y[j]);if(started)ctx.lineTo(xx,yy);else{ctx.moveTo(xx,yy);started=true;}}}ctx.stroke();}ctx.restore();
+ for(const a of s){ctx.strokeStyle=a.color;ctx.lineWidth=a.width||1.5;ctx.beginPath();let started=false;const first=bound(a.x,lo),count=bound(a.x,hi,true),step=Math.max(1,Math.floor((count-first)/Math.max(1,(right-left)*2)));for(let i=first;i<count;i+=step){if(a.x[i]<lo||a.x[i]>hi||!Number.isFinite(a.y[i]))continue;let minv=a.y[i],maxv=a.y[i],mi=i,ma=i;for(let j=i+1;j<Math.min(count,i+step)&&a.x[j]<=hi;j++){if(a.y[j]<minv){minv=a.y[j];mi=j}if(a.y[j]>maxv){maxv=a.y[j];ma=j}}const js=mi===ma?[mi]:[mi,ma].sort((a,b)=>a-b);for(const j of js){const xx=X(a.x[j]),yy=Y(a.y[j]);if(started)ctx.lineTo(xx,yy);else{ctx.moveTo(xx,yy);started=true;}}}ctx.stroke();}ctx.restore();
 }
 function curves(list,field,kind){const rr=[];for(const w of runWorkflows){const q=list.filter(a=>a.workflowId===w.id).map(a=>field==='event'?a.metrics.event[kind]:a.metrics.peaks).filter(a=>a&&(field==='event'?a.curve:a.shape));if(!q.length)continue;const units=new Set(list.filter(a=>a.workflowId===w.id).map(a=>a.metrics.units));const arr=q[0].rel.map((_,i)=>q.reduce((s,a)=>s+(field==='event'?a.curve[i]:a.shape[i]),0)/q.length);rr.push({x:q[0].rel,y:arr,color:w.color,name:w.name,units:[...units].join('/')});}return rr;}
-function renderPlots(){
- const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id),maxT=r?.t.at(-1)||0,win=$('window').value==='all'?maxT:Math.min(maxT,+$('window').value);$('time-slider').max=Math.max(0,maxT-win);const lo=Math.min(+$('time-slider').value,Math.max(0,maxT-win)),hi=lo+win;$('time-slider').disabled=!r||win>=maxT;$('time-label').textContent=r?duration(lo)+' – '+duration(hi):'';
+const normalizedCache=new WeakMap();
+function renderTraces(){
+ const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id),maxT=r?.t.at(-1)||0,win=$('window').value==='all'?maxT:Math.min(maxT,+$('window').value);$('time-slider').max=Math.max(0,maxT-win);const lo=Math.min(+$('time-slider').value,Math.max(0,maxT-win)),hi=lo+win;$('time-slider').disabled=!r||win>=maxT;$('play').disabled=$('time-slider').disabled;if($('play').disabled&&playing)pausePlayback();$('time-label').textContent=r?duration(lo)+' – '+duration(hi):'';
  const legend=valid.map(a=>workflowBy(a.workflowId)).filter(Boolean);$('legend').innerHTML=legend.map(w=>'<span><i style="background:'+esc(w.color)+'"></i>'+esc(w.name)+'</span>').join('');
  chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86'},{x:r.t,y:r.x,color:'#659df0'}]:[],{lo,hi,title:'Raw signal (green) · reference (blue)',empty:'Load a recording to see raw channels'});
- const units=new Set(valid.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{const m=C.mean(out.y),s=C.sd(out.y);return out.y.map(v=>(v-m)/Math.max(s,1e-15));};
+ const units=new Set(valid.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  chart('trace-chart',valid.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color})),{lo,hi,title:'Processed · '+(mixed?'whole-trace display SD':[...units][0]||'')});$('unit-note').textContent=mixed?'Mixed output units: traces are standardized for display only; CSV export retains original units.':'';
+ $('export-trace').disabled=stale||!valid.length;$('chart-png').disabled=stale||!valid.length;
+}
+function renderPlots(){renderTraces();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
  const list=$('aggregate').checked?ok().filter(a=>enabledRecIds().has(a.recordId)):valid,kind=$('event-type').value,ev=curves(list,'event',kind),pk=curves(list,'peak');const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,title:eu.size===1?'Mean response ('+[...eu][0]+')':'Mean response',empty:eu.size>1?'Use workflows with the same output units':'No aligned events for this selection'});chart('peak-chart',pk,{event:true,title:'Mean candidate transient (SD)'});$('event-note').textContent=(eu.size>1?'Mixed units cannot be directly averaged. ':'')+'Equal recording weighting · '+(kind||'no event type')+' · baseline-subtracted.';$('export-trace').disabled=stale||!valid.length;$('chart-png').disabled=stale||!valid.length;
 }
 function meanValid(a){a=a.filter(Number.isFinite);return a.length?C.mean(a):null;}
