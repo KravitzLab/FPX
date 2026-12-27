@@ -470,7 +470,9 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 .workspace aside .workflow-chip [data-edit],.workspace aside .workflow-chip .workflow-rename{flex:1;min-width:0}
 .workspace aside .workflow-chip .workflow-qc{margin-left:auto;flex:none;font-size:11px;min-width:26px;padding:1px 4px}
 .workspace aside .workflow-chip .workflow-qc.unscored{background:transparent}
-.analysis-dashboard .spontaneous-wave-panel .transient-plot{display:grid;grid-template-columns:minmax(0,1fr) 42px;gap:4px}
+.analysis-dashboard .processed-panel .transient-plot{position:relative}
+/* Use the existing right axis gutter so raw and processed plot widths stay aligned. */
+.analysis-dashboard .processed-panel .transient-threshold{position:absolute;top:8px;bottom:32px;right:0;width:40px}
 .transient-threshold{display:flex;flex-direction:column;align-items:center;gap:3px;min-height:0;color:var(--muted)}
 .transient-threshold label,.transient-threshold output{font-size:10px;line-height:1.2;white-space:nowrap;text-align:center}
 .transient-threshold output{font-variant-numeric:tabular-nums;color:var(--text)}
