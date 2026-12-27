@@ -251,17 +251,17 @@ function chart(id,series,opt={}){
  const left=58,right=w-(dual?43:(opt.rightPadding??14)),top=8,bottom=h-32;
  let traceSum=0,traceN=0;
  function limits(arr){let min=Infinity,max=-Infinity;for(const a of arr)for(let i=bound(a.x,lo),end=bound(a.x,hi,true);i<end;i++)if(Number.isFinite(a.y[i])){min=Math.min(min,a.y[i]);max=Math.max(max,a.y[i]);if(id==='trace-chart'&&!a.aux){traceSum+=a.y[i];traceN++;}}
-  if(!Number.isFinite(min))return null;if(opt.zeroLine){min=Math.min(min,0);max=Math.max(max,0)}const pad=(max-min||Math.max(Math.abs(max)*.01,1e-9))*.08;return [min-pad,max+pad];}
+  if(!Number.isFinite(min))return null;if(opt.zeroLine){min=Math.min(min,0);max=Math.max(max,0)}const pad=(max-min||Math.max(Math.abs(max)*.01,1e-9))*(split?.025:.08);return [min-pad,max+pad];}
  const bounds=limits(primary.length?primary:aux),rawBounds=dual?limits(aux):bounds;if(!bounds||!rawBounds||right<=left){if(id==='trace-chart')positionPeakSlider(null,h);return;}
- const yAxis=C.niceAxis(...bounds,split?2:Math.max(3,Math.min(6,Math.floor((bottom-top)/29))),true);
- const rawAxis=dual?C.niceAxis(...rawBounds,split?2:3,true):yAxis;
+ const yAxis=C.niceAxis(...bounds,split?2:Math.max(3,Math.min(6,Math.floor((bottom-top)/29))),!split);
+ const rawAxis=dual?C.niceAxis(...rawBounds,split?2:3,!split):yAxis;
  const xUnit=opt.xUnit??1,xAxis=C.niceAxis(lo/xUnit,hi/xUnit,opt.xTicks??Math.max(3,Math.min(6,Math.floor((right-left)/80))));
  const lim=[yAxis.lo,yAxis.hi],rawLim=[rawAxis.lo,rawAxis.hi];
  const X=x=>left+(x-lo)/Math.max(hi-lo,1e-9)*(right-left);
  // Raw channels each retain their own AU axis, with a fixed upper/lower band.
  const middle=(top+bottom)/2;
  function Y(y,l=lim){
-  const a=split&&l===rawLim?middle+3:top,b=split&&l===lim?middle-3:bottom;
+  const a=split&&l===rawLim?middle+0.5:top,b=split&&l===lim?middle-0.5:bottom;
   return b-(y-l[0])/Math.max(l[1]-l[0],1e-15)*(b-a);
  }
  if(id==='trace-chart')positionPeakSlider(traceN?Y(traceSum/traceN):null,h);
