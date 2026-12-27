@@ -425,7 +425,7 @@ function renderRecordingMetrics(){
  }
  const statusText=r=>r.error||r.metrics?.warning?.join('; ')||'';
  if(rows.some(({r})=>statusText(r)))labels.push(['Status','Processing warnings and errors.',(m,r)=>r.error?'Failed':statusText(r)?'Warning':'OK','status']);
- const makeTable=items=>'<thead><tr><th scope="col" aria-label="Metric"></th>'+rows.map(({w,r})=>'<th scope="col" style="color:'+esc(w.color)+'">'+esc(w.name)+'<small>'+esc(r.metrics?.units?'('+r.metrics.units+')':'')+'</small></th>').join('')+'</tr></thead><tbody>'+items.map(([label,help,value,type])=>'<tr><th scope="row" title="'+esc(help)+'">'+esc(label)+'</th>'+rows.map(({r})=>{
+ const makeTable=items=>'<thead><tr><th scope="col" aria-label="Metric"></th>'+rows.map(({w,r})=>'<th scope="col" style="color:'+esc(w.color)+'">'+esc(w.name)+'<small>'+esc(r.metrics?.units?'('+r.metrics.units+')':'')+'</small></th>').join('')+'</tr></thead><tbody>'+items.map(([label,help,value,type])=>'<tr><th scope="row" title="'+esc(help)+'">'+(type==='qc'?'<button type="button" class="qc-info-link" aria-haspopup="dialog" aria-controls="qc-info-dialog" aria-label="What does QC* mean?">QC*</button>':esc(label))+'</th>'+rows.map(({r})=>{
   const m=r.metrics,v=value(m,r);
   if(type==='qc'){
    const q=m?.qc,cls=Number.isFinite(q?.value)?q.value>=80?'good':q.value>=50?'fair':'poor':'unscored',title=q?.reason||('FPViz QC · '+(q?.label||'Unscored')+(q?.caps?.length?' · '+q.caps.map(c=>c.reason+' ≤'+c.limit).join(', '):''));
@@ -445,6 +445,7 @@ function renderRecordingMetrics(){
 }
 $('more-metrics').onclick=()=>$('metrics-dialog').showModal();
 $('metrics-close').onclick=()=>$('metrics-dialog').close();
+for(const id of ['peak-metrics','expanded-metrics'])$(id).addEventListener('click',e=>{if(e.target.closest('.qc-info-link'))$('qc-info-dialog').showModal();});
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
  chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'Isosbestic',aux:true}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:43,splitChannels:true,yLabel:'Fluorescence',rightYLabel:'Isosbestic',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:'Load a recording'});
@@ -536,10 +537,10 @@ const csvVal=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
 function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type','Prominence threshold (SD)',...columns,'Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,runCfg?.prominence,...metrics(r,kind),r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}
 $('export-metrics').onclick=()=>download('FPX-benchmark.csv',metricsCSV(),'text/csv');
 $('export-session').onclick=()=>download('FPX-comparison.json',JSON.stringify({format:'FPX comparison',version:C.VERSION,workflows:runWorkflows,settings:runCfg,recordings:runRecords.map(r=>({id:r.id,name:r.name,rate:r.rate,source:r.source,config:r.config,n:r.t.length,events:r.events})),results:results.map(r=>({recordId:r.recordId,workflowId:r.workflowId,error:r.error,metrics:r.metrics?{...r.metrics,event:Object.fromEntries(Object.entries(r.metrics.event).map(([k,v])=>[k,{...v,rel:Array.from(v.rel),curve:v.curve?Array.from(v.curve):null}])),peaks:{...r.metrics.peaks,rel:r.metrics.peaks.rel?Array.from(r.metrics.peaks.rel):null,shape:r.metrics.peaks.shape?Array.from(r.metrics.peaks.shape):null}}:null}))},null,2),'application/json');
-function themeUI(){const mode=document.documentElement.dataset.theme;for(const v of ['light','dark'])$('theme-'+v).setAttribute('aria-pressed',String(v===mode));}
+function themeUI(){$('theme-light-switch').checked=document.documentElement.dataset.theme==='light';}
 $('settings-toggle').onclick=()=>{themeUI();FPXAnalytics.refresh();$('settings-drawer').showModal()};
 $('settings-close').onclick=()=>$('settings-drawer').close();
 $('settings-drawer').onclick=e=>{if(e.target===$('settings-drawer')&&(e.clientX>$('settings-drawer').getBoundingClientRect().right))$('settings-drawer').close()};
-for(const mode of ['light','dark'])$('theme-'+mode).onclick=()=>{document.documentElement.dataset.theme=mode;try{localStorage.setItem('fpx-theme',mode)}catch{}themeUI();renderPlots()};
+$('theme-light-switch').onchange=e=>{const mode=e.target.checked?'light':'dark';document.documentElement.dataset.theme=mode;try{localStorage.setItem('fpx-theme',mode)}catch{}themeUI();renderPlots()};
 const appHeader=document.querySelector('.app-header');const sizeHeader=()=>document.documentElement.style.setProperty('--header-height',appHeader.getBoundingClientRect().height+'px');sizeHeader();new ResizeObserver(sizeHeader).observe(appHeader);
 let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
