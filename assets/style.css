@@ -198,3 +198,28 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 
 /* Leave room for the QC score in the inset without clipping the trace. */
 @media(min-width:1150px){.peak-view:has(.metrics-compact:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(174px,47%)}}
+
+/* Edge-to-edge workbench and settings drawer. */
+.layout{width:100%;max-width:none;margin:0}
+.brand .version,.brand .source-link{font-size:11px;white-space:nowrap}
+.brand{gap:9px;min-width:0}
+.brand .tagline{margin-left:4px}
+#settings-toggle{font-size:19px;line-height:1;padding:4px 6px;background:transparent;border-color:transparent}
+#settings-toggle:hover{background:var(--panel2)}
+#settings-drawer{position:fixed;inset:0 0 0 auto;margin:0;border:0;border-left:1px solid var(--border);border-radius:0;width:min(330px,94vw);max-width:none;height:100%;max-height:none;padding:15px;overflow:auto}
+#settings-drawer::backdrop{background:#0006}
+#settings-close{border:0;background:transparent;font-size:20px;padding:0 6px}
+.settings-section{border-top:1px solid var(--border);margin-top:14px;padding-top:10px}
+.settings-section h3{font-size:13px;margin:0 0 8px}
+.settings-section p{font-size:12px;line-height:1.45}
+.settings-section a{display:block;font-size:12px;margin-top:8px}
+.theme-options{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.theme-options button{padding:6px 8px;background:transparent;color:var(--muted)}
+.theme-options button[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 16%,var(--panel2));border-color:var(--accent);color:var(--text)}
+.usage-switch{display:flex;align-items:center;justify-content:space-between;color:var(--text);gap:10px}
+.usage-switch input{appearance:none;width:35px;height:19px;flex:none;border-radius:12px;background:var(--border);position:relative;margin:0;padding:0;cursor:pointer}
+.usage-switch input::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:var(--text);transition:transform .15s}
+.usage-switch input:checked{background:var(--accent)}
+.usage-switch input:checked::after{transform:translateX(16px)}
+.usage-switch input:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:720px){.brand{gap:6px}.brand .tagline{display:none}}

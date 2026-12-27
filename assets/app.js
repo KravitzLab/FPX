@@ -94,7 +94,7 @@ $('clear-recordings').onclick=()=>{++loadEpoch;loadStatus();setRecording(null)};
 $('drop').onclick=()=>$('files').click();$('drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('files').click()}};$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')};$('drop').ondragleave=()=>$('drop').classList.remove('drag');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('drag');load([...e.dataTransfer.files])};$('files').onchange=()=>{load([...$('files').files]);$('files').value=''};
 async function load(files){
  if(!files.length)return;const token=++loadEpoch;loadStatus('Reading…');
- try{const a=await I.importSingle(files,$('unit').value);if(token!==loadEpoch)return;setRecording(a.record);loadStatus(a.errors.length?'Skipped '+a.errors.length+' non-recording file(s).':'');}
+ try{const a=await I.importSingle(files,$('unit').value);if(token!==loadEpoch)return;setRecording(a.record);FPXAnalytics.imported(files[0],currentRec());loadStatus(a.errors.length?'Skipped '+a.errors.length+' non-recording file(s).':'');}
  catch(e){if(token===loadEpoch)loadStatus(e.message,true)}
 }
 async function example(n){
@@ -148,7 +148,7 @@ function startComparison(plan,force=false){
  function complete(){
   if(activePlan!==plan)return;
   stopPending();cache=next;runCfg=plan.cfg;runRecords=plan.records;runWorkflows=plan.workflows;
-  results=plan.records.flatMap(r=>plan.workflows.map(w=>next.get(pairKey(r,w,plan.cfg))).filter(Boolean));committedKey=plan.key;markStale(false);validate();renderPlots();renderTables();reportComplete(reused,performance.now()-started);
+  results=plan.records.flatMap(r=>plan.workflows.map(w=>next.get(pairKey(r,w,plan.cfg))).filter(Boolean));committedKey=plan.key;markStale(false);validate();renderPlots();renderTables();if(results.some(r=>!r.error))FPXAnalytics.analyzed(plan.records[0]);reportComplete(reused,performance.now()-started);
  }
  function fail(message){if(activePlan!==plan)return;stopPending();markStale(true);validate();status(message+' · previous results retained.','error');}
  if(!jobs.length){complete();return;}
@@ -258,5 +258,9 @@ $('export-metrics').onclick=()=>download('FPX-benchmark.csv',metricsCSV(),'text/
 $('export-session').onclick=()=>download('FPX-comparison.json',JSON.stringify({format:'FPX comparison',version:C.VERSION,workflows:runWorkflows,settings:runCfg,recordings:runRecords.map(r=>({id:r.id,name:r.name,rate:r.rate,source:r.source,config:r.config,n:r.t.length,events:r.events})),results:results.map(r=>({recordId:r.recordId,workflowId:r.workflowId,error:r.error,metrics:r.metrics?{...r.metrics,event:Object.fromEntries(Object.entries(r.metrics.event).map(([k,v])=>[k,{...v,rel:Array.from(v.rel),curve:v.curve?Array.from(v.curve):null}])),peaks:{...r.metrics.peaks,rel:r.metrics.peaks.rel?Array.from(r.metrics.peaks.rel):null,shape:r.metrics.peaks.shape?Array.from(r.metrics.peaks.shape):null}}:null}))},null,2),'application/json');
 $('export-trace').onclick=()=>{const r=currentRec(),a=ok().filter(v=>v.recordId===r?.id);if(!a.length)return;const lines=[['Time_s','Fluorescence','Isosbestic',...a.map(v=>workflowBy(v.workflowId).name+' ('+v.out.units+')')].map(csvVal).join(',')];for(let i=0;i<r.t.length;i++)lines.push([r.t[i],r.y[i],r.x[i],...a.map(v=>v.out.y[i])].join(','));download('FPX-traces.csv',lines.join('\n'),'text/csv');};
 $('chart-png').onclick=()=>{const a=document.createElement('a');a.href=$('trace-chart').toDataURL('image/png');a.download='FPX-trace.png';a.click();};
-$('theme').onclick=()=>{const el=document.documentElement;el.dataset.theme=el.dataset.theme==='light'?'dark':'light';try{localStorage.setItem('fpx-theme',el.dataset.theme)}catch{}renderPlots()};
+function themeUI(){const mode=document.documentElement.dataset.theme;for(const v of ['light','dark'])$('theme-'+v).setAttribute('aria-pressed',String(v===mode));}
+$('settings-toggle').onclick=()=>{themeUI();FPXAnalytics.refresh();$('settings-drawer').showModal()};
+$('settings-close').onclick=()=>$('settings-drawer').close();
+$('settings-drawer').onclick=e=>{if(e.target===$('settings-drawer')&&(e.clientX<$('settings-drawer').getBoundingClientRect().left))$('settings-drawer').close()};
+for(const mode of ['light','dark'])$('theme-'+mode).onclick=()=>{document.documentElement.dataset.theme=mode;try{localStorage.setItem('fpx-theme',mode)}catch{}themeUI();renderPlots()};
 let timer;new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)}).observe(document.querySelector('.results'));renderWorkflows();renderRecords();renderPlots();renderTables();
