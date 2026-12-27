@@ -306,3 +306,42 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
  .analysis-dashboard .spontaneous-panel,.analysis-dashboard .spontaneous-wave-panel{grid-column:1;grid-row:auto}
  .analysis-dashboard .spontaneous-wave-panel .spontaneous-wave-heading{height:24px}
 }
+
+/* A welcome message replaces the generic empty dashboard while retaining
+   its faint preview. The animated arrow points back to the load controls. */
+.results{position:relative}
+.welcome-panel{display:none;position:absolute;inset:18px 0 auto 0;z-index:2;align-items:flex-start;gap:18px;pointer-events:none}
+.awaiting-recording .results{opacity:1}
+.awaiting-recording .results>.analysis-dashboard,.awaiting-recording .results>.card{opacity:.16}
+.awaiting-recording .welcome-panel{display:flex}
+.welcome-arrow{font-size:84px;font-weight:700;color:var(--accent2);line-height:1;flex:0 0 auto;margin-top:40px;animation:welcome-pointer 1.05s ease-in-out infinite}
+@keyframes welcome-pointer{0%,100%{transform:translateX(9px)}50%{transform:translateX(-7px)}}
+.welcome-copy{max-width:640px;background:var(--bg);padding:20px 24px 18px;border-radius:10px;box-shadow:0 0 28px 12px var(--bg);pointer-events:auto}
+.welcome-copy h2{font-size:24px;font-weight:690;letter-spacing:-.4px;line-height:1.2;margin:0 0 12px}
+.welcome-copy p{font-size:14px;color:var(--muted);line-height:1.55;margin:9px 0}
+.awaiting-recording .dataset-panel .load-guide{display:none}
+@media(max-width:900px){.welcome-panel{gap:8px}.welcome-arrow{font-size:65px}.welcome-copy{padding:16px 12px}.welcome-copy h2{font-size:20px}}
+@media(max-width:720px){
+ .awaiting-recording .dataset-panel .load-guide{display:flex}
+ .welcome-panel{position:relative;inset:auto;margin-bottom:5px;display:none}
+ .welcome-arrow{display:none}.welcome-copy{padding:10px 4px;box-shadow:none}
+ .welcome-copy p{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){.welcome-arrow{animation:none}}
+
+/* Reclaim sidebar height as soon as a recording is loaded. */
+.dataset-panel .recording-heading{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:5px}
+.dataset-panel .recording-heading h2{margin:0}
+#change-recording{background:transparent;border:0;color:var(--muted);padding:2px 3px;font-size:11px}
+#change-recording:hover{color:var(--text);background:var(--panel2)}
+#load-controls{display:grid;grid-column:1/-1;grid-template-columns:minmax(0,1fr);gap:5px}
+.workspace aside .dataset-panel.load-collapsed{padding:6px 9px;gap:3px}
+.dataset-panel.load-collapsed .current-recording{margin:0;padding-top:3px;border-top:0}
+.current-recording #repeat-recording{font-size:16px;padding:0 2px;color:var(--accent2)}
+@media(max-width:720px){
+ .awaiting-recording .workspace aside{display:contents}
+ .awaiting-recording .workspace .dataset-panel{grid-row:1}
+ .awaiting-recording .workspace .results{grid-row:2}
+ .awaiting-recording .workspace .workflow-panel{grid-row:3}
+ .awaiting-recording .results>.analysis-dashboard,.awaiting-recording .results>.card{display:none}
+}

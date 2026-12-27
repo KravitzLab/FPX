@@ -6,7 +6,7 @@ const invalid={name:'Invalid',steps:[C.step('dff')]};assert.throws(()=>C.validat
 for(const method of ['ols','irls','lowess']){const q=C.run(a,{name:'test',steps:[C.step('bleach',{model:'single'}),C.step('regress',{method}),C.step('dff'),C.step('filter',{mode:'band',cutoff:.1,high:2})]});assert(q.y.every(Number.isFinite));}
 const t=Float64Array.from({length:1000},(_,i)=>i===0?1:1);const h=C.filt(t,20,{mode:'high',cutoff:2,order:2,high:4});assert(Math.max(...h.map(Math.abs))<1e-8);
 const csv='Time_ms,Fluorescence,Isosbestic,Event_cue\n'+Array.from({length:100},(_,i)=>[i*50,1+Math.sin(i/10),1+Math.cos(i/10),i===30?1:0].join(',')).join('\n');const rec=I.parseCSV(csv,'test.csv');assert(Math.abs(rec.rate-20)<1e-9);assert.deepEqual(rec.events.cue,[1.5]);assert.equal(rec.t.length,100);
-for(let i=1;i<=3;i++){const file=fs.readFileSync(__dirname+'/../samples/mason-'+i+'.gz.b64','utf8'),raw=zlib.gunzipSync(Buffer.from(file,'base64')).toString();const r=I.parseCSV(raw,'Mason '+i,'s');assert(r.t.length>10000);assert(Object.values(r.events).flat().length>=5);for(const n of ['FPViz legacy','Double + OLS','Double + IRLS'])assert(C.run(r,C.preset(n)).y.every(Number.isFinite));}
+for(let i=1;i<=10;i++){const file=fs.readFileSync(__dirname+'/../samples/mason-'+i+'.gz.b64','utf8'),raw=zlib.gunzipSync(Buffer.from(file,'base64')).toString();const r=I.parseCSV(raw,'Mason '+i,'s');assert(r.t.length>10000);assert(Object.values(r.events).flat().length>=5);for(const n of ['FPViz legacy','Double + OLS','Double + IRLS'])assert(C.run(r,C.preset(n)).y.every(Number.isFinite));}
 console.log('Core, import, sample and pipeline tests passed.');
 
 
