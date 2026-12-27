@@ -247,25 +247,32 @@ function chart(id,series,opt={}){
  const s=series.filter(a=>a.x?.length&&a.y?.length);
  if(!s.length){if(id==='trace-chart')positionPeakSlider(null,h);ctx.textAlign='center';ctx.fillText(opt.empty||'Results update automatically',w/2,h/2);return;}
  const lo=opt.lo??Math.min(...s.map(a=>a.x[0])),hi=opt.hi??Math.max(...s.map(a=>a.x.at(-1)));
- const primary=s.filter(a=>!a.aux),aux=s.filter(a=>a.aux),dual=primary.length>0&&aux.length>0;
+ const primary=s.filter(a=>!a.aux),aux=s.filter(a=>a.aux),dual=primary.length>0&&aux.length>0,split=dual&&opt.splitChannels;
  const left=58,right=w-(dual?43:(opt.rightPadding??14)),top=8,bottom=h-32;
  let traceSum=0,traceN=0;
  function limits(arr){let min=Infinity,max=-Infinity;for(const a of arr)for(let i=bound(a.x,lo),end=bound(a.x,hi,true);i<end;i++)if(Number.isFinite(a.y[i])){min=Math.min(min,a.y[i]);max=Math.max(max,a.y[i]);if(id==='trace-chart'&&!a.aux){traceSum+=a.y[i];traceN++;}}
   if(!Number.isFinite(min))return null;if(opt.zeroLine){min=Math.min(min,0);max=Math.max(max,0)}const pad=(max-min||Math.max(Math.abs(max)*.01,1e-9))*.08;return [min-pad,max+pad];}
  const bounds=limits(primary.length?primary:aux),rawBounds=dual?limits(aux):bounds;if(!bounds||!rawBounds||right<=left){if(id==='trace-chart')positionPeakSlider(null,h);return;}
- const yAxis=C.niceAxis(...bounds,Math.max(3,Math.min(6,Math.floor((bottom-top)/29))),true);
- const rawAxis=dual?C.niceAxis(...rawBounds,3,true):yAxis;
+ const yAxis=C.niceAxis(...bounds,split?2:Math.max(3,Math.min(6,Math.floor((bottom-top)/29))),true);
+ const rawAxis=dual?C.niceAxis(...rawBounds,split?2:3,true):yAxis;
  const xUnit=opt.xUnit??1,xAxis=C.niceAxis(lo/xUnit,hi/xUnit,opt.xTicks??Math.max(3,Math.min(6,Math.floor((right-left)/80))));
  const lim=[yAxis.lo,yAxis.hi],rawLim=[rawAxis.lo,rawAxis.hi];
- const X=x=>left+(x-lo)/Math.max(hi-lo,1e-9)*(right-left),Y=(y,l=lim)=>bottom-(y-l[0])/Math.max(l[1]-l[0],1e-15)*(bottom-top);
+ const X=x=>left+(x-lo)/Math.max(hi-lo,1e-9)*(right-left);
+ // Raw channels each retain their own AU axis, with a fixed upper/lower band.
+ const middle=(top+bottom)/2;
+ function Y(y,l=lim){
+  const a=split&&l===rawLim?middle+3:top,b=split&&l===lim?middle-3:bottom;
+  return b-(y-l[0])/Math.max(l[1]-l[0],1e-15)*(b-a);
+ }
  if(id==='trace-chart')positionPeakSlider(traceN?Y(traceSum/traceN):null,h);
  const numLabel=(v,step)=>{if(Math.abs(v)<step*1e-8)v=0;if(v!==0&&(Math.abs(v)>=1e5||Math.abs(v)<1e-3))return v.toExponential(1).replace('.0e','e').replace('e+','e');const d=Math.max(0,Math.min(10,Math.ceil(-Math.log10(step))+1));return Number(v.toFixed(d)).toString();};
  ctx.strokeStyle=color('--grid');ctx.lineWidth=.6;ctx.textAlign='right';ctx.textBaseline='middle';
- for(const a of yAxis.ticks){const b=Y(a);ctx.beginPath();ctx.moveTo(left,b);ctx.lineTo(right,b);ctx.stroke();ctx.fillStyle=color('--muted');ctx.fillText(numLabel(a,yAxis.step),left-4,b);}
- if(dual){ctx.textAlign='left';ctx.globalAlpha=.72;for(const a of rawAxis.ticks)ctx.fillText(numLabel(a,rawAxis.step),right+4,Y(a,rawLim));ctx.globalAlpha=1;}
- ctx.textAlign='center';ctx.textBaseline='top';for(const a of xAxis.ticks){const b=X(a*xUnit);ctx.beginPath();ctx.moveTo(b,top);ctx.lineTo(b,bottom);ctx.stroke();ctx.fillText(numLabel(a,xAxis.step),b,bottom+4);}
+ for(const a of yAxis.ticks){const b=Y(a);ctx.beginPath();ctx.moveTo(left,b);ctx.lineTo(right,b);ctx.stroke();ctx.fillStyle=split?primary[0].color:color('--muted');ctx.fillText(numLabel(a,yAxis.step),left-4,b);}
+ if(dual){ctx.textAlign='left';ctx.globalAlpha=split?1:.72;ctx.fillStyle=split?aux[0].color:color('--muted');for(const a of rawAxis.ticks){const b=Y(a,rawLim);if(split){ctx.beginPath();ctx.moveTo(left,b);ctx.lineTo(right,b);ctx.stroke();}ctx.fillText(numLabel(a,rawAxis.step),right+4,b);}ctx.globalAlpha=1;}
+ ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='top';for(const a of xAxis.ticks){const b=X(a*xUnit);ctx.beginPath();ctx.moveTo(b,top);ctx.lineTo(b,bottom);ctx.stroke();ctx.fillText(numLabel(a,xAxis.step),b,bottom+4);}
  ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='middle';
- if(opt.yLabel){ctx.save();ctx.translate(9,(top+bottom)/2);ctx.rotate(-Math.PI/2);ctx.fillText(opt.yLabel,0,0);ctx.restore();}
+ if(opt.yLabel){ctx.save();ctx.fillStyle=split?primary[0].color:color('--muted');ctx.translate(9,(top+bottom)/2);ctx.rotate(-Math.PI/2);ctx.fillText(opt.yLabel,0,0);ctx.restore();}
+ if(split&&opt.rightYLabel){ctx.save();ctx.fillStyle=aux[0].color;ctx.translate(w-9,(top+bottom)/2);ctx.rotate(Math.PI/2);ctx.fillText(opt.rightYLabel,0,0);ctx.restore();}
  if(opt.xLabel)ctx.fillText(opt.xLabel,(left+right)/2,h-6);
  if(opt.event&&lo<=0&&hi>=0){ctx.strokeStyle=color('--muted');ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(X(0),top);ctx.lineTo(X(0),bottom);ctx.stroke();ctx.setLineDash([]);}
  ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
@@ -382,7 +389,7 @@ $('more-metrics').onclick=()=>$('metrics-dialog').showModal();
 $('metrics-close').onclick=()=>$('metrics-dialog').close();
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
- chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'UV'}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:43,channelLabels:true,yLabel:'AU',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:'Load a recording'});
+ chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'Isosbestic',aux:true}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:43,splitChannels:true,yLabel:'Fluorescence',rightYLabel:'Isosbestic',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:'Load a recording'});
 }
 // Scrub the shared timeline through the raw overview without reprocessing
 // data or redrawing stationary plots. Coalesce pointer/wheel input per frame.
