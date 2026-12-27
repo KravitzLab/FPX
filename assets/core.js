@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.23';
+const VERSION='0.1.24';
 const QC=typeof module!=='undefined'?require('./fpviz-qc.js'):root.FPVizEngine;
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{percentile:25}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
@@ -250,5 +250,14 @@ function synthetic(opts={},seed=42){
  for(let i=0;i<n;i++){const q=t[i]/p.duration,fy=(1+p.bleach*(.7*Math.exp(-t[i]/110)+.3*Math.exp(-t[i]/10)))*(1-p.degrade*q),fx=.8*(1+p.bleach*(.7*Math.exp(-t[i]/(110*(1-p.mismatch*.7)))+.3*Math.exp(-t[i]/(10*(1+p.mismatch*2)))))*(1-p.degrade*q*.5);x[i]=fx*(1+move[i])+p.noise*gaussian();y[i]=fy*(1+truth[i])*(1+move[i]*(1+p.degrade*q))+p.noise*(1+p.degrade*q)*gaussian();}
  return {name:'Synthetic '+seed,t,y,x,rate:r,events:{Cue:ev},truth,truthEvents:{evoked:ev,spontaneous:sp},source:'synthetic',config:p};
 }
-const api={VERSION,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
+// Display-only ticks on a conventional 1/2/5 × 10^n scale.
+function niceAxis(min,max,target=4,expand=false){
+ if(!Number.isFinite(min)||!Number.isFinite(max)||max<min)return {lo:0,hi:1,step:1,ticks:[0,1]};
+ if(max===min){const pad=Math.max(Math.abs(min)*.01,1e-9);min-=pad;max+=pad;}
+ const rough=(max-min)/Math.max(1,target),base=10**Math.floor(Math.log10(rough)),step=[1,2,5,10].reduce((a,b)=>Math.abs(Math.log(b*base/rough))<Math.abs(Math.log(a*base/rough))?b:a)*base;
+ const lo=expand?Math.floor(min/step+1e-9)*step:min,hi=expand?Math.ceil(max/step-1e-9)*step:max;
+ const ticks=[];for(let i=Math.ceil(lo/step-1e-9),end=Math.floor(hi/step+1e-9);i<=end&&ticks.length<50;i++)ticks.push(i*step||0);
+ return {lo,hi,step,ticks};
+}
+const api={VERSION,niceAxis,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);

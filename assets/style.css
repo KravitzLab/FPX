@@ -345,3 +345,22 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
  .awaiting-recording .workspace .workflow-panel{grid-row:3}
  .awaiting-recording .results>.analysis-dashboard,.awaiting-recording .results>.card{display:none}
 }
+
+/* One compact, transposed comparison table with no duplicate results panel. */
+.analysis-dashboard .spontaneous-panel{min-width:0}
+.analysis-dashboard .spontaneous-panel .actions{margin-left:auto;gap:4px}
+.analysis-dashboard .spontaneous-panel .actions button{background:transparent;border-color:transparent;color:var(--muted);font-size:11px;padding:2px 4px}
+.analysis-dashboard .spontaneous-panel .actions button:hover:not(:disabled){color:var(--text);background:var(--panel2)}
+.analysis-dashboard .peak-view .metrics-compact{max-height:none;width:100%;overflow-x:auto}
+#peak-metrics{width:100%;font-variant-numeric:tabular-nums}
+#peak-metrics th,#peak-metrics td{white-space:nowrap;text-align:center;font-size:10px;padding:3px 4px;line-height:1.2}
+#peak-metrics thead th{white-space:normal;min-width:60px;max-width:105px;overflow-wrap:anywhere}
+#peak-metrics thead th small{display:block;color:var(--muted);font-size:9px;font-weight:400;margin-top:1px}
+#peak-metrics th:first-child{text-align:left;white-space:normal;min-width:88px;color:var(--muted);font-weight:500;background:transparent;position:static}
+#peak-metrics .qc-score{font-size:14px}
+#peak-metrics .metric-error{color:var(--danger)}
+#peak-metrics .metric-warning{color:var(--warn)}
+@media(min-width:901px){.analysis-dashboard .raw-panel{align-self:stretch;display:flex;flex-direction:column}.analysis-dashboard .raw-overview{flex:1;min-height:clamp(112px,18vh,174px)}}
+
+/* Match the chart's shared axis gutters and navigation hit geometry. */
+.raw-window-track{left:58px;right:43px;top:8px;bottom:32px}

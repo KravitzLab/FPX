@@ -158,3 +158,14 @@ console.log('Random synthetic configuration and exact seed reproducibility passe
 
 assert.equal(C.preset('FPViz legacy').name,'FPViz original');
 assert.deepEqual(C.preset('FPViz legacy'),C.preset('FPViz original'));
+
+// Rounded graph ticks preserve the exact time window and contain all y data.
+const rounded=C.niceAxis(-3.6,18.1,4,true);
+assert.deepEqual(rounded.ticks,[-5,0,5,10,15,20]);
+assert(rounded.lo<=-3.6&&rounded.hi>=18.1);
+const xTicks=C.niceAxis(2.3,62.3,6);
+assert.deepEqual(xTicks.ticks,[10,20,30,40,50,60]);
+assert.equal(xTicks.lo,2.3);assert.equal(xTicks.hi,62.3);
+assert.deepEqual(C.niceAxis(-1,3,4).ticks,[-1,0,1,2,3]);
+assert.deepEqual(C.niceAxis(0,6,3).ticks,[0,2,4,6]);
+assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
