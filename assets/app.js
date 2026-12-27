@@ -159,7 +159,7 @@ function getPlan(){
  return {records:selectedRecords,workflows:selectedWorkflows,cfg,key};
 }
 function stopPending(){clearTimeout(refreshTimer);refreshTimer=null;worker?.terminate();worker=null;activePlan=null;busy=false;resetProgress();}
-function markStale(on){stale=on;for(const id of ['export-trace','chart-png','export-metrics','export-session'])if(on)$(id).disabled=true;}
+function markStale(on){stale=on;for(const id of ['export-metrics','export-session'])if(on)$(id).disabled=true;}
 function queueComparison(force=false){
  let plan;
  try{plan=getPlan();}catch(e){stopPending();markStale(true);status(e.message+' · previous results shown if available.','warn');validate();return;}
@@ -232,14 +232,14 @@ function chart(id,series,opt={}){
  const bounds=limits(primary.length?primary:aux),rawBounds=dual?limits(aux):bounds;if(!bounds||!rawBounds||right<=left)return;
  const yAxis=C.niceAxis(...bounds,Math.max(3,Math.min(6,Math.floor((bottom-top)/29))),true);
  const rawAxis=dual?C.niceAxis(...rawBounds,3,true):yAxis;
- const xAxis=C.niceAxis(lo,hi,Math.max(3,Math.min(10,Math.floor((right-left)/67))));
+ const xUnit=opt.xUnit??1,xAxis=C.niceAxis(lo/xUnit,hi/xUnit,Math.max(3,Math.min(10,Math.floor((right-left)/67))));
  const lim=[yAxis.lo,yAxis.hi],rawLim=[rawAxis.lo,rawAxis.hi];
  const X=x=>left+(x-lo)/Math.max(hi-lo,1e-9)*(right-left),Y=(y,l=lim)=>bottom-(y-l[0])/Math.max(l[1]-l[0],1e-15)*(bottom-top);
  const numLabel=(v,step)=>{if(Math.abs(v)<step*1e-8)v=0;if(v!==0&&(Math.abs(v)>=1e5||Math.abs(v)<1e-3))return v.toExponential(1).replace('.0e','e').replace('e+','e');const d=Math.max(0,Math.min(10,Math.ceil(-Math.log10(step))+1));return Number(v.toFixed(d)).toString();};
  ctx.strokeStyle=color('--grid');ctx.lineWidth=.6;ctx.textAlign='right';ctx.textBaseline='middle';
  for(const a of yAxis.ticks){const b=Y(a);ctx.beginPath();ctx.moveTo(left,b);ctx.lineTo(right,b);ctx.stroke();ctx.fillStyle=color('--muted');ctx.fillText(numLabel(a,yAxis.step),left-4,b);}
  if(dual){ctx.textAlign='left';ctx.globalAlpha=.72;for(const a of rawAxis.ticks)ctx.fillText(numLabel(a,rawAxis.step),right+4,Y(a,rawLim));ctx.globalAlpha=1;}
- ctx.textAlign='center';ctx.textBaseline='top';for(const a of xAxis.ticks){const b=X(a);ctx.beginPath();ctx.moveTo(b,top);ctx.lineTo(b,bottom);ctx.stroke();ctx.fillText(numLabel(a,xAxis.step),b,bottom+4);}
+ ctx.textAlign='center';ctx.textBaseline='top';for(const a of xAxis.ticks){const b=X(a*xUnit);ctx.beginPath();ctx.moveTo(b,top);ctx.lineTo(b,bottom);ctx.stroke();ctx.fillText(numLabel(a,xAxis.step),b,bottom+4);}
  ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='middle';
  if(opt.yLabel){ctx.save();ctx.translate(9,(top+bottom)/2);ctx.rotate(-Math.PI/2);ctx.fillText(opt.yLabel,0,0);ctx.restore();}
  if(opt.xLabel)ctx.fillText(opt.xLabel,(left+right)/2,h-6);
@@ -278,12 +278,11 @@ function renderTraces(){
  const legend=valid.map(a=>workflowBy(a.workflowId)).filter(Boolean);
  const selection=$('raw-window');selection.hidden=!r||!maxT;selection.style.left=(maxT?100*lo/maxT:0)+'%';selection.style.width=(maxT?100*win/maxT:0)+'%';
  const kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
- $('legend').innerHTML=legend.map(w=>'<span><i style="background:'+esc(w.color)+'"></i>'+esc(w.name)+'</span>').join('')+(markers.length?'<span title="Amber: selected event type; gray: other events"><i class="event-key"></i>Events</span>':'')+(valid.length?'<span><i class="peak-key"></i>Spontaneous peaks</span>':'');
+ $('legend').innerHTML=legend.map(w=>'<span><i style="background:'+esc(w.color)+'"></i>'+esc(w.name)+'</span>').join('')+(markers.length?'<span title="Amber: selected event type; gray: other events"><i class="event-key"></i>Events</span>':'');
  const units=new Set(valid.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=valid.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,peaks:a.metrics.peaks.indices}));
  chart('trace-chart',processed,{lo,hi,markers,showPeaks:true,rightPadding:43,yLabel:valid.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (s)',empty:r?'Results update automatically':'Load a recording'});
  $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';
- $('export-trace').disabled=stale||!valid.length;$('chart-png').disabled=stale||!valid.length;
 }
 function renderEventPeak(list,kind){
  const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).filter(({run})=>run?.metrics.event[kind]?.trials?.length);
@@ -334,7 +333,7 @@ function renderRecordingMetrics(){
 }
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
- chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'UV'}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:43,channelLabels:true,yLabel:'AU',xLabel:'Time (s)',empty:'Load a recording'});
+ chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'UV'}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:43,channelLabels:true,yLabel:'AU',xLabel:'Time (min)',xUnit:60,empty:'Load a recording'});
 }
 // Scrub the shared timeline through the raw overview without reprocessing
 // data or redrawing stationary plots. Coalesce pointer/wheel input per frame.
@@ -390,7 +389,7 @@ rawCanvas.onkeydown=e=>{
 };
 function renderPlots(){renderTraces();renderRaw();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
  const list=valid,kind=$('event-type').value,ev=curves(list,'event',kind),pk=curves(list,'peak');const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,yLabel:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',xLabel:'Time (s)',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});renderRecordingMetrics();chart('peak-chart',pk,{event:true,yLabel:'Mean (SD)',xLabel:'Time (s)'});renderEventPeak(list,kind);
- $('event-note').textContent=(eu.size>1?'Mixed units cannot be averaged. ':'')+'Baseline-subtracted.';$('export-trace').disabled=stale||!valid.length;$('chart-png').disabled=stale||!valid.length;
+ $('event-note').textContent=(eu.size>1?'Mixed units cannot be averaged. ':'')+'Baseline-subtracted.';
 }
 function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.peaks.rise,m?.peaks.fall,m?.qc?.value,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late,m?.peaks.count];}
 const columns=['Events','Evoked peak','Evoked effect','Early response','Late response','Peaks/min','Prom. SD','Rise (s)','Fall (s)','FPViz QC*','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained','Spontaneous peaks'];
@@ -399,8 +398,6 @@ const csvVal=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
 function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type',...columns,'Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,...metrics(r,kind),r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}
 $('export-metrics').onclick=()=>download('FPX-benchmark.csv',metricsCSV(),'text/csv');
 $('export-session').onclick=()=>download('FPX-comparison.json',JSON.stringify({format:'FPX comparison',version:C.VERSION,workflows:runWorkflows,settings:runCfg,recordings:runRecords.map(r=>({id:r.id,name:r.name,rate:r.rate,source:r.source,config:r.config,n:r.t.length,events:r.events})),results:results.map(r=>({recordId:r.recordId,workflowId:r.workflowId,error:r.error,metrics:r.metrics?{...r.metrics,event:Object.fromEntries(Object.entries(r.metrics.event).map(([k,v])=>[k,{...v,rel:Array.from(v.rel),curve:v.curve?Array.from(v.curve):null}])),peaks:{...r.metrics.peaks,rel:r.metrics.peaks.rel?Array.from(r.metrics.peaks.rel):null,shape:r.metrics.peaks.shape?Array.from(r.metrics.peaks.shape):null}}:null}))},null,2),'application/json');
-$('export-trace').onclick=()=>{const r=currentRec(),a=ok().filter(v=>v.recordId===r?.id);if(!a.length)return;const lines=[['Time_s','Fluorescence','Isosbestic',...a.map(v=>workflowBy(v.workflowId).name+' ('+v.out.units+')')].map(csvVal).join(',')];for(let i=0;i<r.t.length;i++)lines.push([r.t[i],r.y[i],r.x[i],...a.map(v=>v.out.y[i])].join(','));download('FPX-traces.csv',lines.join('\n'),'text/csv');};
-$('chart-png').onclick=()=>{const a=document.createElement('a');a.href=$('trace-chart').toDataURL('image/png');a.download='FPX-trace.png';a.click();};
 function themeUI(){const mode=document.documentElement.dataset.theme;for(const v of ['light','dark'])$('theme-'+v).setAttribute('aria-pressed',String(v===mode));}
 $('settings-toggle').onclick=()=>{themeUI();FPXAnalytics.refresh();$('settings-drawer').showModal()};
 $('settings-close').onclick=()=>$('settings-drawer').close();
