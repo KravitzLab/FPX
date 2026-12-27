@@ -130,3 +130,42 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 .evoked-row{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,7fr);gap:14px;min-width:0}
 .evoked-row>.card{margin:0;padding:4px 0 5px;min-width:0}
 @media(max-width:900px){.evoked-row{grid-template-columns:minmax(0,1fr);gap:4px}}
+
+/* All recording and workflow controls live in the side panel. */
+.workspace aside .workflow-panel{border-top:1px solid var(--border);margin-top:9px;padding-top:8px}
+.workspace aside .workflow-toolbar{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:4px;align-items:center}
+.workspace aside .workflow-toolbar h2{font-size:13px;margin:0;flex:1 0 100%}
+.workspace aside .workflow-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));flex-basis:100%;order:0;gap:3px;margin:0;overflow:visible}
+.workspace aside .workflow-chip{min-width:0;gap:4px;padding:2px 3px}
+.workspace aside .workflow-chip input{margin:0;flex:none}
+.workspace aside .workflow-chip .dot{width:6px;height:6px}
+.workspace aside .workflow-chip button{font-size:11px;overflow-wrap:anywhere;min-width:0;padding:1px 0}
+.workspace aside .workflow-toolbar .actions{flex-basis:100%;margin:1px 0 0;gap:0 2px;justify-content:flex-start}
+.workspace aside .workflow-toolbar .actions button{font-size:10px;padding:3px 4px}
+.workspace aside #steps{margin-top:4px}
+.workspace aside .workflow-panel .fields{margin:0;gap:4px}
+.workspace aside .workflow-panel label{font-size:10px}
+.workspace aside .workflow-panel .tile-controls select,.workspace aside .workflow-panel .tile-controls input{min-height:22px;font-size:11px}
+@media(min-width:721px){
+ .workspace{grid-template-columns:292px minmax(0,1fr)}
+ .workspace aside{padding-right:10px;scrollbar-width:thin}
+ .workspace aside .dataset-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:3px 6px;align-items:center}
+ .dataset-panel h2,.dataset-panel .sample-actions,.dataset-panel .current-recording,#load-status{grid-column:1/-1}
+ .dataset-panel #drop,.dataset-panel label.inline{margin:0}
+ .dataset-panel .sample-actions{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .dataset-panel .current-recording{margin-top:4px;padding-top:4px}
+ .workspace aside #steps{flex-direction:column;overflow:visible;gap:5px;padding:0}
+ .workspace aside #steps>.step{width:100%;flex:0 0 auto;min-width:0;padding:5px 7px 6px}
+ .workspace aside .tile-toggle{padding:1px 0 3px;font-size:11px}
+ .workspace aside .step:not(.step-filter) .tile-controls{gap:2px}
+ .workspace aside .step-regress .tile-controls:has(.fields){grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}
+}
+@media(min-width:721px) and (max-width:1100px){.workspace{grid-template-columns:248px minmax(0,1fr)}}
+@media(max-width:720px){
+ .workspace aside .workflow-toolbar h2{flex:0 0 auto}
+ .workspace aside .workflow-toolbar .actions{order:1;flex:1 1 auto;justify-content:flex-end}
+ .workspace aside .workflow-list{order:2;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .workspace aside #steps{flex-direction:row;overflow-x:auto;scrollbar-width:thin;gap:5px}
+ .workspace aside #steps>.step{flex:0 0 145px;min-width:145px;padding:6px}
+ .workspace aside #steps>.step-filter{flex-basis:215px;min-width:215px}
+}
