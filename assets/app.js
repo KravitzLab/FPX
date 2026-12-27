@@ -284,7 +284,13 @@ function startComparison(plan,force=false){
  }catch(e){fail(e.message);}
 }
 const currentRec=()=>records[0],ok=()=>results.filter(r=>!r.error),workflowBy=id=>runWorkflows.find(w=>w.id===id),recordBy=id=>runRecords.find(r=>r.id===id);
-function updateEventTypes(){const old=$('event-type').value,keys=Object.keys(currentRec()?.events||{});$('event-type').innerHTML=keys.map(k=>'<option>'+esc(k)+'</option>').join('');if(keys.includes(old))$('event-type').value=old;}
+function updateEventTypes(){
+ const selector=$('event-type'),old=selector.value,r=currentRec(),locked=r?.source==='KravitzLab example';
+ const keys=locked?['pulse100']:Object.keys(r?.events||{});
+ selector.innerHTML=keys.map(k=>'<option>'+esc(k)+'</option>').join('');
+ selector.hidden=locked;selector.disabled=locked;
+ if(locked)selector.value='pulse100';else if(keys.includes(old))selector.value=old;
+}
 let playbackFrame=0,playing=false,playClock=0,lastDraw=0,playPosition=0;
 function pausePlayback(){playing=false;cancelAnimationFrame(playbackFrame);playbackFrame=0;$('play').textContent='▶';$('play').setAttribute('aria-label','Play timeline');$('play').title='Play timeline';}
 function playbackTick(now){
