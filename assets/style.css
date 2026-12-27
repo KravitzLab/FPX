@@ -431,3 +431,12 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 .workspace aside #steps .filter-popover .tile-controls .fields{gap:5px}
 #peak-metrics #metric-actions{margin:0;justify-content:flex-start;flex-wrap:nowrap;gap:2px}
 #peak-metrics #metric-actions button{padding:1px 3px;font-size:10px}
+
+/* Active filter summaries and a directly scrubbable recording overview. */
+.stage-row{grid-template-columns:minmax(0,1fr) 94px}
+.workspace aside #steps .filter-compact .tile-toggle{white-space:normal;min-height:23px;text-align:left}
+.filter-compact .tile-toggle strong{min-width:0;overflow-wrap:anywhere}
+#raw-chart{touch-action:pan-y;cursor:grab}
+#raw-chart[aria-disabled="true"],.awaiting-recording #raw-chart{cursor:default}
+#raw-chart.is-dragging{cursor:grabbing}
+#raw-chart:focus-visible{outline:1px solid var(--accent2);outline-offset:1px}

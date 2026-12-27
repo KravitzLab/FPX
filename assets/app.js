@@ -14,9 +14,17 @@ function tileHTML(s,i,filterLabel=''){
  const name=stepNames[s.type],accessible=filterLabel||name,hint=s.type==='regress'?'Toggle regression; ΔF/F needs regression':s.type==='dff'?'Toggle ΔF/F; regression is required':'Toggle '+accessible;
  return '<div class="step step-'+s.type+' '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><button class="tile-toggle" aria-label="'+esc(accessible)+'" aria-pressed="'+s.enabled+'" title="'+esc(hint)+'"><strong>'+name+'</strong><span class="tile-state"><span class="state-dot"></span>'+(s.enabled?'On':'Off')+'</span></button><div class="tile-controls">'+controls(s)+'</div></div>';
 }
+function filterSummary(s){
+ const p={...C.defaults.filter,...s.params},type={low:'LP',high:'HP',band:'BP'}[p.mode]||'LP',mode={low:'Low-pass',high:'High-pass',band:'Band-pass'}[p.mode]||'Low-pass',hz=p.mode==='band'?p.cutoff+'–'+p.high+' Hz':p.cutoff+' Hz';
+ return {label:s.enabled?type+' '+hz:'Filter',title:(s.enabled?'On · ':'Off · ')+mode+' '+hz};
+}
+function updateFilterButton(tile,s){
+ const button=tile.querySelector('.tile-toggle'),summary=filterSummary(s);
+ button.querySelector('strong').textContent=summary.label;button.title=summary.title;
+}
 function filterHTML(s,i,label){
- const name='Filter '+label,mode={low:'Low-pass',high:'High-pass',band:'Band-pass'}[s.params.mode]||'Low-pass',summary=s.params.mode==='band'?s.params.cutoff+'–'+s.params.high+' Hz':s.params.cutoff+' Hz';
- return '<div class="step step-filter filter-compact '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><div class="filter-buttons"><button type="button" class="tile-toggle" aria-label="'+esc(name)+'" aria-pressed="'+s.enabled+'" title="'+esc((s.enabled?'On · ':'Off · ')+mode+' '+summary)+'"><span class="state-dot"></span><strong>Filter</strong></button><button type="button" class="filter-options" popovertarget="filter-menu-'+i+'" aria-label="'+esc(name+' options')+'" aria-expanded="false" title="'+esc(name+' options')+'">▾</button></div><div id="filter-menu-'+i+'" class="filter-popover" popover="auto" role="dialog" aria-label="'+esc(name+' options')+'"><div class="filter-popover-heading">'+esc(name)+'</div><div class="tile-controls">'+controls(s)+'</div></div></div>';
+ const name='Filter '+label,summary=filterSummary(s);
+ return '<div class="step step-filter filter-compact '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><div class="filter-buttons"><button type="button" class="tile-toggle" aria-label="'+esc(name)+'" aria-pressed="'+s.enabled+'" title="'+esc(summary.title)+'"><span class="state-dot"></span><strong>'+esc(summary.label)+'</strong></button><button type="button" class="filter-options" popovertarget="filter-menu-'+i+'" aria-label="'+esc(name+' options')+'" aria-expanded="false" title="'+esc(name+' options')+'">▾</button></div><div id="filter-menu-'+i+'" class="filter-popover" popover="auto" role="dialog" aria-label="'+esc(name+' options')+'"><div class="filter-popover-heading">'+esc(name)+'</div><div class="tile-controls">'+controls(s)+'</div></div></div>';
 }
 function positionFilterMenu(menu,button){
  const box=button.getBoundingClientRect(),w=menu.offsetWidth,h=menu.offsetHeight;
@@ -64,7 +72,7 @@ function renderWorkflows(reopenFilter=null){
   }else tile.onclick=e=>{if(!e.target.closest('button,input,select,label'))toggle();};
   tile.querySelectorAll('[data-param]').forEach(el=>{
    el.disabled=!s.enabled&&s.type!=='filter';
-   const update=()=>{if(el.type==='number'&&!validNumber(el)){queueComparison();return;}editNotice='';wf().steps[i].params[el.dataset.param]=el.type==='number'?Number(el.value):el.value;if(['method','mode'].includes(el.dataset.param))renderWorkflows(s.type==='filter'?i:null);changed();};
+   const update=()=>{if(el.type==='number'&&!validNumber(el)){queueComparison();return;}editNotice='';wf().steps[i].params[el.dataset.param]=el.type==='number'?Number(el.value):el.value;if(['method','mode'].includes(el.dataset.param))renderWorkflows(s.type==='filter'?i:null);else if(s.type==='filter')updateFilterButton(tile,wf().steps[i]);changed();};
    if(el.type==='number')el.oninput=update;else el.onchange=update;
   });
 
@@ -263,7 +271,7 @@ function chart(id,series,opt={}){
 function curves(list,field,kind){const rr=[];for(const w of runWorkflows){const q=list.filter(a=>a.workflowId===w.id).map(a=>field==='event'?a.metrics.event[kind]:a.metrics.peaks).filter(a=>a&&(field==='event'?a.curve:a.shape));if(!q.length)continue;const units=new Set(list.filter(a=>a.workflowId===w.id).map(a=>a.metrics.units));const arr=q[0].rel.map((_,i)=>q.reduce((s,a)=>s+(field==='event'?a.curve[i]:a.shape[i]),0)/q.length);rr.push({x:q[0].rel,y:arr,color:w.color,name:w.name,units:[...units].join('/')});}return rr;}
 const normalizedCache=new WeakMap();
 function renderTraces(){
- const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id),maxT=r?.t.at(-1)||0,win=$('window').value==='all'?maxT:Math.min(maxT,+$('window').value);$('time-slider').max=Math.max(0,maxT-win);const lo=Math.min(+$('time-slider').value,Math.max(0,maxT-win)),hi=lo+win;$('time-slider').disabled=!r||win>=maxT;$('play').disabled=$('time-slider').disabled;if($('play').disabled&&playing)pausePlayback();$('time-label').textContent=r?duration(lo)+' – '+duration(hi):'';
+ const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id),maxT=r?.t.at(-1)||0,win=$('window').value==='all'?maxT:Math.min(maxT,+$('window').value);$('time-slider').max=Math.max(0,maxT-win);const lo=Math.min(+$('time-slider').value,Math.max(0,maxT-win)),hi=lo+win;$('time-slider').disabled=!r||win>=maxT;$('play').disabled=$('time-slider').disabled;$('raw-chart').tabIndex=$('time-slider').disabled?-1:0;$('raw-chart').setAttribute('aria-disabled',String($('time-slider').disabled));if($('play').disabled&&playing)pausePlayback();$('time-label').textContent=r?duration(lo)+' – '+duration(hi):'';
  const legend=valid.map(a=>workflowBy(a.workflowId)).filter(Boolean);
  const selection=$('raw-window');selection.hidden=!r||!maxT;selection.style.left=(maxT?100*lo/maxT:0)+'%';selection.style.width=(maxT?100*win/maxT:0)+'%';
  const kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
@@ -325,10 +333,57 @@ function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
  chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'UV'}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:43,channelLabels:true,yLabel:'AU',xLabel:'Time (s)',empty:'Load a recording'});
 }
-$('raw-chart').onclick=e=>{
- const r=currentRec(),slider=$('time-slider');if(!r||slider.disabled)return;
- const rect=e.currentTarget.getBoundingClientRect(),frac=Math.max(0,Math.min(1,(e.clientX-rect.left-58)/Math.max(1,rect.width-101))),maxT=r.t.at(-1),win=maxT-Number(slider.max);
- pausePlayback();slider.value=Math.max(0,Math.min(Number(slider.max),frac*maxT-win/2));renderTraces();
+// Scrub the shared timeline through the raw overview without reprocessing
+// data or redrawing stationary plots. Coalesce pointer/wheel input per frame.
+const rawCanvas=$('raw-chart');let rawDrag=null,rawScrubFrame=0;
+function rawNavigation(){
+ const r=currentRec(),slider=$('time-slider'),max=Number(slider.max);
+ if(!r||slider.disabled||!(max>0))return null;
+ const rect=rawCanvas.getBoundingClientRect(),width=Math.max(1,rect.width-101),total=r.t.at(-1);
+ return {r,slider,max,total,win:total-max,left:rect.left+58,width,rect};
+}
+function scrubRaw(position,immediate=false){
+ const nav=rawNavigation();if(!nav)return;
+ nav.slider.value=Math.max(0,Math.min(nav.max,position));
+ if(immediate){cancelAnimationFrame(rawScrubFrame);rawScrubFrame=0;renderTraces();}
+ else if(!rawScrubFrame)rawScrubFrame=requestAnimationFrame(()=>{rawScrubFrame=0;renderTraces();});
+}
+function rawPointerTime(nav,x){return Math.max(0,Math.min(nav.total,(x-nav.left)/nav.width*nav.total));}
+rawCanvas.onpointerdown=e=>{
+ const nav=rawNavigation();if(!nav||e.button!==0||!e.isPrimary)return;
+ const time=rawPointerTime(nav,e.clientX),lo=Number(nav.slider.value),inside=time>=lo&&time<=lo+nav.win;
+ pausePlayback();
+ rawDrag={id:e.pointerId,recordId:nav.r.id,offset:inside?time-lo:nav.win/2};
+ rawCanvas.setPointerCapture(e.pointerId);rawCanvas.classList.add('is-dragging');
+ if(e.pointerType==='mouse'){e.preventDefault();rawCanvas.focus({preventScroll:true});}
+ scrubRaw(time-rawDrag.offset,true);
+};
+rawCanvas.onpointermove=e=>{
+ const nav=rawNavigation();if(!rawDrag||rawDrag.id!==e.pointerId||!nav||nav.r.id!==rawDrag.recordId)return;
+ scrubRaw(rawPointerTime(nav,e.clientX)-rawDrag.offset);
+};
+function finishRawDrag(e,commit){
+ if(rawDrag?.id!==e.pointerId)return;
+ const nav=rawNavigation();if(commit&&nav&&nav.r.id===rawDrag.recordId)scrubRaw(rawPointerTime(nav,e.clientX)-rawDrag.offset,true);
+ rawDrag=null;rawCanvas.classList.remove('is-dragging');
+ if(rawCanvas.hasPointerCapture(e.pointerId))rawCanvas.releasePointerCapture(e.pointerId);
+}
+rawCanvas.onpointerup=e=>finishRawDrag(e,true);
+rawCanvas.onpointercancel=e=>finishRawDrag(e,false);
+rawCanvas.onlostpointercapture=e=>finishRawDrag(e,false);
+rawCanvas.addEventListener('wheel',e=>{
+ const nav=rawNavigation();if(!nav||e.ctrlKey||e.metaKey||rawDrag)return;
+ const horizontal=Math.abs(e.deltaX)>Math.abs(e.deltaY)||e.shiftKey,d=e.deltaMode===1?16:e.deltaMode===2?nav.rect.height:1;
+ const delta=horizontal?(e.deltaX||e.deltaY)*d*nav.total/nav.width:e.deltaY*d*nav.win/200;
+ const old=Number(nav.slider.value),next=Math.max(0,Math.min(nav.max,old+delta));
+ if(next===old)return; // At edges, ordinary page scrolling is still available.
+ e.preventDefault();pausePlayback();scrubRaw(next);
+},{passive:false});
+rawCanvas.onkeydown=e=>{
+ const nav=rawNavigation();if(!nav||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+ e.preventDefault();pausePlayback();
+ const next=e.key==='Home'?0:e.key==='End'?nav.max:Number(nav.slider.value)+(e.key==='ArrowLeft'?-1:1)*nav.win*(e.shiftKey?1:.1);
+ scrubRaw(next);
 };
 function renderPlots(){renderTraces();renderRaw();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
  const list=valid,kind=$('event-type').value,ev=curves(list,'event',kind),pk=curves(list,'peak');const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,yLabel:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',xLabel:'Time (s)',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});renderRecordingMetrics();chart('peak-chart',pk,{event:true,yLabel:'Mean (SD)',xLabel:'Time (s)'});renderEventPeak(list,kind);
