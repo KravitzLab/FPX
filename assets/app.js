@@ -11,7 +11,7 @@ const stepNames={bleach:'Bleaching',filter:'Filter',regress:'Regression',dff:'Δ
 const select=(key,val,options,label)=>'<label>'+label+'<select data-param="'+key+'">'+options.map(([v,l])=>'<option value="'+esc(v)+'" '+(String(v)===String(val)?'selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>';
 const num=(key,val,label,min,max,step)=>'<label>'+label+'<input data-param="'+key+'" type="number" value="'+esc(val)+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>';
 function controls(s){const p={...C.defaults[s.type],...s.params};switch(s.type){
- case 'bleach':return select('model',p.model,[['single','Single exponential'],['double','Double exponential']],'Fit')+select('mode',p.mode,[['divide','Divide by fit'],['subtract','Subtract fit']],'Correction')+'<div class="fields two">'+num('start',p.start,'Start (s)',0,1e7,1)+num('end',p.end,'End (0 = all)',0,1e7,1)+'</div>';
+ case 'bleach':return '<div class="fields two">'+select('model',p.model,[['single','Single exp.'],['double','Double exp.']],'Fit')+select('mode',p.mode,[['divide','Divide by fit'],['subtract','Subtract fit']],'Correction')+'</div><div class="fields two">'+num('start',p.start,'Start (s)',0,1e7,1)+num('end',p.end,'End (0 = all)',0,1e7,1)+'</div>';
  case 'filter':return select('mode',p.mode,[['low','Low-pass'],['high','High-pass'],['band','Band-pass']],'Type')+'<div class="fields two">'+num('cutoff',p.cutoff,p.mode==='band'?'Low (Hz)':'Cutoff (Hz)',.001,10000,.1)+num('order',p.order,'Order',1,4,1)+'</div>'+(p.mode==='band'?num('high',p.high,'High (Hz)',.001,10000,.1):'');
  case 'regress':return select('method',p.method,[['ols','OLS'],['irls','IRLS · Tukey'],['lowess','LOWESS']],'Method')+(p.method==='irls'?'<div class="fields two">'+num('tuning',p.tuning,'Tuning c',.5,10,.1)+num('iterations',p.iterations,'Iterations',1,500,1)+'</div>':'<span class="hint">'+(p.method==='lowess'?'FPViz LOWESS · fixed span 0.4':'Linear fit')+'</span>');
  case 'dff':return select('mode',p.mode,[['prediction','Time-varying predicted F₀'],['median','Median predicted F₀']],'Denominator')+'<span class="hint">Requires positive fitted signal</span>';
@@ -22,12 +22,62 @@ function renderWorkflows(){
  $('workflow-list').querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{active=b.dataset.edit;renderWorkflows();changed()});
  $('workflow-list').querySelectorAll('[data-select]').forEach(b=>b.onchange=()=>{workflows.find(w=>w.id===b.dataset.select).selected=b.checked;changed()});
  $('workflow-name').value=wf().name;
- $('steps').innerHTML=wf().steps.map((s,i)=>'<div class="step '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><div class="step-title"><span class="handle" draggable="true" title="Drag to reorder">⠿</span><strong>'+stepNames[s.type]+'</strong><div class="step-actions"><button data-move="-1" title="Move left" aria-label="Move left" '+(i===0?'disabled':'')+'>‹</button><button data-move="1" title="Move right" aria-label="Move right" '+(i===wf().steps.length-1?'disabled':'')+'>›</button><button data-toggle title="'+(s.enabled?'Disable':'Enable')+'" aria-label="'+(s.enabled?'Disable':'Enable')+' step">'+(s.enabled?'✓':'○')+'</button><button data-remove title="Remove step" aria-label="Remove step">×</button></div></div>'+controls(s)+'</div>'+(i<wf().steps.length-1?'<span class="arrow">›</span>':'')).join('');
- $('steps').querySelectorAll('.step').forEach(tile=>{const i=+tile.dataset.i;tile.querySelectorAll('[data-param]').forEach(el=>el.onchange=()=>{wf().steps[i].params[el.dataset.param]=el.type==='number'?Number(el.value):el.value;if(['method','mode'].includes(el.dataset.param))renderWorkflows();changed()});tile.querySelectorAll('[data-move]').forEach(el=>el.onclick=()=>move(i,i+ +el.dataset.move));tile.querySelector('[data-toggle]').onclick=()=>{wf().steps[i].enabled=!wf().steps[i].enabled;renderWorkflows();changed()};tile.querySelector('[data-remove]').onclick=()=>{wf().steps.splice(i,1);renderWorkflows();changed()};tile.querySelector('.handle').ondragstart=e=>{e.dataTransfer.setData('text/plain',String(i));e.dataTransfer.effectAllowed='move'};tile.ondragover=e=>{e.preventDefault();tile.classList.add('drag-over')};tile.ondragleave=()=>tile.classList.remove('drag-over');tile.ondrop=e=>{e.preventDefault();tile.classList.remove('drag-over');const from=Number(e.dataTransfer.getData('text/plain'));if(Number.isInteger(from)&&from>=0&&from<wf().steps.length)move(from,i)};});
+ $('steps').innerHTML=wf().steps.map((s,i)=>'<div class="step '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><div class="step-title"><span class="handle" title="Drag to reorder">⠿</span><strong>'+stepNames[s.type]+'</strong><div class="step-actions"><button data-move="-1" title="Move left" aria-label="Move left" '+(i===0?'disabled':'')+'>‹</button><button data-move="1" title="Move right" aria-label="Move right" '+(i===wf().steps.length-1?'disabled':'')+'>›</button><button data-toggle title="'+(s.enabled?'Disable':'Enable')+'" aria-label="'+(s.enabled?'Disable':'Enable')+' step">'+(s.enabled?'✓':'○')+'</button><button data-remove title="Remove step" aria-label="Remove step">×</button></div></div>'+controls(s)+'</div>').join('');
+ $('steps').querySelectorAll('.step').forEach(tile=>{const i=+tile.dataset.i;tile.querySelectorAll('[data-param]').forEach(el=>el.onchange=()=>{wf().steps[i].params[el.dataset.param]=el.type==='number'?Number(el.value):el.value;if(['method','mode'].includes(el.dataset.param))renderWorkflows();changed()});tile.querySelectorAll('[data-move]').forEach(el=>el.onclick=()=>move(i,i+ +el.dataset.move));tile.querySelector('[data-toggle]').onclick=()=>{wf().steps[i].enabled=!wf().steps[i].enabled;renderWorkflows();changed()};tile.querySelector('[data-remove]').onclick=()=>{wf().steps.splice(i,1);renderWorkflows();changed()};tile.querySelector('.step-title').onpointerdown=e=>beginStepDrag(e,tile);});
  $('delete-workflow').disabled=workflows.length<2;validate();
 }
+// Pointer-based sortable strip: a floating copy follows the pointer while siblings
+// move into their new positions. Commit the model only when the gesture ends.
+function beginStepDrag(e,tile){
+ if(e.button!==0||!e.isPrimary||e.target.closest('button'))return;
+ const strip=$('steps'),original=Array.from(strip.children),initial=tile.getBoundingClientRect(),pointer=e.pointerId;
+ const startX=e.clientX,startY=e.clientY,offsetX=startX-initial.left,offsetY=startY-initial.top;
+ let ghost=null,lastX=startX,lastY=startY,frame=0;
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ e.preventDefault();
+ function place(){
+  if(!ghost)return;
+  ghost.style.transform='translate3d('+(lastX-offsetX)+'px,'+(lastY-offsetY)+'px,0)'+(reduced?'':' rotate(1deg)');
+  const bounds=strip.getBoundingClientRect();
+  const edge=35;
+  if(lastX>bounds.right-edge&&lastX<bounds.right+edge)strip.scrollLeft+=12;
+  else if(lastX<bounds.left+edge&&lastX>bounds.left-edge)strip.scrollLeft-=12;
+  const list=Array.from(strip.children).filter(n=>n!==tile);
+  // offsetLeft gives the actual layout position rather than an animated visual position.
+  const x=lastX-bounds.left+strip.scrollLeft;
+  const target=list.find(n=>x<n.offsetLeft+n.offsetWidth/2);
+  if((target&&tile.nextElementSibling!==target)||(!target&&strip.lastElementChild!==tile)){
+   const before=new Map(list.map(n=>[n,n.getBoundingClientRect()]));
+   strip.insertBefore(tile,target||null);
+   if(!reduced)for(const n of list){n.getAnimations().forEach(a=>a.cancel());const dx=before.get(n).left-n.getBoundingClientRect().left;if(Math.abs(dx)>1)n.animate([{transform:'translateX('+dx+'px)'},{transform:'translateX(0)'}],{duration:160,easing:'cubic-bezier(.2,.8,.2,1)'});}
+  }
+  frame=requestAnimationFrame(place);
+ }
+ function update(ev){
+  if(ev.pointerId!==pointer)return;
+  lastX=ev.clientX;lastY=ev.clientY;
+  if(!ghost&&Math.hypot(lastX-startX,lastY-startY)>5){
+   ghost=tile.cloneNode(true);ghost.classList.add('step-ghost');ghost.setAttribute('aria-hidden','true');ghost.inert=true;
+   ghost.style.width=initial.width+'px';ghost.style.height=initial.height+'px';
+   document.body.append(ghost);tile.classList.add('step-placeholder');document.body.classList.add('sorting');place();
+  }
+  if(ghost)ev.preventDefault();
+ }
+ function finish(ev,cancelled=false){
+  if(ev&&ev.pointerId!==undefined&&ev.pointerId!==pointer)return;
+  document.removeEventListener('pointermove',update);document.removeEventListener('pointerup',up);document.removeEventListener('pointercancel',abort);document.removeEventListener('keydown',key);window.removeEventListener('blur',abort);
+  cancelAnimationFrame(frame);
+  if(!ghost)return;
+  ghost.remove();document.body.classList.remove('sorting');tile.classList.remove('step-placeholder');
+  if(cancelled)original.forEach(n=>strip.append(n));
+  else{const order=Array.from(strip.children).map(n=>+n.dataset.i);wf().steps=order.map(i=>wf().steps[i]);}
+  const scroll=strip.scrollLeft;renderWorkflows();strip.scrollLeft=scroll;if(!cancelled)changed();
+ }
+ const up=ev=>finish(ev),abort=ev=>finish(ev,true),key=ev=>{if(ev.key==='Escape')finish(null,true)};
+ document.addEventListener('pointermove',update,{passive:false});document.addEventListener('pointerup',up);document.addEventListener('pointercancel',abort);document.addEventListener('keydown',key);window.addEventListener('blur',abort);
+}
 function move(i,j){if(j<0||j>=wf().steps.length||i===j)return;const [s]=wf().steps.splice(i,1);wf().steps.splice(j,0,s);renderWorkflows();changed();}
-function validate(){let errs=[];for(const w of workflows.filter(w=>w.selected||w.id===active))try{C.validateWorkflow(w)}catch(e){errs.push(w.name+': '+e.message);}const el=$('workflow-validation');el.textContent=errs.length?errs.join(' · '):'Drag handles or arrows to reorder steps. Changes saved locally.';el.style.color=errs.length?'var(--danger)':'';$('run').disabled=busy||!records.some(r=>r.selected)||!workflows.some(w=>w.selected)||workflows.filter(w=>w.selected).some(w=>{try{C.validateWorkflow(w);return false}catch{return true}});}
+function validate(){let errs=[];for(const w of workflows.filter(w=>w.selected||w.id===active))try{C.validateWorkflow(w)}catch(e){errs.push(w.name+': '+e.message);}const el=$('workflow-validation');el.textContent=errs.length?errs.join(' · '):'Drag to reorder · saved locally.';el.style.color=errs.length?'var(--danger)':'';$('run').disabled=busy||!records.some(r=>r.selected)||!workflows.some(w=>w.selected)||workflows.filter(w=>w.selected).some(w=>{try{C.validateWorkflow(w);return false}catch{return true}});}
 $('workflow-name').onchange=()=>{wf().name=$('workflow-name').value.trim()||'Untitled';renderWorkflows();changed()};
 $('add-step').onchange=()=>{const k=$('add-step').value;if(k){wf().steps.push(C.step(k));$('add-step').value='';renderWorkflows();changed();$('steps').scrollLeft=$('steps').scrollWidth;}};
 $('new-workflow').onclick=()=>{const w={...C.preset('Double + OLS'),name:'Workflow '+(workflows.length+1),id:uid(),selected:true,color:palette[workflows.length%palette.length]};workflows.push(w);active=w.id;renderWorkflows();changed()};
@@ -48,7 +98,7 @@ $('clear-recordings').onclick=()=>{if(busy)return;records=[];results=[];runRecor
 $('toggle-recordings').onclick=()=>{const on=records.some(r=>!r.selected);records.forEach(r=>r.selected=on);renderRecords();validate();renderPlots()};
 $('drop').onclick=()=>$('files').click();$('drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('files').click()}};$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')};$('drop').ondragleave=()=>$('drop').classList.remove('drag');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('drag');load([...e.dataTransfer.files])};$('files').onchange=()=>{load([...$('files').files]);$('files').value=''};
 async function load(files){if(!files.length||busy)return;status('Reading '+files.length+' file(s)…');try{const a=await I.importFiles(files,$('unit').value);addRecords(a.records);status('Loaded '+a.records.length+' recordings.'+(a.errors.length?'\nSkipped: '+a.errors.slice(0,8).join('\n'):''),a.errors.length?'warn':'ok');}catch(e){status('Import failed: '+e.message,'error')}}
-$('sample').onclick=async()=>{if(busy)return;$('sample').disabled=true;status('Loading anonymized Mason examples…');try{const arr=await Promise.all([1,2,3].map(async n=>{const response=await fetch('samples/mason-'+n+'.gz.b64');if(!response.ok)throw Error('Sample download failed');const s=await response.text(),b=Uint8Array.from(atob(s.trim()),x=>x.charCodeAt(0)),text=await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text(),r=I.parseCSV(text,'Mason sample '+n,'s');r.source='Mason sample';return r;}));addRecords(arr);status('Loaded 3 anonymized Mason examples (pellet/tone identities not inferred; source pulse labels retained).','ok');}catch(e){status(e.message,'error')}finally{$('sample').disabled=false}};
+$('sample').onclick=async()=>{if(busy)return;$('sample').disabled=true;status('Loading anonymized KravitzLab examples…');try{const arr=await Promise.all([1,2,3].map(async n=>{const response=await fetch('samples/mason-'+n+'.gz.b64');if(!response.ok)throw Error('Sample download failed');const s=await response.text(),b=Uint8Array.from(atob(s.trim()),x=>x.charCodeAt(0)),text=await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text(),r=I.parseCSV(text,'KravitzLab example '+n,'s');r.source='KravitzLab example';return r;}));addRecords(arr);status('Loaded 3 anonymized KravitzLab examples (pellet/tone identities not inferred; source pulse labels retained).','ok');}catch(e){status(e.message,'error')}finally{$('sample').disabled=false}};
 const synFields=[['count','Recordings',3,1,12,1],['duration','Duration (s)',540,60,3600,10],['rate','Sampling (Hz)',20,5,130,1],['seed','Seed',42,1,1000000,1],['bleach','Bleaching amplitude',.65,0,2,.05],['mismatch','Bleaching mismatch',.3,0,1,.05],['motion','Motion amplitude',.035,0,.2,.005],['noise','Detector noise',.003,0,.1,.001],['degrade','Progressive degradation',.3,0,.8,.05],['coupling','Cue-motion coupling',.5,0,2,.1],['biologicalDecline','True biological decline',0,0,.9,.05]];
 $('synthetic-fields').innerHTML=synFields.map(([k,l,v,min,max,step])=>'<label>'+l+'<input id="syn-'+k+'" type="number" value="'+v+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>').join('');
 $('synthetic').onclick=()=>$('synthetic-dialog').showModal();$('generate').onclick=()=>{const p={};for(const [k,l,v,min,max] of synFields){const val=+$('syn-'+k).value;if(!Number.isFinite(val)||val<min||val>max){status('Invalid synthetic setting: '+l,'error');return;}p[k]=val;}if(![p.count,p.rate,p.seed].every(Number.isInteger)){status('Count, rate and seed must be integers','error');return;}try{const arr=Array.from({length:p.count},(_,i)=>C.synthetic(p,p.seed+i));addRecords(arr);$('synthetic-dialog').close();status('Generated '+arr.length+' synthetic recordings with ground truth.','ok');}catch(e){status(e.message,'error')}};
