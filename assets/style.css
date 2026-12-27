@@ -493,5 +493,27 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 .analysis-dashboard .processed-panel #legend button{pointer-events:auto;background:color-mix(in srgb,var(--bg) 78%,transparent)}
 .analysis-dashboard .processed-panel #legend button:hover{background:var(--panel2)}
 #evoked-peak-chart{cursor:default}
-#evoked-peak-chart.has-event-points{cursor:pointer}
-#evoked-peak-chart:focus-visible{outline:1px solid var(--accent2);outline-offset:1px}
+
+/* Keep workflow management above the presets and separate the editing bench. */
+.workspace aside .workflow-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 6px}
+.workspace aside .workflow-toolbar #restore-defaults{white-space:nowrap;text-align:right;margin:0}
+.workspace aside .workflow-toolbar .actions,.workspace aside .workflow-list{grid-column:1/-1;order:0}
+.workspace aside .workflow-toolbar .actions{margin:0;justify-content:flex-start}
+.workspace aside .workflow-toolbar .actions button{white-space:nowrap;flex:none}
+.workspace aside #workflow-editor{margin-top:10px}
+/* Tighten the wordmark-to-tagline gap and lower the tagline by two pixels. */
+.brand .tagline{margin-left:-5px;margin-bottom:1px}
+
+/* One comparison visibility control per workflow, plus a native color picker. */
+.workspace aside .workflow-chip .workflow-eye{display:flex;align-items:center;justify-content:center;flex:0 0 24px;width:24px;height:23px;padding:3px;border:0;background:transparent;color:var(--accent2);border-radius:4px}
+.workspace aside .workflow-chip .workflow-eye:hover{background:var(--panel2)}
+.workflow-eye svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.workflow-eye .eye-slash{display:none}
+.workflow-eye[aria-pressed="false"] .eye-slash{display:block}
+.workspace aside .workflow-chip .workflow-eye[aria-pressed="false"]{color:var(--muted)}
+.workspace aside .workflow-chip input.workflow-color{width:22px;height:22px;min-width:22px;padding:3px;border:0;background:transparent;cursor:pointer;border-radius:4px}
+.workflow-color::-webkit-color-swatch-wrapper{padding:0}
+.workflow-color::-webkit-color-swatch{border:1px solid var(--border);border-radius:3px}
+.workflow-color::-moz-color-swatch{border:1px solid var(--border);border-radius:3px}
+.workflow-chip.workflow-hidden [data-edit]{opacity:.55}
+.workspace aside .workflow-chip .workflow-color:focus-visible,.workspace aside .workflow-chip .workflow-eye:focus-visible{outline:1px solid var(--accent2)}

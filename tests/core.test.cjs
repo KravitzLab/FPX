@@ -187,3 +187,13 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
 // Changing spontaneous peak threshold uses the same processed trace and
 // never changes the FPViz QC or event-aligned response.
 {const w=C.preset('Double + OLS'),r=C.synthetic({duration:600,rate:20},123),out=C.run(r,w),lo=C.analyze(r,out,{...cfg,prominence:1.5}),hi=C.analyze(r,out,{...cfg,prominence:8});assert(hi.peaks.count<lo.peaks.count);assert.deepEqual(lo.qc,hi.qc);assert.deepEqual(lo.event,hi.event);assert.deepEqual(hi.peaks,C.transientMetrics(r,out.y,8,cfg.exclude));}
+
+ // Evoked stability uses chronological, disjoint complete groups; ignores middle trials.
+ {const trials=Array.from({length:12},(_,i)=>({time:i,peak:i<5?4:i>=7?2:99})).reverse();
+ const s=C.eventStability(trials);assert.equal(s.n,12);assert.equal(s.first,4);assert.equal(s.last,2);assert.equal(s.delta,-2);assert.equal(s.percent,-50);assert.deepEqual(s.firstTimes,[0,1,2,3,4]);assert.deepEqual(s.lastTimes,[7,8,9,10,11]);
+ assert.equal(C.eventStability(trials.slice(0,9)).first,null);assert.equal(C.eventStability([...trials.slice(0,9),{time:99,peak:NaN}]).n,9);
+ const ten=Array.from({length:10},(_,i)=>({time:i,peak:i<5?0:1}));assert.equal(C.eventStability(ten).percent,null);assert.equal(C.eventStability(ten).delta,1);
+ assert.equal(C.eventStability(ten.map(t=>({...t,peak:t.time<5?.001:1}))).percent,null);
+ assert.equal(C.eventStability(ten.map(t=>({...t,peak:t.time<5?-1:2}))).percent,null);
+ assert.equal(C.eventStability(ten.map(t=>({...t,peak:2}))).percent,0);}
+ console.log('Evoked response stability passed.');
