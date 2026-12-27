@@ -69,3 +69,14 @@ console.log('Core, import, sample and pipeline tests passed.');
  for(let from of [1,3,7])for(let to of C.allowedPositions(steps,from)){const next=C.movedSteps(steps,from,to);assert.equal(C.orderError(next),'');assert.deepEqual(next.filter(s=>s.type!=='filter'),steps.filter(s=>s.type!=='filter'));}
  console.log('Separate filter timeline and sandbox insertion tests passed.');
 }
+
+// Heatmap rows use exactly the same windows, interpolation and baseline
+// subtraction as the event-aligned average (not a second normalization).
+{
+ const rec=C.synthetic({duration:120,rate:20},91),out=C.run(rec,C.preset('Double + OLS')),x=C.eventTrials(rec,out.y,'Cue',3,5),m=C.epochs(rec,out.y,'Cue',3,5);
+ assert.equal(x.rows.length,m.n);assert.equal(x.events.length,m.n);assert.deepEqual(x.rel,m.rel);
+ for(let j=0;j<x.rel.length;j++)assert(Math.abs(x.rows.reduce((v,row)=>v+row[j]/x.rows.length,0)-m.curve[j])<1e-10);
+ const edge={...rec,events:{Cue:[0,12,rec.t.at(-1)]}};assert.deepEqual(C.eventTrials(edge,out.y,'Cue',3,5).events,[12]);
+ assert.equal(C.eventTrials(rec,out.y,'missing',3,5).rows.length,0);
+ console.log('Evoked trial heatmap consistency tests passed.');
+}

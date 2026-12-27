@@ -60,3 +60,43 @@ select.stage-add{appearance:none;cursor:pointer;width:23px;padding:0 3px}
 .filter-tiles .step .fields{align-self:start}
 .filter-tiles .step>label:last-child:not(:nth-child(2)){grid-column:1/-1}
 @media(max-width:720px){.steps{--tile-width:145px}.filter-slot{min-width:90px}.filter-tiles>.step{flex-basis:205px;width:205px}}
+
+/* Compact analysis workbench: trace and spontaneous metrics share the first row,
+   evoked mean and individual trials share the second. */
+.analysis-dashboard{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:5px 14px;align-items:start}
+.analysis-dashboard>.card{margin:0;padding:4px 0 5px;min-width:0}
+.analysis-dashboard .splithead{gap:5px;justify-content:flex-start;min-height:24px}
+.analysis-dashboard .splithead h2{font-size:13px;margin:0}
+.analysis-dashboard .splithead select{font-size:10px;padding:2px 4px;max-width:143px;background:var(--panel2);border:0}
+.analysis-dashboard .compact-check{font-size:10px}
+.analysis-dashboard .splithead .hint{margin-left:auto;font-size:10px}
+.analysis-dashboard .chart-container.large{height:clamp(152px,22vh,208px)}
+.analysis-dashboard .chart{height:clamp(110px,17vh,158px)}
+.analysis-dashboard #peak-chart{height:clamp(92px,12.5vh,118px)}
+.analysis-dashboard .legend{gap:3px 9px;margin:2px 0;font-size:10px;line-height:1.2;min-height:13px}
+.analysis-dashboard .legend span{gap:3px}
+.analysis-dashboard .legend i{width:11px;height:2px}
+.raw-legend i{opacity:.48}
+.analysis-dashboard .legend i.event-key{background:var(--warn);height:8px;width:2px}
+.analysis-dashboard .hint{font-size:10px;line-height:1.2}
+.analysis-dashboard p.hint{margin:2px 0}
+.metrics-compact{overflow-x:auto;margin:1px 0 0}
+.metrics-compact table{font-size:10px;line-height:1.15}
+.metrics-compact th,.metrics-compact td{padding:3px 4px;border-bottom:1px solid var(--grid);white-space:nowrap}
+.metrics-compact th:first-child,.metrics-compact td:first-child{white-space:normal}
+.metrics-compact th:nth-child(2),.metrics-compact td:nth-child(2){text-align:right}
+.heatmap-panel .splithead select{margin-left:auto}
+.dataset-panel .splithead h2{font-size:13px}
+.dataset-panel label.inline{margin:5px 0;font-size:10px;gap:3px}
+.dataset-panel label.inline select{font-size:10px;padding:3px 4px;width:65px}
+.dataset-panel #drop{padding:6px 4px;margin:5px 0}
+.dataset-panel #drop strong{font-size:11px}
+.dataset-panel .sample-actions{gap:4px}
+.dataset-panel .sample-actions button{padding:5px 4px;font-size:10px}
+.dataset-panel .recording button.record-name{padding:3px 3px}
+.dataset-panel .recording strong{font-size:10px}
+.dataset-panel .recording span{font-size:9px}
+.dataset-panel .dataset-count{font-size:10px}
+@media(min-width:721px){.workspace{grid-template-columns:158px minmax(0,1fr);gap:10px}.workspace aside{padding-right:7px}}
+@media(max-width:900px){.analysis-dashboard{grid-template-columns:minmax(0,1fr);gap:4px}.analysis-dashboard #peak-chart{height:130px}.analysis-dashboard .chart{height:140px}.analysis-dashboard .chart-container.large{height:170px}}
+@media(max-width:720px){.analysis-dashboard .splithead h2{font-size:12px}.analysis-dashboard .chart-container.large{height:160px}.analysis-dashboard #peak-chart{height:120px}.analysis-dashboard .chart{height:135px}}
