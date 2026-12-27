@@ -1,11 +1,12 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.22';
+const VERSION='0.1.23';
 const QC=typeof module!=='undefined'?require('./fpviz-qc.js'):root.FPVizEngine;
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{percentile:25}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
-const preset=(name)=>({name,steps:name==='FPViz legacy'?[step('bleach',{mode:'subtract'}),step('regress'),step('z'),step('filter')]:name==='Direct IRLS'?[step('filter'),step('regress',{method:'irls'}),step('dff'),step('z')]:[step('bleach'),step('filter'),step('regress',{method:name==='Double + IRLS'?'irls':'ols'}),step('dff'),step('z')]});
+const presetName=name=>name==='FPViz legacy'?'FPViz original':name;
+const preset=(name)=>({name:presetName(name),steps:presetName(name)==='FPViz original'?[step('bleach',{mode:'subtract'}),step('regress'),step('z'),step('filter')]:name==='Direct IRLS'?[step('filter'),step('regress',{method:'irls'}),step('dff'),step('z')]:[step('bleach'),step('filter'),step('regress',{method:name==='Double + IRLS'?'irls':'ols'}),step('dff'),step('z')]});
 const mean=N.mean,med=a=>N.medianInPlace(Float64Array.from(a)),sd=a=>N.sampleSD(a,mean(a));
 const range=(a,b,dt)=>Float64Array.from({length:Math.floor((b-a)/dt+1e-7)+1},(_,i)=>a+i*dt);
 const finite=a=>a.every(Number.isFinite),max=a=>a.reduce((v,x)=>Math.max(v,x),-Infinity);

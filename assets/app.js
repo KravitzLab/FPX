@@ -1,10 +1,10 @@
 'use strict';
 const C=FPXCore,I=FPXImport,$=id=>document.getElementById(id),uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2),clone=x=>JSON.parse(JSON.stringify(x)),palette=['#38ad86','#c4a6ff','#659df0','#e8b45e','#ef766f','#7dded1','#cc8be0','#a7ba6a'];
 const make=(name,i)=>({...C.preset(name),steps:C.editorSteps(C.preset(name).steps),id:uid(),selected:i!==3,color:palette[i]});
-const presetNames=['FPViz legacy','Double + OLS','Double + IRLS','Direct IRLS'];
+const presetNames=['FPViz original','Double + OLS','Double + IRLS','Direct IRLS'];
 let migrationNotice='',editNotice='';
 let workflows=presetNames.map(make),active=workflows[1].id,records=[],results=[],runWorkflows=[],runRecords=[],worker=null,busy=false,dirty=false;
-try{const data=JSON.parse(localStorage.getItem('fpx-workflows-v1')||'null');if(data?.workflows?.length){data.workflows.forEach(C.validateWorkflow);if(data.workflows.some(w=>C.hadTimeRange(w.steps)))migrationNotice='Previous fit/baseline windows removed: full recordings are now used.';workflows=data.workflows.map(w=>({...w,steps:C.editorSteps(w.steps)}));active=workflows.some(w=>w.id===data.active)?data.active:workflows[0].id;}}catch{}
+try{const data=JSON.parse(localStorage.getItem('fpx-workflows-v1')||'null');if(data?.workflows?.length){data.workflows.forEach(C.validateWorkflow);if(data.workflows.some(w=>C.hadTimeRange(w.steps)))migrationNotice='Previous fit/baseline windows removed: full recordings are now used.';workflows=data.workflows.map(w=>({...w,name:w.name==='FPViz legacy'?'FPViz original':w.name,steps:C.editorSteps(w.steps)}));active=workflows.some(w=>w.id===data.active)?data.active:workflows[0].id;}}catch{}
 const wf=()=>workflows.find(w=>w.id===active),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),fmt=(x,d=2)=>Number.isFinite(x)?x.toFixed(d):'—',duration=s=>s>=3600?Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0'):Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 function status(s,type='',detail=s){const el=$('status');el.className='status '+type;el.textContent=s;el.title=detail;el.setAttribute('aria-label',detail);el.dataset.state=type;}
 function changed(){dirty=true;try{localStorage.setItem('fpx-workflows-v1',JSON.stringify({workflows,active}));}catch{}validate();queueComparison();}
@@ -76,7 +76,7 @@ $('restore-defaults').onclick=()=>{
 };
 function download(name,data,type='text/plain'){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 $('export-workflow').onclick=()=>download('FPX-workflows.json',JSON.stringify({format:'FPX',version:C.VERSION,workflows},null,2),'application/json');
-$('import-workflow').onclick=()=>$('workflow-file').click();$('workflow-file').onchange=async()=>{try{const x=JSON.parse(await $('workflow-file').files[0].text()),arr=Array.isArray(x)?x:x.workflows||[x];if(!arr.length||arr.length>32)throw Error('Import 1–32 workflows');arr.forEach(C.validateWorkflow);if(arr.some(w=>C.hadTimeRange(w.steps)))migrationNotice='Imported fit/baseline windows removed: full recordings are now used.';const imported=arr.map((w,i)=>({name:w.name.slice(0,60),steps:C.editorSteps(w.steps),id:uid(),selected:true,color:palette[(workflows.length+i)%palette.length]}));workflows.push(...imported);active=imported[0].id;renderWorkflows();changed();status('Imported '+imported.length+' workflows.','ok');}catch(e){status('Workflow import: '+e.message,'error')}finally{$('workflow-file').value='';}};
+$('import-workflow').onclick=()=>$('workflow-file').click();$('workflow-file').onchange=async()=>{try{const x=JSON.parse(await $('workflow-file').files[0].text()),arr=Array.isArray(x)?x:x.workflows||[x];if(!arr.length||arr.length>32)throw Error('Import 1–32 workflows');arr.forEach(C.validateWorkflow);if(arr.some(w=>C.hadTimeRange(w.steps)))migrationNotice='Imported fit/baseline windows removed: full recordings are now used.';const imported=arr.map((w,i)=>({name:w.name==='FPViz legacy'?'FPViz original':w.name.slice(0,60),steps:C.editorSteps(w.steps),id:uid(),selected:true,color:palette[(workflows.length+i)%palette.length]}));workflows.push(...imported);active=imported[0].id;renderWorkflows();changed();status('Imported '+imported.length+' workflows.','ok');}catch(e){status('Workflow import: '+e.message,'error')}finally{$('workflow-file').value='';}};
 const sampleCount=10;
 let loadEpoch=0,nextSample=1+Math.floor(Math.random()*sampleCount);
 const sampleCache=new Map();
@@ -200,7 +200,7 @@ function chart(id,series,opt={}){
  if(!s.length){ctx.textAlign='center';ctx.fillText(opt.empty||'Results update automatically',w/2,h/2);return;}
  const lo=opt.lo??Math.min(...s.map(a=>a.x[0])),hi=opt.hi??Math.max(...s.map(a=>a.x.at(-1)));
  const primary=s.filter(a=>!a.aux),aux=s.filter(a=>a.aux),dual=primary.length>0&&aux.length>0;
- const left=43,right=w-(dual?43:(opt.rightPadding??7)),top=opt.title?19:8,bottom=h-20;
+ const left=43,right=w-(dual?43:(opt.rightPadding??7)),top=opt.title||opt.channelLabels?19:8,bottom=h-20;
  function limits(arr){let min=Infinity,max=-Infinity;for(const a of arr)for(let i=bound(a.x,lo),end=bound(a.x,hi,true);i<end;i++)if(Number.isFinite(a.y[i])){min=Math.min(min,a.y[i]);max=Math.max(max,a.y[i]);}
   if(!Number.isFinite(min))return null;if(opt.zeroLine){min=Math.min(min,0);max=Math.max(max,0)}const pad=(max-min||Math.max(Math.abs(max)*.01,1e-9))*.08;return [min-pad,max+pad];}
  const lim=limits(primary.length?primary:aux),rawLim=dual?limits(aux):lim;if(!lim||!rawLim||right<=left)return;
@@ -226,6 +226,17 @@ function chart(id,series,opt={}){
   }
  }
  ctx.restore();
+ if(opt.channelLabels){
+  // Direct channel labels replace the heading and separate legend.
+  ctx.font='10px system-ui';ctx.textBaseline='middle';ctx.textAlign='right';
+  const labels=primary.map(a=>({a,y:Y(a.y[a.y.length-1])})).filter(l=>Number.isFinite(l.y)).sort((a,b)=>a.y-b.y);
+  const min=top+7,max=bottom-7,gap=14;
+  labels.forEach((l,i)=>{l.y=Math.max(min,Math.min(max,l.y-7));if(i)l.y=Math.max(l.y,labels[i-1].y+gap);});
+  if(labels.length&&labels.at(-1).y>max){const shift=labels.at(-1).y-max;labels.forEach(l=>l.y-=shift);}
+  ctx.lineJoin='round';ctx.lineWidth=3;ctx.strokeStyle=color('--bg');
+  for(const {a,y} of labels){ctx.fillStyle=a.color;ctx.strokeText(a.name,right-5,y);ctx.fillText(a.name,right-5,y);}
+  ctx.fillStyle=color('--muted');ctx.textAlign='left';ctx.fillText('AU',left,6);ctx.textAlign='left';ctx.fillText('s',right+9,bottom+9);
+ }
 }
 function curves(list,field,kind){const rr=[];for(const w of runWorkflows){const q=list.filter(a=>a.workflowId===w.id).map(a=>field==='event'?a.metrics.event[kind]:a.metrics.peaks).filter(a=>a&&(field==='event'?a.curve:a.shape));if(!q.length)continue;const units=new Set(list.filter(a=>a.workflowId===w.id).map(a=>a.metrics.units));const arr=q[0].rel.map((_,i)=>q.reduce((s,a)=>s+(field==='event'?a.curve[i]:a.shape[i]),0)/q.length);rr.push({x:q[0].rel,y:arr,color:w.color,name:w.name,units:[...units].join('/')});}return rr;}
 const normalizedCache=new WeakMap();
@@ -267,7 +278,7 @@ function renderPeakMetrics(list){
 }
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
- chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1},{x:r.t,y:r.x,color:'#659df0',width:1}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:43,title:'Raw · AU | Time (s)',empty:'Load a recording'});
+ chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'UV'}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:43,channelLabels:true,empty:'Load a recording'});
 }
 $('raw-chart').onclick=e=>{
  const r=currentRec(),slider=$('time-slider');if(!r||slider.disabled)return;
