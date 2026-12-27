@@ -86,7 +86,6 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 .metrics-compact th,.metrics-compact td{padding:3px 4px;border-bottom:1px solid var(--grid);white-space:nowrap}
 .metrics-compact th:first-child,.metrics-compact td:first-child{white-space:normal}
 .metrics-compact th:nth-child(2),.metrics-compact td:nth-child(2){text-align:right}
-.heatmap-panel .splithead select{margin-left:auto}
 .dataset-panel .splithead h2{font-size:13px}
 .dataset-panel label.inline{margin:5px 0;font-size:10px;gap:3px}
 .dataset-panel label.inline select{font-size:10px;padding:3px 4px;width:65px}
@@ -126,3 +125,8 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 @media(max-width:1149px){.peak-view{margin-top:4px}.peak-view .metrics-compact{margin-top:2px}}
 @media(max-width:900px){.analysis-dashboard #peak-chart{height:170px}.peak-view{margin-top:2px}}
 @media(max-width:720px){.dataset-panel h2,.dataset-panel .current-recording,#load-status{grid-column:1/-1}.dataset-panel .sample-actions{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.dataset-panel .current-recording{margin:2px 0;padding-top:4px}.analysis-dashboard #peak-chart{height:160px}}
+
+/* The mean response needs less space than a recording-long event trajectory. */
+.evoked-row{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,7fr);gap:14px;min-width:0}
+.evoked-row>.card{margin:0;padding:4px 0 5px;min-width:0}
+@media(max-width:900px){.evoked-row{grid-template-columns:minmax(0,1fr);gap:4px}}

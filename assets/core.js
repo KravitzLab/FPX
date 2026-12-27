@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.11';
+const VERSION='0.1.12';
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{percentile:25}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
 const preset=(name)=>({name,steps:name==='FPViz legacy'?[step('bleach',{mode:'subtract'}),step('regress'),step('z'),step('filter')]:name==='Direct IRLS'?[step('filter'),step('regress',{method:'irls'}),step('dff'),step('z')]:[step('bleach'),step('filter'),step('regress',{method:name==='Double + IRLS'?'irls':'ols'}),step('dff'),step('z')]});
@@ -177,8 +177,20 @@ function eventTrials(rec,y,kind,pre=3,post=5){
  }
  return {rel,rows,events};
 }
-function epochs(rec,y,kind,pre=3,post=5){const {rel,rows}=eventTrials(rec,y,kind,pre,post),curve=average(rows,rel.length);if(!curve)return {rel,curve:null,n:0};
- const amps=rows.map(v=>mean(v.filter((_,i)=>rel[i]>=0&&rel[i]<=Math.min(1.5,post)))),mu=mean(amps),half=Math.floor(amps.length/2);return {rel,curve,n:rows.length,peak:max(curve.filter((_,i)=>rel[i]>=0)),mean:mu,effect:amps.length>1&&sd(amps)>0?mu/sd(amps):null,early:half?mean(amps.slice(0,half)):null,late:half?mean(amps.slice(-half)):null};
+// Signed trapezoidal area of the same baseline-subtracted event epoch.
+function postEventAUC(rel,row,post){
+ let auc=0;
+ for(let i=1;i<rel.length;i++){
+  const a=rel[i-1],b=rel[i],lo=Math.max(0,a),hi=Math.min(post,b);
+  if(hi<=lo)continue;
+  const slope=(row[i]-row[i-1])/(b-a),y0=row[i-1]+slope*(lo-a),y1=row[i-1]+slope*(hi-a);
+  auc+=(y0+y1)*(hi-lo)/2;
+ }
+ return auc;
+}
+function epochs(rec,y,kind,pre=3,post=5){const {rel,rows,events}=eventTrials(rec,y,kind,pre,post),curve=average(rows,rel.length);if(!curve)return {rel,curve:null,n:0,trials:[]};
+ const trials=rows.map((row,i)=>({time:events[i],auc:postEventAUC(rel,row,post)}));
+ const amps=rows.map(v=>mean(v.filter((_,i)=>rel[i]>=0&&rel[i]<=Math.min(1.5,post)))),mu=mean(amps),half=Math.floor(amps.length/2);return {rel,curve,n:rows.length,trials,peak:max(curve.filter((_,i)=>rel[i]>=0)),mean:mu,effect:amps.length>1&&sd(amps)>0?mu/sd(amps):null,early:half?mean(amps.slice(0,half)):null,late:half?mean(amps.slice(-half)):null};
 }
 function transientMetrics(rec,y,threshold=1.5,exclude=5){
  const s=sd(y);if(!(s>0))return {count:0,rate:0,prom:null,indices:[],shape:null};const avg=mean(y),z=y.map(v=>(v-avg)/s),all=Object.values(rec.events).flat().sort((a,b)=>a-b),pk=N.findPeaks(z,0,z.length,threshold);let idx=0,eligible=0;const good=new Uint8Array(z.length);

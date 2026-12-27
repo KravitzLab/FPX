@@ -192,9 +192,9 @@ function chart(id,series,opt={}){
  if(!s.length){ctx.textAlign='center';ctx.fillText(opt.empty||'Results update automatically',w/2,h/2);return;}
  const lo=opt.lo??Math.min(...s.map(a=>a.x[0])),hi=opt.hi??Math.max(...s.map(a=>a.x.at(-1)));
  const primary=s.filter(a=>!a.aux),aux=s.filter(a=>a.aux),dual=primary.length>0&&aux.length>0;
- const left=43,right=w-(dual?43:7),top=opt.title?19:8,bottom=h-20;
+ const left=43,right=w-(dual?43:(opt.rightPadding??7)),top=opt.title?19:8,bottom=h-20;
  function limits(arr){let min=Infinity,max=-Infinity;for(const a of arr)for(let i=bound(a.x,lo),end=bound(a.x,hi,true);i<end;i++)if(Number.isFinite(a.y[i])){min=Math.min(min,a.y[i]);max=Math.max(max,a.y[i]);}
-  if(!Number.isFinite(min))return null;const pad=(max-min||Math.max(Math.abs(max)*.01,1e-9))*.08;return [min-pad,max+pad];}
+  if(!Number.isFinite(min))return null;if(opt.zeroLine){min=Math.min(min,0);max=Math.max(max,0)}const pad=(max-min||Math.max(Math.abs(max)*.01,1e-9))*.08;return [min-pad,max+pad];}
  const lim=limits(primary.length?primary:aux),rawLim=dual?limits(aux):lim;if(!lim||!rawLim||right<=left)return;
  const X=x=>left+(x-lo)/Math.max(hi-lo,1e-9)*(right-left),Y=(y,l=lim)=>bottom-(y-l[0])/Math.max(l[1]-l[0],1e-15)*(bottom-top);
  const numLabel=a=>Math.abs(a)>=10000?a.toExponential(1):fmt(a,Math.abs(a)<1?2:1);
@@ -203,12 +203,13 @@ function chart(id,series,opt={}){
  ctx.textAlign='center';ctx.textBaseline='top';for(let i=0;i<=4;i++){const a=lo+(hi-lo)*i/4,b=X(a);ctx.beginPath();ctx.moveTo(b,top);ctx.lineTo(b,bottom);ctx.stroke();ctx.fillText(fmt(a,hi-lo<20?1:0),b,bottom+4);}
  if(opt.event&&lo<=0&&hi>=0){ctx.strokeStyle=color('--muted');ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(X(0),top);ctx.lineTo(X(0),bottom);ctx.stroke();ctx.setLineDash([]);}
  ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
+ if(opt.zeroLine){ctx.strokeStyle=color('--muted');ctx.globalAlpha=.55;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(left,Y(0));ctx.lineTo(right,Y(0));ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;}
  // Draw events behind traces; nearby events collapse to a single pixel to avoid overdraw.
  for(const active of [false,true]){const seen=new Set();ctx.strokeStyle=active?color('--warn'):color('--muted');ctx.fillStyle=ctx.strokeStyle;ctx.globalAlpha=active?.65:.25;ctx.lineWidth=.8;
   for(const marker of opt.markers||[]){if(marker.active!==active||marker.t<lo||marker.t>hi)continue;const x=X(marker.t),pixel=Math.round(x);if(seen.has(pixel))continue;seen.add(pixel);ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();ctx.beginPath();ctx.moveTo(x-3,top);ctx.lineTo(x+3,top);ctx.lineTo(x,top+5);ctx.fill();}
  }
  // Raw channels are faint and use their own AU axis; they never determine the processed scale.
- for(const a of [...aux,...primary]){ctx.globalAlpha=a.alpha??1;ctx.strokeStyle=a.color;ctx.lineWidth=a.width||1.25;ctx.beginPath();let started=false;const first=bound(a.x,lo),count=bound(a.x,hi,true),step=Math.max(1,Math.floor((count-first)/Math.max(1,(right-left)*2)));for(let i=first;i<count;i+=step){if(a.x[i]<lo||a.x[i]>hi||!Number.isFinite(a.y[i]))continue;let minv=a.y[i],maxv=a.y[i],mi=i,ma=i;for(let j=i+1;j<Math.min(count,i+step)&&a.x[j]<=hi;j++){if(a.y[j]<minv){minv=a.y[j];mi=j}if(a.y[j]>maxv){maxv=a.y[j];ma=j}}for(const j of mi===ma?[mi]:[mi,ma].sort((a,b)=>a-b)){const xx=X(a.x[j]),yy=Y(a.y[j],a.aux?rawLim:lim);if(started)ctx.lineTo(xx,yy);else{ctx.moveTo(xx,yy);started=true;}}}ctx.stroke();}
+ for(const a of [...aux,...primary]){ctx.globalAlpha=a.alpha??1;ctx.strokeStyle=a.color;ctx.lineWidth=a.width||1.25;ctx.beginPath();let started=false;const first=bound(a.x,lo),count=bound(a.x,hi,true),step=a.points?1:Math.max(1,Math.floor((count-first)/Math.max(1,(right-left)*2)));for(let i=first;i<count;i+=step){if(a.x[i]<lo||a.x[i]>hi||!Number.isFinite(a.y[i]))continue;let minv=a.y[i],maxv=a.y[i],mi=i,ma=i;for(let j=i+1;j<Math.min(count,i+step)&&a.x[j]<=hi;j++){if(a.y[j]<minv){minv=a.y[j];mi=j}if(a.y[j]>maxv){maxv=a.y[j];ma=j}}for(const j of mi===ma?[mi]:[mi,ma].sort((a,b)=>a-b)){const xx=X(a.x[j]),yy=Y(a.y[j],a.aux?rawLim:lim);if(started)ctx.lineTo(xx,yy);else{ctx.moveTo(xx,yy);started=true;}}}ctx.stroke();if(a.points){ctx.fillStyle=a.color;ctx.globalAlpha=1;ctx.beginPath();for(let i=first;i<count;i++){if(!Number.isFinite(a.y[i]))continue;const xx=X(a.x[i]),yy=Y(a.y[i]);ctx.moveTo(xx+2.5,yy);ctx.arc(xx,yy,2.5,0,2*Math.PI);}ctx.fill();}}
  ctx.restore();
 }
 function curves(list,field,kind){const rr=[];for(const w of runWorkflows){const q=list.filter(a=>a.workflowId===w.id).map(a=>field==='event'?a.metrics.event[kind]:a.metrics.peaks).filter(a=>a&&(field==='event'?a.curve:a.shape));if(!q.length)continue;const units=new Set(list.filter(a=>a.workflowId===w.id).map(a=>a.metrics.units));const arr=q[0].rel.map((_,i)=>q.reduce((s,a)=>s+(field==='event'?a.curve[i]:a.shape[i]),0)/q.length);rr.push({x:q[0].rel,y:arr,color:w.color,name:w.name,units:[...units].join('/')});}return rr;}
@@ -224,47 +225,18 @@ function renderTraces(){
  $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';
  $('export-trace').disabled=stale||!valid.length;$('chart-png').disabled=stale||!valid.length;
 }
-let heatmapCache=null;
-function renderTrialHeatmap(list,kind){
- const sel=$('heatmap-workflow'),old=sel.value,ids=new Set(list.filter(a=>a.metrics.event[kind]?.n).map(a=>a.workflowId));
- const choices=runWorkflows.filter(w=>ids.has(w.id));
- sel.innerHTML=choices.map(w=>'<option value="'+esc(w.id)+'">'+esc(w.name)+'</option>').join('');
- if(ids.has(old))sel.value=old;else if(ids.has(active))sel.value=active;
- sel.disabled=!choices.length;
- const entries=list.filter(a=>a.workflowId===sel.value&&a.metrics.event[kind]?.n),cfg=runCfg;
- const c=$('trial-heatmap'),rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(180,rect.width),h=Math.max(100,rect.height);
- c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
- const css=getComputedStyle(document.documentElement),bg=css.getPropertyValue('--bg').trim(),muted=css.getPropertyValue('--muted').trim(),note=$('heatmap-note');
- ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);ctx.fillStyle=muted;ctx.font='10px system-ui';
- if(!entries.length||!cfg){ctx.textAlign='center';ctx.fillText('No aligned trials',w/2,h/2);note.textContent='';return;}
- const units=new Set(entries.map(a=>a.metrics.units));
- if(units.size!==1){ctx.textAlign='center';ctx.fillText('Trials use different units',w/2,h/2);note.textContent='';return;}
- const unit=[...units][0];
- if(!heatmapCache||heatmapCache.kind!==kind||heatmapCache.cfg!==cfg||heatmapCache.entries.length!==entries.length||entries.some((a,i)=>a!==heatmapCache.entries[i])){
-  const groups=entries.map(a=>C.eventTrials(recordBy(a.recordId),a.out.y,kind,cfg.pre,cfg.post)).filter(g=>g.rows.length);
-  const total=groups.reduce((n,g)=>n+g.rows.length,0),display=[],breaks=[];let rel=null;
-  for(const g of groups){rel=g.rel;const count=Math.min(g.rows.length,Math.max(1,Math.round(150*g.rows.length/Math.max(total,1))));
-   for(let i=0;i<count;i++){const start=Math.floor(i*g.rows.length/count),end=Math.floor((i+1)*g.rows.length/count),row=new Float64Array(g.rel.length);
-    for(let j=start;j<end;j++)for(let k=0;k<row.length;k++)row[k]+=g.rows[j][k]/(end-start);display.push(row);}
-   breaks.push(display.length);
-  }
-  const cols=Math.min(240,rel?.length||1),rows=display.map(row=>Float64Array.from({length:cols},(_,i)=>{const start=Math.floor(i*row.length/cols),end=Math.floor((i+1)*row.length/cols);let sum=0;for(let k=start;k<end;k++)sum+=row[k];return sum/Math.max(1,end-start);}));
-  const abs=rows.flatMap(r=>Array.from(r,Math.abs)).sort((a,b)=>a-b),scale=Math.max(1e-12,abs[Math.floor(.98*(abs.length-1))]||0);
-  heatmapCache={entries,cfg,kind,total,rows,cols,breaks,rel,scale};
- }
- const {total,rows,cols,breaks,rel,scale}=heatmapCache;if(!rows.length){note.textContent='No complete trials';return;}
- const left=30,right=w-8,top=17,bottom=h-20,plotW=right-left,plotH=bottom-top;
- const light=document.documentElement.dataset.theme==='light',neutral=light?[237,237,233]:[41,46,58],negative=[90,129,214],positive=[235,172,83];
- const rgb=v=>{const p=Math.min(1,Math.abs(v)/scale),end=v<0?negative:positive;return neutral.map((c,i)=>Math.round(c+(end[i]-c)*p));};
- const image=document.createElement('canvas');image.width=cols;image.height=rows.length;const ic=image.getContext('2d'),data=ic.createImageData(cols,rows.length);
- for(let y=0;y<rows.length;y++)for(let x=0;x<cols;x++){const k=4*(y*cols+x),v=rgb(rows[y][x]);data.data[k]=v[0];data.data[k+1]=v[1];data.data[k+2]=v[2];data.data[k+3]=255;}
- ic.putImageData(data,0,0);ctx.imageSmoothingEnabled=false;ctx.drawImage(image,left,top,plotW,plotH);
- const zero=left+(0-rel[0])/(rel.at(-1)-rel[0])*plotW;ctx.strokeStyle=muted;ctx.lineWidth=.9;ctx.setLineDash([2,2]);ctx.beginPath();ctx.moveTo(zero,top);ctx.lineTo(zero,bottom);ctx.stroke();ctx.setLineDash([]);
- ctx.globalAlpha=.7;for(const b of breaks.slice(0,-1)){const y=top+b/rows.length*plotH;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();}ctx.globalAlpha=1;
- ctx.fillStyle=muted;ctx.textAlign='right';ctx.textBaseline='top';ctx.fillText('1',left-4,top);ctx.textBaseline='bottom';ctx.fillText(String(total),left-4,bottom);
- ctx.textAlign='center';ctx.textBaseline='top';for(const v of [rel[0],0,rel.at(-1)])ctx.fillText(fmt(v,1)+' s',left+(v-rel[0])/(rel.at(-1)-rel[0])*plotW,bottom+4);
- const grad=ctx.createLinearGradient(right-60,0,right,0);grad.addColorStop(0,'rgb('+negative.join(',')+')');grad.addColorStop(.5,'rgb('+neutral.join(',')+')');grad.addColorStop(1,'rgb('+positive.join(',')+')');ctx.fillStyle=grad;ctx.fillRect(right-60,4,60,5);ctx.fillStyle=muted;ctx.textAlign='right';ctx.fillText('±'+(scale<.01?scale.toPrecision(2):fmt(scale,2))+' '+unit,right-64,0);ctx.textAlign='left';ctx.fillText('Trial',left,0);
- note.textContent=total+' trials'+(rows.length<total?' · '+rows.length+' averaged rows':'')+(entries.length>1?' · grouped by recording':'')+' · per-workflow 98th percentile color limit';
+function renderEventAUC(list,kind){
+ const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).filter(({run})=>run?.metrics.event[kind]?.trials?.length);
+ const units=new Set(rows.map(({run})=>run.metrics.units)),mixed=units.size>1,post=runCfg?.post??5;
+ const series=rows.map(({w,run})=>{
+  const trials=run.metrics.event[kind].trials.slice().sort((a,b)=>a.time-b.time);
+  return {name:w.name,x:trials.map(t=>t.time/60),y:trials.map(t=>t.auc),color:w.color,points:true,width:1.2,alpha:.9};
+ });
+ const end=(currentRec()?.t.at(-1)||0)/60;
+ chart('auc-chart',mixed?[]:series,{lo:0,hi:end,zeroLine:true,rightPadding:20,title:units.size===1?'AUC ('+[...units][0]+'·s) · recording time (min)':'Recording time (min)',empty:mixed?'Use workflows with the same output units':'No complete events'});
+ const n=rows[0]?.run.metrics.event[kind].trials.length;
+ $('auc-count').textContent=n&&!mixed?n+' events':'';
+ $('auc-note').textContent=mixed?'Mixed units cannot be compared directly.':n?'Signed area · 0–'+post+' s after event · baseline-subtracted':'';
 }
 function renderPeakMetrics(list){
  const labels=['Workflow','n','/min','Prom. SD'];
@@ -273,10 +245,9 @@ function renderPeakMetrics(list){
  for(const [i,tr] of Array.from($('peak-metrics').querySelectorAll('tbody tr')).entries())tr.firstElementChild.style.color=rows[i].w.color;
 }
 function renderPlots(){renderTraces();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
- const list=valid,kind=$('event-type').value,ev=curves(list,'event',kind),pk=curves(list,'peak');const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,title:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});renderPeakMetrics(list);chart('peak-chart',pk,{event:true,title:'Mean transient (SD)'});renderTrialHeatmap(list,kind);
+ const list=valid,kind=$('event-type').value,ev=curves(list,'event',kind),pk=curves(list,'peak');const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,title:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});renderPeakMetrics(list);chart('peak-chart',pk,{event:true,title:'Mean transient (SD)'});renderEventAUC(list,kind);
  $('event-note').textContent=(eu.size>1?'Mixed units cannot be averaged. ':'')+'Baseline-subtracted.';$('export-trace').disabled=stale||!valid.length;$('chart-png').disabled=stale||!valid.length;
 }
-$('heatmap-workflow').onchange=renderPlots;
 function meanValid(a){a=a.filter(Number.isFinite);return a.length?C.mean(a):null;}
 function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late];}
 const columns=['Events','Evoked peak','Evoked effect','Early response','Late response','Peaks/min','Prom. SD','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained'];

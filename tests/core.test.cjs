@@ -70,15 +70,20 @@ console.log('Core, import, sample and pipeline tests passed.');
  console.log('Separate filter timeline and sandbox insertion tests passed.');
 }
 
-// Heatmap rows use exactly the same windows, interpolation and baseline
+// Individual AUC values use exactly the same windows, interpolation and baseline
 // subtraction as the event-aligned average (not a second normalization).
 {
  const rec=C.synthetic({duration:120,rate:20},91),out=C.run(rec,C.preset('Double + OLS')),x=C.eventTrials(rec,out.y,'Cue',3,5),m=C.epochs(rec,out.y,'Cue',3,5);
- assert.equal(x.rows.length,m.n);assert.equal(x.events.length,m.n);assert.deepEqual(x.rel,m.rel);
+ assert.equal(x.rows.length,m.n);assert.equal(x.events.length,m.n);assert.deepEqual(m.trials.map(v=>v.time),x.events);assert.deepEqual(x.rel,m.rel);
  for(let j=0;j<x.rel.length;j++)assert(Math.abs(x.rows.reduce((v,row)=>v+row[j]/x.rows.length,0)-m.curve[j])<1e-10);
  const edge={...rec,events:{Cue:[0,12,rec.t.at(-1)]}};assert.deepEqual(C.eventTrials(edge,out.y,'Cue',3,5).events,[12]);
  assert.equal(C.eventTrials(rec,out.y,'missing',3,5).rows.length,0);
- console.log('Evoked trial heatmap consistency tests passed.');
+ const meanAUC=C.mean(m.trials.map(v=>v.auc));let area=0;for(let j=1;j<m.rel.length;j++)if(m.rel[j-1]>=0)area+=(m.curve[j-1]+m.curve[j])*(m.rel[j]-m.rel[j-1])/2;
+ assert(Math.abs(meanAUC-area)<1e-9);
+ assert.deepEqual(C.epochs(edge,out.y,'Cue',3,5).trials.map(t=>t.time),[12]);assert.deepEqual(C.epochs(rec,out.y,'missing',3,5).trials,[]);
+ const t=C.range(0,50,.05),y=t.map(v=>v>=10&&v<=15?3+2*(v-10):v>=30&&v<=35?3-(v-30):3),fixture={t,events:{test:[0,10,30,50]}};
+ const exact=C.epochs(fixture,y,'test',3,5);assert.equal(exact.n,2);assert.deepEqual(exact.trials.map(v=>v.time),[10,30]);assert(Math.abs(exact.trials[0].auc-25)<1e-9);assert(Math.abs(exact.trials[1].auc+12.5)<1e-9);
+ console.log('Evoked trial AUC, signed area, edge exclusion and alignment tests passed.');
 }
 
 // The unified editor supplies disabled placeholders while preserving execution.
