@@ -44,3 +44,28 @@ console.log('Core, import, sample and pipeline tests passed.');
  assert.deepEqual(C.allowedPositions(disabled,0),[0,1]);
  console.log('Workflow sandbox order, dependency and filter-placement tests passed.');
 }
+
+// Filter gaps are a representation of the same flat execution order.
+{
+ for(const name of ['FPViz legacy','Double + OLS','Double + IRLS','Direct IRLS']){
+  const steps=C.preset(name).steps,{main,slots,groups}=C.workflowLayout(steps);
+  const combined=slots.flatMap((filters,gap)=>[...filters,...(gap<main.length?[main[gap]]:[])]);
+  assert.deepEqual(combined,steps.map((_,i)=>i));assert.equal(groups.length,3);
+  for(let gap=0;gap<slots.length;gap++){
+   const at=C.filterGapInsertion(steps,gap),next=steps.slice();next.splice(at,0,C.step('filter'));
+   assert.equal(C.orderError(next),'');assert.equal(C.workflowLayout(next).slots[gap].length,slots[gap].length+1);
+  }
+  for(const g of groups)for(const type of Object.keys(C.defaults)){
+   const at=C.stageInsertion(steps,g,type);
+   if(at>=0){assert(C.phaseTypes[g.phase].includes(type));const next=steps.slice();next.splice(at,0,C.step(type));assert.equal(C.orderError(next),'');}
+  }
+ }
+ const steps=[C.step('bleach'),C.step('filter'),C.step('bleach',{model:'single'}),C.step('filter'),C.step('regress'),C.step('dff'),C.step('z'),C.step('filter')];
+ const {groups,slots}=C.workflowLayout(steps);assert.deepEqual(slots, [[],[1],[3],[],[],[7]]);
+ assert.deepEqual(C.groupPositions(steps,groups[0].indices,0),[0,1]);
+ const swapped=C.reorderedGroup(steps,groups[0].indices,0,1);assert.equal(swapped[0].params.model,'single');assert.strictEqual(swapped[1],steps[1]);assert.strictEqual(swapped[3],steps[3]);assert.equal(C.orderError(swapped),'');
+ assert.deepEqual(C.groupPositions(steps,groups[2].indices,0),[0]);
+ const filtersOnly=[C.step('filter')];assert.equal(C.workflowLayout(filtersOnly).groups.length,3);assert.equal(C.filterGapInsertion(filtersOnly,0),1);
+ for(let from of [1,3,7])for(let to of C.allowedPositions(steps,from)){const next=C.movedSteps(steps,from,to);assert.equal(C.orderError(next),'');assert.deepEqual(next.filter(s=>s.type!=='filter'),steps.filter(s=>s.type!=='filter'));}
+ console.log('Separate filter timeline and sandbox insertion tests passed.');
+}

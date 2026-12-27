@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.5';
+const VERSION='0.1.6';
 const defaults={bleach:{model:'double',mode:'divide',start:0,end:0},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{percentile:25,start:0,end:0}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
 const preset=(name)=>({name,steps:name==='FPViz legacy'?[step('bleach',{mode:'subtract'}),step('regress'),step('z'),step('filter')]:name==='Direct IRLS'?[step('filter'),step('regress',{method:'irls'}),step('dff'),step('z')]:[step('bleach'),step('filter'),step('regress',{method:name==='Double + IRLS'?'irls':'ols'}),step('dff'),step('z')]});
@@ -38,6 +38,46 @@ function allowedPositions(steps,from){
  return positions;
 }
 function insertionPositions(steps,step){const out=[];for(let i=0;i<=steps.length;i++){const next=steps.slice();next.splice(i,0,step);if(orderError(next))continue;const rank=stageRank[step.type];if(rank!==undefined&&next.some((s,j)=>j!==i&&stageRank[s.type]!==undefined&&(j<i?stageRank[s.type]>rank:stageRank[s.type]<rank)))continue;out.push(i);}return out;}
+// View the same flat execution order as processing groups and filter gaps.
+const phaseTypes=[['bleach'],['regress'],['dff','z']];
+function workflowLayout(steps){
+ const main=[],slots=[[]],groups=[];
+ for(let i=0;i<steps.length;i++){
+  const type=steps[i].type;
+  if(type==='filter'){slots.at(-1).push(i);continue;}
+  const phase=phaseTypes.findIndex(types=>types.includes(type));
+  main.push(i);slots.push([]);
+  if(groups.at(-1)?.phase!==phase)groups.push({phase,indices:[]});
+  groups.at(-1).indices.push(i);
+ }
+ // Keep an empty sandbox available, without rearranging imported steps.
+ for(let phase=0;phase<phaseTypes.length;phase++)if(!groups.some(g=>g.phase===phase)){
+  const pos=groups.findIndex(g=>g.phase>phase);groups.splice(pos<0?groups.length:pos,0,{phase,indices:[]});
+ }
+ return {main,slots,groups};
+}
+function stageInsertion(steps,group,type){
+ if(!phaseTypes[group.phase]?.includes(type))return -1;
+ const valid=insertionPositions(steps,step(type));
+ const ids=group.indices;
+ if(!ids.length)return valid.at(-1)??-1;
+ // A phase with more than one run (e.g. imported disabled tiles) stays local.
+ const layout=workflowLayout(steps),first=layout.main.indexOf(ids[0]),last=layout.main.indexOf(ids.at(-1));
+ const lower=first>0?layout.main[first-1]+1:0,upper=layout.main[last+1]??steps.length;
+ return valid.filter(i=>i>=lower&&i<=upper).at(-1)??-1;
+}
+function filterGapInsertion(steps,gap){
+ const {main}=workflowLayout(steps);return Number.isInteger(gap)&&gap>=0&&gap<=main.length?(main[gap]??steps.length):-1;
+}
+function reorderedGroup(steps,indices,from,to){
+ const ordered=movedSteps(indices,from,to),next=steps.slice();
+ indices.forEach((i,j)=>next[i]=steps[ordered[j]]);
+ return next;
+}
+function groupPositions(steps,indices,from){
+ const index=indices[from],valid=allowedPositions(steps,index);
+ return indices.map((i,j)=>j).filter(j=>valid.includes(indices[j])&&!orderError(reorderedGroup(steps,indices,from,j)));
+}
 function validateWorkflow(w){
  if(!w||typeof w.name!=='string'||!Array.isArray(w.steps)||!w.steps.length||w.steps.length>25)throw Error('Invalid workflow');
  let single=false,fit=false,physical=false,normalized=false;
@@ -133,5 +173,5 @@ function synthetic(opts={},seed=42){
  for(let i=0;i<n;i++){const q=t[i]/p.duration,fy=(1+p.bleach*(.7*Math.exp(-t[i]/110)+.3*Math.exp(-t[i]/10)))*(1-p.degrade*q),fx=.8*(1+p.bleach*(.7*Math.exp(-t[i]/(110*(1-p.mismatch*.7)))+.3*Math.exp(-t[i]/(10*(1+p.mismatch*2)))))*(1-p.degrade*q*.5);x[i]=fx*(1+move[i])+p.noise*gaussian();y[i]=fy*(1+truth[i])*(1+move[i]*(1+p.degrade*q))+p.noise*(1+p.degrade*q)*gaussian();}
  return {name:'Synthetic '+seed,t,y,x,rate:r,events:{Cue:ev},truth,truthEvents:{evoked:ev,spontaneous:sp},source:'synthetic',config:p};
 }
-const api={VERSION,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,run,analyze,synthetic,epochs,transientMetrics,recovery,range,med,sd,mean,filt,irls};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
+const api={VERSION,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,run,analyze,synthetic,epochs,transientMetrics,recovery,range,med,sd,mean,filt,irls};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);

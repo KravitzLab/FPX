@@ -11,28 +11,45 @@ const stepNames={bleach:'Bleaching',filter:'Filter',regress:'Regression',dff:'Δ
 function structuralEdit(steps){const error=C.orderError(steps);if(error){$('workflow-validation').textContent=error;return false;}wf().steps=steps;renderWorkflows();changed();return true;}
 function toggleCandidate(i){return wf().steps.map((s,j)=>j===i?{...s,enabled:!s.enabled}:s);}
 function removalCandidate(i){return wf().steps.filter((_,j)=>i!==j);}
-function stageLabels(){
- const strip=$('steps'),steps=wf().steps,groups=document.createDocumentFragment();let phase=0,start=0,lastPhase=-1;
- const names=['Raw channels','Reference correction','Output'];
- function add(end){
-  if(lastPhase<0)return;
-  const group=document.createElement('div');group.className='stage-shade';group.dataset.stage=names[lastPhase];group.textContent=names[lastPhase];
-  group.style.setProperty('--stage-start',start);group.style.setProperty('--stage-span',end-start);groups.append(group);
- }
- for(let i=0;i<steps.length;i++){
-  const s=steps[i];if(s.type==='regress')phase=Math.max(phase,1);if(s.type==='dff'||s.type==='z')phase=2;
-  if(phase!==lastPhase){add(i);start=i;lastPhase=phase;}
- }
- add(steps.length);strip.prepend(groups);
+const stageNames=['Raw channels','Reference correction','Output'];
+function addAt(type,at){if(at<0)return;const next=wf().steps.slice();next.splice(at,0,C.step(type));structuralEdit(next);}
+function stageAdd(group,gi){
+ const choices=C.phaseTypes[group.phase].map(type=>[type,C.stageInsertion(wf().steps,group,type)]).filter(([,at])=>at>=0);
+ const title='Add step in '+stageNames[group.phase];
+ if(choices.length<=1)return '<button class="stage-add" data-group="'+gi+'" data-add="'+(choices[0]?.[0]||'')+'" aria-label="'+(choices.length?'Add '+stepNames[choices[0][0]]+' in '+stageNames[group.phase]:title)+'" title="'+(choices.length?'Add '+stepNames[choices[0][0]]:'No additional valid steps')+'" '+(choices.length?'':'disabled')+'>+</button>';
+ return '<select class="stage-add" data-group="'+gi+'" aria-label="'+title+'" title="'+title+'"><option value="">+</option>'+choices.map(([type])=>'<option value="'+type+'">'+stepNames[type]+'</option>').join('')+'</select>';
 }
+function gapNames(steps,main){
+ const counts={};const labels=main.map(i=>{const t=steps[i].type,n=(counts[t]||0)+1;counts[t]=n;return stepNames[t]+(main.filter(j=>steps[j].type===t).length>1?' '+n:'');});
+ return ['Raw input',...labels.map(x=>'After '+x)];
+}
+function filterPlacement(i){
+ const steps=wf().steps,remaining=steps.filter((_,j)=>j!==i),{main,slots}=C.workflowLayout(remaining),names=gapNames(remaining,main);
+ const allowed=C.allowedPositions(steps,i);
+ const choices=[];
+ slots.forEach((filters,gap)=>{
+  const end=C.filterGapInsertion(remaining,gap);
+  for(let at=end-filters.length;at<=end;at++)if(allowed.includes(at)&&at!==i){
+   const label=names[gap]+(filters.length?' · '+(at===end?'last':'before filter '+(at-end+filters.length+1)):'');
+   choices.push('<option value="'+at+'">'+esc(label)+'</option>');
+  }
+ });
+ return '<select class="filter-position" aria-label="Filter execution position" title="Move this filter to a different point in the workflow" '+(choices.length?'':'disabled')+'><option value="">Move…</option>'+choices.join('')+'</select>';
+}
+function tileHTML(s,i){
+ return '<div class="step step-'+s.type+' '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><div class="step-title">'+(s.type==='filter'?'':'<span class="handle" role="button" title="Drag to reorder">⠿</span>')+'<strong>'+stepNames[s.type]+'</strong>'+(s.type==='filter'?filterPlacement(i):'')+'<div class="step-actions"><button data-toggle title="'+(s.enabled?'Disable':'Enable')+'" aria-label="'+(s.enabled?'Disable':'Enable')+' step">'+(s.enabled?'✓':'○')+'</button><button data-remove title="Remove step" aria-label="Remove step">×</button></div></div>'+controls(s)+'</div>';
+}
+function groupIndices(tile){return Array.from(tile.parentElement.querySelectorAll(':scope > .step')).map(n=>+n.dataset.i);}
 function setStepControls(tile,i){
- const allowed=C.allowedPositions(wf().steps,i),movable=allowed.some(j=>j!==i);
- tile.classList.toggle('locked',!movable);
  const handle=tile.querySelector('.handle');
- handle.title=movable?'Drag or use ← / → within the permitted area':'Fixed by processing dependencies';
- handle.tabIndex=movable?0:-1;handle.setAttribute('aria-disabled',String(!movable));
- handle.setAttribute('aria-label',stepNames[wf().steps[i].type]+(movable?': reorder with left or right arrow keys':': fixed position'));
- handle.onkeydown=e=>{if(!movable||!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();move(i,i+(e.key==='ArrowLeft'?-1:1));};
+ if(handle){
+  const ids=groupIndices(tile),from=ids.indexOf(i),allowed=C.groupPositions(wf().steps,ids,from),movable=allowed.some(j=>j!==from);
+  tile.classList.toggle('locked',!movable);
+  handle.title=movable?'Drag or use ← / → within this sandbox':'Fixed within this sandbox';
+  handle.tabIndex=movable?0:-1;handle.setAttribute('aria-disabled',String(!movable));
+  handle.setAttribute('aria-label',stepNames[wf().steps[i].type]+(movable?': reorder with left or right arrow keys':': fixed position'));
+  handle.onkeydown=e=>{if(!movable||!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const target=e.key==='ArrowLeft'?allowed.filter(j=>j<from).at(-1):allowed.find(j=>j>from);if(target!==undefined&&structuralEdit(C.reorderedGroup(wf().steps,ids,from,target)))$('steps').querySelector('.step[data-i="'+ids[target]+'"] .handle')?.focus();};
+ }
  const toggle=tile.querySelector('[data-toggle]'),remove=tile.querySelector('[data-remove]');
  const toggleError=C.orderError(toggleCandidate(i)),removeError=C.orderError(removalCandidate(i));
  toggle.disabled=!!toggleError;remove.disabled=!!removeError;
@@ -52,16 +69,29 @@ function renderWorkflows(){
  $('workflow-list').querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{active=b.dataset.edit;renderWorkflows();changed()});
  $('workflow-list').querySelectorAll('[data-select]').forEach(b=>b.onchange=()=>{workflows.find(w=>w.id===b.dataset.select).selected=b.checked;changed()});
  $('workflow-name').value=wf().name;
- $('steps').innerHTML=wf().steps.map((s,i)=>'<div class="step step-'+s.type+' '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><div class="step-title"><span class="handle" role="button" title="Drag to reorder">⠿</span><strong>'+stepNames[s.type]+'</strong><div class="step-actions"><button data-toggle title="'+(s.enabled?'Disable':'Enable')+'" aria-label="'+(s.enabled?'Disable':'Enable')+' step">'+(s.enabled?'✓':'○')+'</button><button data-remove title="Remove step" aria-label="Remove step">×</button></div></div>'+controls(s)+'</div>').join('');
- $('steps').querySelectorAll('.step').forEach(tile=>{const i=+tile.dataset.i;tile.querySelectorAll('[data-param]').forEach(el=>{const update=()=>{if(el.type==='number'&&!validNumber(el)){queueComparison();return;}wf().steps[i].params[el.dataset.param]=el.type==='number'?Number(el.value):el.value;if(['method','mode'].includes(el.dataset.param))renderWorkflows();changed()};if(el.type==='number')el.oninput=update;else el.onchange=update;});tile.querySelector('[data-toggle]').onclick=()=>structuralEdit(toggleCandidate(i));tile.querySelector('[data-remove]').onclick=()=>structuralEdit(removalCandidate(i));tile.querySelector('.step-title').onpointerdown=e=>beginStepDrag(e,tile);setStepControls(tile,i);});
- stageLabels();for(const option of $('add-step').options){if(option.value)option.disabled=!C.insertionPositions(wf().steps,C.step(option.value)).length;}
+ const steps=wf().steps,{main,slots,groups}=C.workflowLayout(steps),names=gapNames(steps,main);
+ const mainScroll=$('steps').scrollLeft,filterScroll=$('filter-rail').scrollLeft;
+ $('steps').innerHTML=groups.map((g,gi)=>'<section class="stage-shade" data-stage="'+stageNames[g.phase]+'"><div class="stage-header"><span>'+stageNames[g.phase]+'</span>'+stageAdd(g,gi)+'</div><div class="stage-tiles">'+g.indices.map(i=>tileHTML(steps[i],i)).join('')+'</div></section>').join('');
+ $('filter-rail').innerHTML=slots.map((ids,gap)=>'<section class="filter-slot '+(ids.length?'has-filter':'')+'" data-gap="'+gap+'"><div class="filter-slot-heading"><span>'+esc(names[gap])+'</span><button class="stage-add filter-add" data-gap-add="'+gap+'" aria-label="Add filter '+esc(names[gap])+'" title="Add filter '+esc(names[gap])+'" '+(steps.length>=25?'disabled':'')+'>+</button></div><div class="filter-tiles">'+ids.map(i=>tileHTML(steps[i],i)).join('')+'</div></section>').join('');
+ $('steps').querySelectorAll('[data-group]').forEach(el=>{const add=type=>{if(type)addAt(type,C.stageInsertion(wf().steps,groups[+el.dataset.group],type));};if(el.tagName==='SELECT')el.onchange=()=>add(el.value);else el.onclick=()=>add(el.dataset.add);});
+ $('filter-rail').querySelectorAll('[data-gap-add]').forEach(el=>el.onclick=()=>addAt('filter',C.filterGapInsertion(wf().steps,+el.dataset.gapAdd)));
+ $('workflow-editor').querySelectorAll('.step').forEach(tile=>{
+  const i=+tile.dataset.i;
+  tile.querySelectorAll('[data-param]').forEach(el=>{const update=()=>{if(el.type==='number'&&!validNumber(el)){queueComparison();return;}wf().steps[i].params[el.dataset.param]=el.type==='number'?Number(el.value):el.value;if(['method','mode'].includes(el.dataset.param))renderWorkflows();changed()};if(el.type==='number')el.oninput=update;else el.onchange=update;});
+  tile.querySelector('[data-toggle]').onclick=()=>structuralEdit(toggleCandidate(i));tile.querySelector('[data-remove]').onclick=()=>structuralEdit(removalCandidate(i));
+  const placement=tile.querySelector('.filter-position');
+  if(placement)placement.onchange=()=>{if(placement.value==='')return;const pos=+placement.value;if(C.allowedPositions(wf().steps,i).includes(pos))structuralEdit(C.movedSteps(wf().steps,i,pos));};
+  else tile.querySelector('.step-title').onpointerdown=e=>beginStepDrag(e,tile);
+  setStepControls(tile,i);
+ });
+ $('steps').scrollLeft=mainScroll;$('filter-rail').scrollLeft=filterScroll;
  $('delete-workflow').disabled=workflows.length<2;validate();
 }
 // Pointer-based sortable strip: a floating copy follows the pointer while siblings
 // move into their new positions. Commit the model only when the gesture ends.
 function beginStepDrag(e,tile){
  if(e.button!==0||!e.isPrimary||e.target.closest('button'))return;
- const strip=$('steps'),original=Array.from(strip.querySelectorAll(":scope > .step")),initial=tile.getBoundingClientRect(),pointer=e.pointerId,from=+tile.dataset.i,allowed=C.allowedPositions(wf().steps,from);
+ const scroller=$('steps'),strip=tile.parentElement,original=Array.from(strip.querySelectorAll(':scope > .step')),indices=original.map(n=>+n.dataset.i),initial=tile.getBoundingClientRect(),pointer=e.pointerId,from=original.indexOf(tile),allowed=C.groupPositions(wf().steps,indices,from);
  if(!allowed.some(i=>i!==from))return;
  const baseOffsets=original.map(n=>n.offsetLeft),minIndex=Math.min(...allowed),maxIndex=Math.max(...allowed),minLeft=baseOffsets[minIndex],maxLeft=baseOffsets[maxIndex];
  const startX=e.clientX,startY=e.clientY,offsetX=startX-initial.left,offsetY=startY-initial.top;
@@ -70,14 +100,15 @@ function beginStepDrag(e,tile){
  e.preventDefault();
  function place(){
   if(!ghost)return;
-  const bounds=strip.getBoundingClientRect();
+  const viewport=scroller.getBoundingClientRect();
   const edge=35;
-  if(lastX>bounds.right-edge&&lastX<bounds.right+edge)strip.scrollLeft+=12;
-  else if(lastX<bounds.left+edge&&lastX>bounds.left-edge)strip.scrollLeft-=12;
+  if(lastX>viewport.right-edge&&lastX<viewport.right+edge)scroller.scrollLeft+=12;
+  else if(lastX<viewport.left+edge&&lastX>viewport.left-edge)scroller.scrollLeft-=12;
+  const bounds=strip.getBoundingClientRect();
   const list=Array.from(strip.querySelectorAll(":scope > .step")).filter(n=>n!==tile);
   // offsetLeft gives the actual layout position rather than an animated visual position.
-  const x=lastX-bounds.left+strip.scrollLeft;
-  const left=Math.min(maxLeft,Math.max(minLeft,x-offsetX)),screenLeft=bounds.left+left-strip.scrollLeft;
+  const x=lastX-bounds.left;
+  const left=Math.min(maxLeft,Math.max(minLeft,x-offsetX)),screenLeft=bounds.left+left;
   ghost.style.transform='translate3d('+screenLeft+'px,'+initial.top+'px,0)'+(reduced?'':' rotate(1deg)');
   strip.style.setProperty('--sandbox-left',minLeft+'px');strip.style.setProperty('--sandbox-width',(maxLeft-minLeft+initial.width)+'px');
   const proposed=list.findIndex(n=>x<n.offsetLeft+n.offsetWidth/2),desired=proposed<0?list.length:proposed;
@@ -107,16 +138,14 @@ function beginStepDrag(e,tile){
   if(!ghost)return;
   ghost.remove();document.body.classList.remove('sorting');strip.classList.remove('sandbox-active');tile.classList.remove('step-placeholder');
   if(cancelled)original.forEach(n=>strip.append(n));
-  else{const order=Array.from(strip.querySelectorAll(":scope > .step")).map(n=>+n.dataset.i),candidate=order.map(i=>wf().steps[i]);if(allowed.includes(order.indexOf(from))&&!C.orderError(candidate))wf().steps=candidate;else cancelled=true;}
-  const scroll=strip.scrollLeft;renderWorkflows();strip.scrollLeft=scroll;if(!cancelled)changed();
+  else{const to=Array.from(strip.querySelectorAll(':scope > .step')).indexOf(tile),candidate=C.reorderedGroup(wf().steps,indices,from,to);if(allowed.includes(to)&&!C.orderError(candidate))wf().steps=candidate;else cancelled=true;}
+  renderWorkflows();if(!cancelled)changed();
  }
  const up=ev=>finish(ev),abort=ev=>finish(ev,true),key=ev=>{if(ev.key==='Escape')finish(null,true)};
  document.addEventListener('pointermove',update,{passive:false});document.addEventListener('pointerup',up);document.addEventListener('pointercancel',abort);document.addEventListener('keydown',key);window.addEventListener('blur',abort);
 }
-function move(i,j){const allowed=C.allowedPositions(wf().steps,i),dir=Math.sign(j-i);const target=dir<0?allowed.filter(k=>k<i).at(-1):allowed.find(k=>k>i);if(target===undefined)return;if(structuralEdit(C.movedSteps(wf().steps,i,target)))$('steps').querySelector('.step[data-i="'+target+'"] .handle')?.focus();}
-function validate(){let errs=[];for(const w of workflows.filter(w=>w.selected||w.id===active))try{C.validateWorkflow(w)}catch(e){errs.push(w.name+': '+e.message);}const el=$('workflow-validation');el.textContent=errs.length?errs.join(' · '):'Drag within valid stages · filters can move between stages · saved locally.';el.style.color=errs.length?'var(--danger)':'';}
+function validate(){let errs=[];for(const w of workflows.filter(w=>w.selected||w.id===active))try{C.validateWorkflow(w)}catch(e){errs.push(w.name+': '+e.message);}const el=$('workflow-validation');el.textContent=errs.length?errs.join(' · '):'Drag within sandboxes · choose a filter position below · saved locally.';el.style.color=errs.length?'var(--danger)':'';}
 $('workflow-name').onchange=()=>{wf().name=$('workflow-name').value.trim()||'Untitled';renderWorkflows();changed()};
-$('add-step').onchange=()=>{const k=$('add-step').value;if(k){const step=C.step(k),positions=C.insertionPositions(wf().steps,step);$('add-step').value='';if(!positions.length)return;const next=wf().steps.slice();next.splice(positions.at(-1),0,step);structuralEdit(next);}};
 $('new-workflow').onclick=()=>{const w={...C.preset('Double + OLS'),name:'Workflow '+(workflows.length+1),id:uid(),selected:true,color:palette[workflows.length%palette.length]};workflows.push(w);active=w.id;renderWorkflows();changed()};
 $('duplicate-workflow').onclick=()=>{const w={...clone(wf()),id:uid(),name:wf().name+' copy',color:palette[workflows.length%palette.length],selected:true};workflows.push(w);active=w.id;renderWorkflows();changed()};
 $('delete-workflow').onclick=()=>{if(workflows.length>1){workflows=workflows.filter(w=>w.id!==active);active=workflows[0].id;renderWorkflows();changed()}};
@@ -155,7 +184,7 @@ const pairKey=(r,w,cfg)=>JSON.stringify([r.id,w.id,w.steps,cfg]);
 function getPlan(){
  const selectedRecords=records.filter(r=>r.selected),selectedWorkflows=clone(workflows.filter(w=>w.selected));
  if(!selectedRecords.length||!selectedWorkflows.length)return null;
- if(wf().selected&&Array.from($('steps').querySelectorAll('input[type=number]')).some(el=>!validNumber(el)))throw Error('Enter a valid processing parameter');
+ if(wf().selected&&Array.from($('workflow-editor').querySelectorAll('input[type=number]')).some(el=>!validNumber(el)))throw Error('Enter a valid processing parameter');
  selectedWorkflows.forEach(C.validateWorkflow);
  const cfg=getCfg(),key=JSON.stringify([selectedRecords.map(r=>r.id),selectedWorkflows,cfg]);
  return {records:selectedRecords,workflows:selectedWorkflows,cfg,key};
