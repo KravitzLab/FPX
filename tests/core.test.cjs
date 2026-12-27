@@ -80,7 +80,7 @@ console.log('Core, import, sample and pipeline tests passed.');
  for(let j=0;j<x.rel.length;j++)assert(Math.abs(x.rows.reduce((v,row)=>v+row[j]/x.rows.length,0)-m.curve[j])<1e-10);
  const edge={...rec,events:{Cue:[0,12,rec.t.at(-1)]}};assert.deepEqual(C.eventTrials(edge,out.y,'Cue',3,5).events,[12]);
  assert.equal(C.eventTrials(rec,out.y,'missing',3,5).rows.length,0);
- const meanAUC=C.mean(m.trials.map(v=>v.auc));let area=0;for(let j=1;j<m.rel.length;j++)if(m.rel[j-1]>=0)area+=(m.curve[j-1]+m.curve[j])*(m.rel[j]-m.rel[j-1])/2;
+ const meanAUC=C.mean(m.trials.map(v=>v.auc));assert.equal(m.meanAUC,meanAUC);let area=0;for(let j=1;j<m.rel.length;j++)if(m.rel[j-1]>=0)area+=(m.curve[j-1]+m.curve[j])*(m.rel[j]-m.rel[j-1])/2;
  assert(Math.abs(meanAUC-area)<1e-9);
  assert.deepEqual(C.epochs(edge,out.y,'Cue',3,5).trials.map(t=>t.time),[12]);assert.deepEqual(C.epochs(rec,out.y,'missing',3,5).trials,[]);
  const t=C.range(0,50,.05),y=t.map(v=>v>=10&&v<=15?3+2*(v-10):v>=30&&v<=35?3-(v-30):3),fixture={t,events:{test:[0,10,30,50]}};

@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.45';
+const VERSION='0.1.46';
 const QC=typeof module!=='undefined'?require('./fpviz-qc.js'):root.FPVizEngine;
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{mode:'percentile',percentile:25}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
@@ -221,7 +221,7 @@ function eventStability(trials=[]){
 }
 function epochs(rec,y,kind,pre=3,post=5){const {rel,rows,events}=eventTrials(rec,y,kind,pre,post),curve=average(rows,rel.length);if(!curve)return {rel,curve:null,n:0,trials:[],stability:eventStability()};
  const trials=rows.map((row,i)=>({time:events[i],auc:postEventAUC(rel,row,post),peak:max(row.filter((_,j)=>rel[j]>=0&&rel[j]<=post))}));
- const amps=rows.map(v=>mean(v.filter((_,i)=>rel[i]>=0&&rel[i]<=Math.min(1.5,post)))),mu=mean(amps),half=Math.floor(amps.length/2);return {rel,curve,n:rows.length,trials,stability:eventStability(trials),peak:max(curve.filter((_,i)=>rel[i]>=0)),mean:mu,effect:amps.length>1&&sd(amps)>0?mu/sd(amps):null,early:half?mean(amps.slice(0,half)):null,late:half?mean(amps.slice(-half)):null};
+ const amps=rows.map(v=>mean(v.filter((_,i)=>rel[i]>=0&&rel[i]<=Math.min(1.5,post)))),mu=mean(amps),half=Math.floor(amps.length/2);return {rel,curve,n:rows.length,trials,meanAUC:mean(trials.map(t=>t.auc)),stability:eventStability(trials),peak:max(curve.filter((_,i)=>rel[i]>=0)),mean:mu,effect:amps.length>1&&sd(amps)>0?mu/sd(amps):null,early:half?mean(amps.slice(0,half)):null,late:half?mean(amps.slice(-half)):null};
 }
 // Half-height times of the displayed peak-aligned mean, using FPViz's endpoint
 // baseline and nearest interpolated crossings. Unobserved crossings stay null.
