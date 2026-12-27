@@ -6,7 +6,9 @@ let migrationNotice='',editNotice='';
 let workflows=presetNames.map(make),active=workflows[1].id,records=[],results=[],runWorkflows=[],runRecords=[],worker=null,busy=false,dirty=false;
 try{const data=JSON.parse(localStorage.getItem('fpx-workflows-v1')||'null');if(data?.workflows?.length){data.workflows.forEach(C.validateWorkflow);if(data.workflows.some(w=>C.hadTimeRange(w.steps)))migrationNotice='Previous fit/baseline windows removed: full recordings are now used.';workflows=data.workflows.map(w=>({...w,name:w.name==='FPViz legacy'?'FPViz original':w.name,steps:C.editorSteps(w.steps)}));active=workflows.some(w=>w.id===data.active)?data.active:workflows[0].id;}}catch{}
 const wf=()=>workflows.find(w=>w.id===active),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),fmt=(x,d=2)=>Number.isFinite(x)?x.toFixed(d):'—',duration=s=>s>=3600?Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0'):Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
-function status(s,type='',detail=s){const el=$('status');el.className='status '+type;el.textContent=s;el.title=detail;el.setAttribute('aria-label',detail);el.dataset.state=type;}
+function status(s,type='',detail=s){const el=$('status');el.className='status '+type;el.textContent=s;el.title=detail;el.setAttribute('aria-label',detail);el.dataset.state=type;const bar=$('processing-progress');if(type==='updating')bar.hidden=false;else resetProgress();}
+function resetProgress(){const bar=$('processing-progress');bar.hidden=true;bar.removeAttribute('value');}
+function setProcessingProgress(done,total){if(total>0){const bar=$('processing-progress');bar.max=total;bar.value=Math.min(total,done);}}
 function changed(){dirty=true;try{localStorage.setItem('fpx-workflows-v1',JSON.stringify({workflows,active}));}catch{}validate();queueComparison();}
 const stepNames={bleach:'Bleaching',filter:'Filter',regress:'Regression',dff:'ΔF/F',z:'Z-score'};
 function structuralEdit(steps,note=''){const error=C.orderError(steps);if(error){$('workflow-validation').hidden=false;$('workflow-validation').textContent=error;$('workflow-validation').style.color='var(--danger)';return false;}editNotice=note;wf().steps=steps;renderWorkflows();changed();return true;}
@@ -155,7 +157,7 @@ function getPlan(){
  const cfg=getCfg(),key=JSON.stringify([selectedRecords.map(r=>r.id),selectedWorkflows,cfg]);
  return {records:selectedRecords,workflows:selectedWorkflows,cfg,key};
 }
-function stopPending(){clearTimeout(refreshTimer);refreshTimer=null;worker?.terminate();worker=null;activePlan=null;busy=false;}
+function stopPending(){clearTimeout(refreshTimer);refreshTimer=null;worker?.terminate();worker=null;activePlan=null;busy=false;resetProgress();}
 function markStale(on){stale=on;for(const id of ['export-trace','chart-png','export-metrics','export-session'])if(on)$(id).disabled=true;}
 function queueComparison(force=false){
  let plan;
@@ -189,7 +191,7 @@ function startComparison(plan,force=false){
   const byPair=new Map(jobs.map(j=>[j.recordId+'|'+j.workflowId,j.key]));
   const current=new Worker('assets/worker.js?v='+C.VERSION);worker=current;
   status('Updating…','updating','Updating '+jobs.length+' runs · '+reused+' unchanged.');
-  current.onmessage=({data})=>{if(worker!==current||activePlan!==plan)return;if(data.type==='result'){const key=byPair.get(data.recordId+'|'+data.workflowId);if(key)next.set(key,data);status('Updating…','updating','Updating '+data.done+' / '+data.total+' · '+reused+' unchanged.');}else if(data.type==='complete')complete();};
+  current.onmessage=({data})=>{if(worker!==current||activePlan!==plan)return;if(data.type==='result'){const key=byPair.get(data.recordId+'|'+data.workflowId);if(key)next.set(key,data);status('Updating…','updating','Updating '+data.done+' / '+data.total+' · '+reused+' unchanged.');}else if(data.type==='progress')setProcessingProgress(data.doneUnits,data.totalUnits);else if(data.type==='complete')complete();};
   current.onerror=e=>fail('Worker failed: '+e.message);
   const recIds=new Set(jobs.map(j=>j.recordId)),wfIds=new Set(jobs.map(j=>j.workflowId));
   current.postMessage({records:plan.records.filter(r=>recIds.has(r.id)),workflows:plan.workflows.filter(w=>wfIds.has(w.id)),cfg:plan.cfg,jobs:jobs.map(({recordId,workflowId})=>({recordId,workflowId}))});

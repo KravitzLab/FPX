@@ -14,10 +14,12 @@ console.log('Core, import, sample and pipeline tests passed.');
 {
  const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path'),sent=[],called=[];
  const self={postMessage:m=>sent.push(m)};
- vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets/worker.js'),'utf8'),{self,importScripts(){},FPXCore:{run(r,w){called.push([r.id,w.id]);return {y:[1]};},analyze(){return {warning:[]};}}});
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets/worker.js'),'utf8'),{self,importScripts(){},FPXCore:{run(r,w,tick){called.push([r.id,w.id]);tick();return {y:[1]};},analyze(r,o,c,tick){for(let i=0;i<4;i++)tick();return {warning:[]};}}});
  self.onmessage({data:{records:[{id:'r1'},{id:'r2'}],workflows:[{id:'w1'},{id:'w2'}],cfg:{},jobs:[{recordId:'r1',workflowId:'w2'},{recordId:'r2',workflowId:'w1'}]}});
  require('node:assert/strict').deepEqual(called,[['r1','w2'],['r2','w1']]);
- require('node:assert/strict').equal(sent[1].total,2);require('node:assert/strict').equal(sent[2].type,'complete');
+ const results=sent.filter(m=>m.type==='result'),progress=sent.filter(m=>m.type==='progress');
+ assert.equal(results[1].total,2);assert.equal(sent.at(-1).type,'complete');
+ assert.deepEqual(progress.map(m=>m.doneUnits),Array.from({length:11},(_,i)=>i));assert(progress.every(m=>m.totalUnits===10));
  console.log('Selective worker jobs passed.');
 }
 
@@ -169,3 +171,6 @@ assert.equal(xTicks.lo,2.3);assert.equal(xTicks.hi,62.3);
 assert.deepEqual(C.niceAxis(-1,3,4).ticks,[-1,0,1,2,3]);
 assert.deepEqual(C.niceAxis(0,6,3).ticks,[0,2,4,6]);
 assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
+
+// Progress instrumentation must not change the numerical outputs.
+{const w=C.preset('Double + IRLS');let n=0;const out=C.run(a,w,()=>n++),metrics=C.analyze(a,out,cfg,()=>n++);assert.equal(n,w.steps.filter(s=>s.enabled).length+5);const baseline=C.run(a,w);assert.deepEqual(out,baseline);assert.deepEqual(metrics,C.analyze(a,baseline,cfg));}

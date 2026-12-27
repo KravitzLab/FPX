@@ -440,3 +440,15 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 #raw-chart[aria-disabled="true"],.awaiting-recording #raw-chart{cursor:default}
 #raw-chart.is-dragging{cursor:grabbing}
 #raw-chart:focus-visible{outline:1px solid var(--accent2);outline-offset:1px}
+
+/* Small, stage-based progress indicator beside the elapsed-time status. */
+.processing-status{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+.processing-status #status{flex:0 1 auto}
+#status.updating::before{display:none}
+#processing-progress{display:block;flex:1 1 100px;max-width:140px;min-width:30px;height:4px;border:0;border-radius:4px;overflow:hidden;accent-color:var(--accent2);appearance:none;background:var(--border)}
+#processing-progress[hidden]{display:none}
+#processing-progress::-webkit-progress-bar{background:var(--border);border-radius:4px}
+#processing-progress::-webkit-progress-value{background:var(--accent2);border-radius:4px;transition:width .12s ease-out}
+#processing-progress::-moz-progress-bar{background:var(--accent2);border-radius:4px}
+#processing-progress:not([value]){appearance:auto}
+@media(prefers-reduced-motion:reduce){#processing-progress::-webkit-progress-value{transition:none}}

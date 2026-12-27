@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.28';
+const VERSION='0.1.29';
 const QC=typeof module!=='undefined'?require('./fpviz-qc.js'):root.FPVizEngine;
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{percentile:25}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
@@ -165,7 +165,7 @@ function irls(x,y,tuning,limit){
 }
 function zscore(t,y,p){if(t.length<12)throw Error('Recording has fewer than 12 samples');const v=y.slice(),q=N.quantileInPlace(v,p.percentile/100),base=y.filter(x=>x<=q),avg=mean(base),s=sd(base);if(!(s>0))throw Error('Baseline SD is zero');return y.map(x=>(x-avg)/s);}
 function corr(a,b){try{return N.regression(a,b).r;}catch{return NaN;}}
-function run(rec,w){
+function run(rec,w,onProgress){
  validateWorkflow(w);const {t,rate}=rec;let y=rec.y.slice(),x=rec.x.slice(),prediction=null,physical=null,units='AU',single=false,warning=[],traceStages=[],qcInput=null;const base=med(y);
  for(const s of w.steps){if(!s.enabled)continue;const p={...defaults[s.type],...s.params};
   if(s.type==='bleach'){y=bleach(t,y,p).v;x=bleach(t,x,p).v;units=p.mode==='divide'?'ratio':'AU';}
@@ -174,9 +174,9 @@ function run(rec,w){
   if(s.type==='dff'){const denom=p.mode==='median'?new Float64Array(y.length).fill(med(prediction)):prediction;if(!(min(denom)>.05*Math.abs(med(prediction)))||min(denom)<=0)throw Error('Invalid ΔF/F denominator. Use positive channel ratios or raw fluorescence before regression.');y=y.map((v,i)=>100*v/denom[i]);physical=y.slice();units='% ΔF/F';}
   if(s.type==='z'){qcInput??={signal:y,reference:x};y=zscore(t,y,p);units='Z';single=true;}
   if(!finite(y))throw Error('Non-finite processing output');
-  traceStages.push(s.type);
+  traceStages.push(s.type);onProgress?.();
  }
- const out={y,physical,units,warning,referenceR:corr(y,rec.x),traceStages};Object.defineProperty(out,'qcInput',{value:qcInput??{signal:y,reference:x}});return out;
+ const out={y,physical,units,warning,referenceR:corr(y,rec.x),traceStages};Object.defineProperty(out,'qcInput',{value:qcInput??{signal:y,reference:x}});onProgress?.();return out;
 }
 function epoch(t,y,e,rel,pre){const v=N.interpolate(rel,t,y,true,e);if(!finite(v))return null;const b=v.filter((_,i)=>rel[i]<-pre*.1);const ref=mean(b);return v.map(x=>x-ref);}
 function average(rows,n){if(!rows.length)return null;const a=new Float64Array(n);for(const r of rows)for(let i=0;i<n;i++)a[i]+=r[i]/rows.length;return a;}
@@ -231,9 +231,10 @@ function recovery(rec,out){
  if(rows.length){const mid=rec.t.at(-1)/2,early=rows.filter(x=>x.e<mid),late=rows.filter(x=>x.e>=mid);result[kind]={n:rows.length,error:med(rows.map(x=>x.error)),retained:med(rows.map(x=>x.ret)),early:early.length?med(early.map(x=>x.ret)):null,late:late.length?med(late.map(x=>x.ret)):null};}}
  return result;
 }
-function analyze(rec,out,cfg){const event={};for(const k of Object.keys(rec.events))event[k]=epochs(rec,out.y,k,cfg.pre,cfg.post);
+function analyze(rec,out,cfg,onProgress){const event={};for(const k of Object.keys(rec.events))event[k]=epochs(rec,out.y,k,cfg.pre,cfg.post);onProgress?.();
  let qc;try{const input=out.qcInput??{signal:rec.y,reference:rec.x};qc=QC.workflowQuality(rec,out.y,input.signal,input.reference);}catch(e){qc={value:null,label:'Unscored',reason:e.message,source:'FPViz 0.41.0 (workflow adaptation)'};}
- return {event,qc,peaks:transientMetrics(rec,out.y,cfg.prominence,cfg.exclude),recovery:recovery(rec,out),referenceR:out.referenceR,units:out.units,warning:out.warning};}
+ onProgress?.();const peaks=transientMetrics(rec,out.y,cfg.prominence,cfg.exclude);onProgress?.();const recovered=recovery(rec,out);onProgress?.();
+ return {event,qc,peaks,recovery:recovered,referenceR:out.referenceR,units:out.units,warning:out.warning};}
 function rng(seed){let a=seed|0;return ()=>{a|=0;a=a+0x6D2B79F5|0;let x=Math.imul(a^a>>>15,1|a);x=x+Math.imul(x^x>>>7,61|x)^x;return ((x^x>>>14)>>>0)/4294967296;};}
 // Deterministic parameter variation for the random example button. The
 // underlying generator still accepts exact settings and a reproducible seed.
