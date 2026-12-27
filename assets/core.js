@@ -1,0 +1,109 @@
+'use strict';
+(function(root){
+const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
+const VERSION='1.0.0';
+const defaults={bleach:{model:'double',mode:'divide',start:0,end:0},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{percentile:25,start:0,end:0}};
+const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
+const preset=(name)=>({name,steps:name==='FPViz legacy'?[step('bleach',{mode:'subtract'}),step('regress'),step('z'),step('filter')]:name==='Direct IRLS'?[step('filter'),step('regress',{method:'irls'}),step('dff'),step('z')]:[step('bleach'),step('filter'),step('regress',{method:name==='Double + IRLS'?'irls':'ols'}),step('dff'),step('z')]});
+const mean=N.mean,med=a=>N.medianInPlace(Float64Array.from(a)),sd=a=>N.sampleSD(a,mean(a));
+const range=(a,b,dt)=>Float64Array.from({length:Math.floor((b-a)/dt+1e-7)+1},(_,i)=>a+i*dt);
+const finite=a=>a.every(Number.isFinite),max=a=>a.reduce((v,x)=>Math.max(v,x),-Infinity);
+const min=a=>a.reduce((v,x)=>Math.min(v,x),Infinity);
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+function validateWorkflow(w){
+ if(!w||typeof w.name!=='string'||!Array.isArray(w.steps)||!w.steps.length||w.steps.length>25)throw Error('Invalid workflow');
+ let single=false,fit=false,physical=false,normalized=false;
+ for(const s of w.steps){if(!defaults[s.type]||typeof s.enabled!=='boolean'||!s.params)throw Error('Invalid workflow step');if(!s.enabled)continue;
+  const p={...defaults[s.type],...s.params};
+  if(s.type==='bleach'){if(single||normalized)throw Error('Bleaching correction must precede regression and Z-score');if(!['single','double'].includes(p.model)||!['divide','subtract'].includes(p.mode))throw Error('Invalid bleaching option');}
+  if(s.type==='regress'){if(single||normalized)throw Error('Reference regression needs two unnormalized channels');single=true;fit=true;if(!['ols','irls','lowess'].includes(p.method))throw Error('Invalid regression method');if(!(p.tuning>=.5&&p.tuning<=10&&Number.isInteger(p.iterations)&&p.iterations>=1&&p.iterations<=500))throw Error('IRLS: tuning 0.5–10, iterations 1–500');}
+  if(s.type==='dff'){if(!fit||normalized||physical)throw Error('ΔF/F requires a preceding regression and must precede Z-score');physical=true;if(!['prediction','median'].includes(p.mode))throw Error('Invalid ΔF/F denominator');}
+  if(s.type==='z'){if(normalized)throw Error('Use one Z-score step');single=true;normalized=true;if(!(p.percentile>0&&p.percentile<=100))throw Error('Z-score percentile must be >0 and ≤100');}
+  if(s.type==='filter'){if(!['low','high','band'].includes(p.mode)||!Number.isInteger(p.order)||p.order<1||p.order>4||!(p.cutoff>0)||!(p.high>0)||(p.mode==='band'&&p.high<=p.cutoff))throw Error('Filter: valid cutoffs and order 1–4 required');}
+  if(['bleach','z'].includes(s.type)&&(!(p.start>=0)||!(p.end>=0)||(p.end>0&&p.end<=p.start)))throw Error('Invalid fit/baseline interval');
+ }
+ return true;
+}
+function sliceIndices(t,p){let a=t.findIndex(x=>x>=p.start),b=p.end>0?t.findIndex(x=>x>p.end):-1;if(a<0)throw Error('Window is outside recording');if(b<0)b=t.length;if(b-a<12)throw Error('Window has fewer than 12 samples');return [a,b];}
+function singleExp(t,y){
+ const scale=max(y);if(!(scale>0))throw Error('Bleaching fit requires positive signal');
+ const v=y.map(x=>x/scale),ym=mean(v),vv=mean(v.map(x=>x*x));
+ function calc(logtau,params=false){const tau=Math.exp(logtau);let u=0,uu=0,uv=0;for(let i=0;i<t.length;i++){const q=Math.exp(-t[i]/tau);u+=q;uu+=q*q;uv+=q*v[i];}u/=t.length;uu/=t.length;uv/=t.length;const a=clamp((uv-u*ym)/Math.max(uu-u*u,1e-20),0,1),c=clamp(ym-a*u,0,1);let best=[a,c],cost=Infinity;for(const [A,C] of [[a,c],[0,clamp(ym,0,1)],[1,clamp(ym-u,0,1)],[clamp(uv/Math.max(uu,1e-20),0,1),0],[clamp((uv-u)/Math.max(uu,1e-20),0,1),1]]){const z=vv+A*A*uu+C*C+2*A*C*u-2*A*uv-2*C*ym;if(z<cost){cost=z;best=[A,C];}}return params?[best[1]*scale,best[0]*scale,tau]:cost;}
+ const lo=Math.log(Math.max(.05,t[1]-t[0])),hi=Math.log(36000),grid=range(lo,hi,(hi-lo)/29);let i=0;for(let j=1;j<grid.length;j++)if(calc(grid[j])<calc(grid[i]))i=j;
+ let a=grid[Math.max(i-1,0)],b=grid[Math.min(i+1,grid.length-1)];for(let j=0;j<35;j++){const c=a+(b-a)*.382,d=b-(b-a)*.382;if(calc(c)<calc(d))b=d;else a=c;}return calc((a+b)/2,true);
+}
+function bleach(t,y,p){
+ const [a,b]=sliceIndices(t,p),tt=t.subarray(a,b),yy=y.subarray(a,b),mx=max(yy);
+ let fitted;
+ if(p.model==='single'){const [c,A,tau]=singleExp(tt,yy);fitted=t.map(x=>c+A*Math.exp(-x/tau));}
+ else{const result=N.fitExponentialResult(tt,yy,mx,b-a===t.length?'fast':'fast-prefix');fitted=t.map(x=>N.doubleExponential(x,result.parameters));}
+ if(p.mode==='divide'&&min(fitted)<=.05*Math.abs(med(y)))throw Error('Invalid/near-zero bleaching baseline; use a different model or window');
+ return {v:y.map((v,i)=>p.mode==='divide'?v/fitted[i]:v-fitted[i]),fitted};
+}
+function filt(v,r,p){
+ if(p.cutoff>=r/2||(p.mode==='band'&&p.high>=r/2))throw Error('Cutoff must be below Nyquist ('+(r/2).toFixed(2)+' Hz)');
+ if(v.length<=3*(p.order+1)+1)throw Error('Recording too short for this filter');
+ const lp=(a,f)=>N.zeroPhase(a,N.butterworth(p.order,f,r));
+ const hp=(a,f)=>{const base=N.butterworth(p.order,r/2-f,r),sections=base.sections.map(s=>({a:s.a.map((x,i)=>i%2?-x:x),b:s.b.map((x,i)=>i%2?-x:x)})),edge=3*(p.order+1),v=new Float64Array(a.length+2*edge);v.set(a,edge);for(let i=0;i<edge;i++){v[i]=2*a[0]-a[edge-i];v[edge+a.length+i]=2*a.at(-1)-a[a.length-2-i];}
+ for(const dir of [1,-1])for(const sec of sections){const start=dir===1?0:v.length-1,end=dir===1?v.length:-1,initial=v[start],gain=sec.b.reduce((a,b)=>a+b,0)/sec.a.reduce((a,b)=>a+b,0),state=new Float64Array(sec.a.length-1);for(let j=state.length-1;j>=0;j--)state[j]=(state[j+1]||0)+(sec.b[j+1]-sec.a[j+1]*gain)*initial;for(let i=start;i!==end;i+=dir){const x=v[i],y=sec.b[0]*x+state[0];for(let j=0;j<state.length;j++)state[j]=(state[j+1]||0)+sec.b[j+1]*x-sec.a[j+1]*y;v[i]=y;}}return v.slice(edge,edge+a.length);};
+ return p.mode==='low'?lp(v,p.cutoff):p.mode==='high'?hp(v,p.cutoff):lp(hp(v,p.cutoff),p.high);
+}
+function irls(x,y,tuning,limit){
+ const n=x.length,xm=mean(x),ym=mean(y),xs=sd(x),ys=sd(y);if(!(xs>0))throw Error('Reference is constant');const u=x.map(v=>(v-xm)/xs),v=y.map(v=>v-ym),adj=u.map(z=>Math.sqrt(Math.max(.25,1-(1+z*z)/n))),res=new Float64Array(n),tmp=new Float64Array(n),w=new Float64Array(n);let a=0,b=0;
+ for(let i=0;i<n;i++)b+=u[i]*v[i];b/=n-1;
+ let converged=false,k=0;
+ for(;k<limit;k++){
+  for(let i=0;i<n;i++)res[i]=tmp[i]=(v[i]-a-b*u[i])/adj[i];
+  const m=N.medianInPlace(tmp);for(let i=0;i<n;i++)tmp[i]=Math.abs(res[i]-m);const sc=Math.max(N.medianInPlace(tmp)/.67448975,1e-14*Math.max(1,ys));
+  let sw=0,su=0,sv=0;for(let i=0;i<n;i++){const z=res[i]/(tuning*sc);w[i]=Math.max(0,1-z*z)**2;sw+=w[i];su+=w[i]*u[i];sv+=w[i]*v[i];}
+  if(sw<3)throw Error('IRLS insufficient support');const ux=su/sw,vy=sv/sw;let num=0,den=0;for(let i=0;i<n;i++){const q=u[i]-ux;num+=w[i]*q*(v[i]-vy);den+=w[i]*q*q;}if(den<1e-20)throw Error('IRLS singular fit');const bn=num/den,an=vy-bn*ux,done=Math.max(Math.abs(an-a),Math.abs(bn-b))<1e-7*Math.max(ys,1e-12);a=an;b=bn;if(done){converged=true;k++;break;}
+ }
+ return {estimated:u.map(z=>ym+a+b*z),converged,iterations:k};
+}
+function zscore(t,y,p){const [a,b]=sliceIndices(t,p),v=y.slice(a,b),q=N.quantileInPlace(v,p.percentile/100),base=y.slice(a,b).filter(x=>x<=q),avg=mean(base),s=sd(base);if(!(s>0))throw Error('Baseline SD is zero');return y.map(x=>(x-avg)/s);}
+function corr(a,b){try{return N.regression(a,b).r;}catch{return NaN;}}
+function run(rec,w){
+ validateWorkflow(w);const {t,rate}=rec;let y=rec.y.slice(),x=rec.x.slice(),prediction=null,physical=null,units='AU',single=false,warning=[],traceStages=[];const base=med(y);
+ for(const s of w.steps){if(!s.enabled)continue;const p={...defaults[s.type],...s.params};
+  if(s.type==='bleach'){y=bleach(t,y,p).v;x=bleach(t,x,p).v;units=p.mode==='divide'?'ratio':'AU';}
+  if(s.type==='filter'){y=filt(y,rate,p);if(!single)x=filt(x,rate,p);if(prediction&&!physical)prediction=filt(prediction,rate,p);if(physical)physical=filt(physical,rate,p);}
+  if(s.type==='regress'){let q;if(p.method==='irls'){q=irls(x,y,p.tuning,p.iterations);if(!q.converged)warning.push('IRLS reached iteration limit ('+q.iterations+')');}else if(p.method==='lowess')q=N.lowess(x,y);else{const f=N.regression(x,y);q={estimated:x.map(v=>f.intercept+f.slope*v)};}prediction=q.estimated;const before=y;y=y.map((v,i)=>v-prediction[i]);if(!finite(y)||!finite(prediction))throw Error('Non-finite regression output');single=true;}
+  if(s.type==='dff'){const denom=p.mode==='median'?new Float64Array(y.length).fill(med(prediction)):prediction;if(!(min(denom)>.05*Math.abs(med(prediction)))||min(denom)<=0)throw Error('Invalid ΔF/F denominator. Use positive channel ratios or raw fluorescence before regression.');y=y.map((v,i)=>100*v/denom[i]);physical=y.slice();units='% ΔF/F';}
+  if(s.type==='z'){y=zscore(t,y,p);units='Z';single=true;}
+  if(!finite(y))throw Error('Non-finite processing output');
+  traceStages.push(s.type);
+ }
+ return {y,physical,units,warning,referenceR:corr(y,rec.x),traceStages};
+}
+function epoch(t,y,e,rel,pre){const v=N.interpolate(rel,t,y,true,e);if(!finite(v))return null;const b=v.filter((_,i)=>rel[i]<-pre*.1);const ref=mean(b);return v.map(x=>x-ref);}
+function average(rows,n){if(!rows.length)return null;const a=new Float64Array(n);for(const r of rows)for(let i=0;i<n;i++)a[i]+=r[i]/rows.length;return a;}
+function epochs(rec,y,kind,pre=3,post=5){const rel=range(-pre,post,.05),events=(rec.events[kind]||[]).filter(e=>e-pre>=rec.t[0]&&e+post<=rec.t.at(-1)),rows=events.map(e=>epoch(rec.t,y,e,rel,pre)).filter(Boolean),curve=average(rows,rel.length);if(!curve)return {rel,curve:null,n:0};
+ const amps=rows.map(v=>mean(v.filter((_,i)=>rel[i]>=0&&rel[i]<=Math.min(1.5,post)))),mu=mean(amps),half=Math.floor(amps.length/2);return {rel,curve,n:rows.length,peak:max(curve.filter((_,i)=>rel[i]>=0)),mean:mu,effect:amps.length>1&&sd(amps)>0?mu/sd(amps):null,early:half?mean(amps.slice(0,half)):null,late:half?mean(amps.slice(-half)):null};
+}
+function transientMetrics(rec,y,threshold=1.5,exclude=5){
+ const s=sd(y);if(!(s>0))return {count:0,rate:0,prom:null,indices:[],shape:null};const avg=mean(y),z=y.map(v=>(v-avg)/s),all=Object.values(rec.events).flat().sort((a,b)=>a-b),pk=N.findPeaks(z,0,z.length,threshold);let idx=0,eligible=0;const good=new Uint8Array(z.length);
+ for(let i=0;i<z.length;i++){while(idx<all.length&&all[idx]<rec.t[i]-exclude)idx++;if(idx===all.length||all[idx]>rec.t[i]+exclude){good[i]=1;eligible++;}}
+ const peaks=[];for(const p of pk)if(good[p[0]]){if(peaks.length&&p[0]-peaks.at(-1)[0]<rec.rate*.25){if(p[1]>peaks.at(-1)[1])peaks[peaks.length-1]=p;}else peaks.push(p);}
+ const rel=range(-1,3,.05),rows=peaks.slice(0,2000).map(p=>epoch(rec.t,z,rec.t[p[0]],rel,1)).filter(Boolean);
+ return {count:peaks.length,rate:eligible?peaks.length*60/(eligible/rec.rate):null,prom:peaks.length?med(peaks.map(p=>p[1])):null,indices:peaks.map(p=>p[0]),rel,shape:average(rows,rel.length)};
+}
+function recovery(rec,out){
+ if(!rec.truth||!out.physical)return null;const p=out.physical.map(x=>x/100),t=rec.truth;const err=(a,b)=>Math.sqrt(mean(a.map((x,i)=>(x-b[i])**2))/Math.max(1e-24,mean(b.map(x=>x*x))));
+ const result={traceNRMSE:err(p,t)};
+ for(const [kind,es] of Object.entries(rec.truthEvents||{})){const rel=range(-1,3,.05),rows=[];for(const e of es){const a=epoch(rec.t,p,e,rel,1),b=epoch(rec.t,t,e,rel,1);if(!a||!b)continue;let j=20;for(let i=20;i<b.length;i++)if(Math.abs(b[i])>Math.abs(b[j]))j=i;if(Math.abs(b[j])<1e-8)continue;rows.push({e,ret:a[j]/b[j],error:err(a.slice(20),b.slice(20))});}
+ if(rows.length){const mid=rec.t.at(-1)/2,early=rows.filter(x=>x.e<mid),late=rows.filter(x=>x.e>=mid);result[kind]={n:rows.length,error:med(rows.map(x=>x.error)),retained:med(rows.map(x=>x.ret)),early:early.length?med(early.map(x=>x.ret)):null,late:late.length?med(late.map(x=>x.ret)):null};}}
+ return result;
+}
+function analyze(rec,out,cfg){const event={};for(const k of Object.keys(rec.events))event[k]=epochs(rec,out.y,k,cfg.pre,cfg.post);return {event,peaks:transientMetrics(rec,out.y,cfg.prominence,cfg.exclude),recovery:recovery(rec,out),referenceR:out.referenceR,units:out.units,warning:out.warning};}
+function rng(seed){let a=seed|0;return ()=>{a|=0;a=a+0x6D2B79F5|0;let x=Math.imul(a^a>>>15,1|a);x=x+Math.imul(x^x>>>7,61|x)^x;return ((x^x>>>14)>>>0)/4294967296;};}
+function synthetic(opts={},seed=42){
+ const p={duration:540,rate:20,bleach:.65,mismatch:.3,motion:.035,noise:.003,degrade:.3,coupling:.5,biologicalDecline:0,seed,...opts},rnd=rng(seed),r=+p.rate,n=Math.round(p.duration*r);if(n<100||n>500000||!(r>4))throw Error('Synthetic size or rate out of range');
+ const t=range(0,(n-1)/r,1/r),y=new Float64Array(n),x=y.slice(),truth=y.slice(),move=y.slice(),ev=[],sp=[];
+ const gaussian=()=>Math.sqrt(-2*Math.log(Math.max(rnd(),1e-12)))*Math.cos(2*Math.PI*rnd());let m=0;for(let i=0;i<n;i++){m=.94*m+.34*gaussian();move[i]=p.motion*m;}
+ function add(arr,e,amp,rise,decay){for(let i=Math.max(0,Math.ceil(e*r));i<Math.min(n,(e+8)*r);i++){const d=t[i]-e;arr[i]+=amp*(1-Math.exp(-d/rise))*Math.exp(-d/decay);}}
+ for(let e=12;e<p.duration-8;e+=12){ev.push(e);const f=1-p.biologicalDecline*e/p.duration;add(truth,e,.035*f,.08,.65);add(move,e,p.motion*p.coupling,.1,.8);const q=e+4+rnd()*2;if(q<p.duration-5){sp.push(q);add(truth,q,(rnd()<.15?-1:1)*(.012+rnd()*.035)*f,.05+rnd()*.08,.3+rnd()*.8);}}
+ for(let i=0;i<n;i++){const q=t[i]/p.duration,fy=(1+p.bleach*(.7*Math.exp(-t[i]/110)+.3*Math.exp(-t[i]/10)))*(1-p.degrade*q),fx=.8*(1+p.bleach*(.7*Math.exp(-t[i]/(110*(1-p.mismatch*.7)))+.3*Math.exp(-t[i]/(10*(1+p.mismatch*2)))))*(1-p.degrade*q*.5);x[i]=fx*(1+move[i])+p.noise*gaussian();y[i]=fy*(1+truth[i])*(1+move[i]*(1+p.degrade*q))+p.noise*(1+p.degrade*q)*gaussian();}
+ return {name:'Synthetic '+seed,t,y,x,rate:r,events:{Cue:ev},truth,truthEvents:{evoked:ev,spontaneous:sp},source:'synthetic',config:p};
+}
+const api={VERSION,defaults,step,preset,validateWorkflow,run,analyze,synthetic,epochs,transientMetrics,recovery,range,med,sd,mean,filt,irls};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
+})(globalThis);
