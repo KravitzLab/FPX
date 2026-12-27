@@ -74,7 +74,8 @@ function controls(s){const p={...C.defaults[s.type],...s.params};switch(s.type){
  case 'z':return select('mode',p.mode,[['percentile','Baseline Z'],['null','Null-Z']],'Method')+(p.mode==='null'?'':num('percentile',p.percentile,'Bottom percentile (%)',.1,100,1));
  }}
 function renderWorkflows(reopenFilter=null){
- $('workflow-list').innerHTML=workflows.map(w=>'<div class="workflow-chip '+(w.id===active?'active':'')+'"><button type="button" class="workflow-eye" data-visibility="'+esc(w.id)+'" aria-pressed="'+w.selected+'" aria-label="Show '+esc(w.name)+'"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1.5 10s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S1.5 10 1.5 10Z"/><circle cx="10" cy="10" r="2.5"/><path class="eye-slash" d="M3 3l14 14"/></svg></button><input class="workflow-color" type="color" data-color="'+esc(w.id)+'" value="'+esc(w.color)+'" aria-label="Color for '+esc(w.name)+'" title="Change workflow color"><button data-edit="'+esc(w.id)+'">'+esc(w.name)+'</button><span class="workflow-qc qc-score unscored" data-qc-id="'+esc(w.id)+'" hidden></span></div>').join('');
+ closeWorkflowColorPicker();
+ $('workflow-list').innerHTML=workflows.map(w=>'<div class="workflow-chip '+(w.id===active?'active':'')+'"><button type="button" class="workflow-eye" data-visibility="'+esc(w.id)+'" aria-pressed="'+w.selected+'" aria-label="Show '+esc(w.name)+'"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1.5 10s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S1.5 10 1.5 10Z"/><circle cx="10" cy="10" r="2.5"/><path class="eye-slash" d="M3 3l14 14"/></svg></button><button class="workflow-color" type="button" data-color="'+esc(w.id)+'" style="--swatch:'+esc(w.color)+'" aria-label="Change color for '+esc(w.name)+'" title="Change workflow color" aria-haspopup="dialog" aria-expanded="false"></button><button data-edit="'+esc(w.id)+'">'+esc(w.name)+'</button><span class="workflow-qc qc-score unscored" data-qc-id="'+esc(w.id)+'" hidden></span></div>').join('');
  $('workflow-list').querySelectorAll('[data-edit]').forEach(b=>{
   b.title='Click to edit · double-click or F2 to rename';
   b.onclick=()=>{if(active!==b.dataset.edit){active=b.dataset.edit;editNotice='';renderWorkflows();changed()}};
@@ -82,7 +83,7 @@ function renderWorkflows(reopenFilter=null){
   b.onkeydown=e=>{if(e.key==='F2'){e.preventDefault();renameWorkflow(b)}};
  });
  $('workflow-list').querySelectorAll('[data-visibility]').forEach(b=>b.onclick=()=>toggleWorkflowVisibility(b.dataset.visibility));
- $('workflow-list').querySelectorAll('[data-color]').forEach(input=>input.oninput=()=>setWorkflowColor(input.dataset.color,input.value));
+ $('workflow-list').querySelectorAll('[data-color]').forEach(button=>button.onclick=()=>openWorkflowColorPicker(button));
  syncWorkflowVisibility();
  const steps=wf().steps,scroll=$('steps').scrollLeft;
  $('steps').innerHTML=workflowRows(steps);
@@ -115,9 +116,34 @@ function toggleWorkflowVisibility(id){
  w.selected=!w.selected;for(const current of runWorkflows)if(current.id===id)current.selected=w.selected;
  saveWorkflows();syncWorkflowVisibility();renderPlots();
 }
+// Compact 18-swatch palette and custom hex field, matching FEDViz.
+const workflowColorShades=['#38ad86','#819ffc','#c693e1','#8b6bab','#b78332','#587b85','#78b9a4','#a9c2d8','#e2a3ac','#ddac70','#b0b5bd','#545f70','#d87878','#6eaece','#a49a68','#6379a6','#222222','#dddddd'];
+let activeWorkflowColorPicker=null;
+function closeWorkflowColorPicker(restoreFocus=false){
+ const picker=activeWorkflowColorPicker;if(!picker)return;
+ activeWorkflowColorPicker=null;picker.panel.remove();picker.anchor.setAttribute('aria-expanded','false');
+ document.removeEventListener('pointerdown',picker.outside,true);document.removeEventListener('keydown',picker.escape);window.removeEventListener('resize',picker.dismiss);document.removeEventListener('scroll',picker.dismiss,true);
+ if(restoreFocus&&picker.anchor.isConnected)picker.anchor.focus({preventScroll:true});
+}
+function openWorkflowColorPicker(anchor){
+ if(activeWorkflowColorPicker){const same=activeWorkflowColorPicker.anchor===anchor;closeWorkflowColorPicker();if(same)return;}
+ const w=workflows.find(w=>w.id===anchor.dataset.color);if(!w)return;
+ const panel=document.createElement('div');panel.className='workflow-color-picker';panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Color for '+w.name);
+ panel.innerHTML='<div class="workflow-color-palette">'+workflowColorShades.map(c=>'<button type="button" data-swatch="'+c+'" style="--swatch:'+c+'" aria-label="'+c+'" title="'+c+'" aria-pressed="'+(c===w.color)+'" '+(c===w.color?'class="selected"':'')+'></button>').join('')+'</div><form class="workflow-color-custom"><label>Hex <input aria-label="Custom hex color" value="'+esc(w.color)+'" maxlength="7" pattern="#?[0-9a-fA-F]{6}" required></label><button type="submit">Apply</button></form>';
+ document.body.append(panel);anchor.setAttribute('aria-expanded','true');
+ const r=anchor.getBoundingClientRect(),width=panel.offsetWidth,height=panel.offsetHeight;
+ panel.style.left=Math.max(6,Math.min(r.left,innerWidth-width-6))+'px';panel.style.top=Math.max(6,Math.min(r.bottom+5,innerHeight-height-6))+'px';
+ const outside=e=>{if(!panel.contains(e.target)&&!anchor.contains(e.target))closeWorkflowColorPicker();},escape=e=>{if(e.key==='Escape'){e.preventDefault();closeWorkflowColorPicker(true);}},dismiss=()=>closeWorkflowColorPicker();
+ function apply(c){const value=colorValue(c,null);if(!value)return;setWorkflowColor(w.id,value);closeWorkflowColorPicker(true);}
+ activeWorkflowColorPicker={panel,anchor,outside,escape,dismiss};document.addEventListener('pointerdown',outside,true);document.addEventListener('keydown',escape);window.addEventListener('resize',dismiss);document.addEventListener('scroll',dismiss,true);
+ panel.querySelectorAll('[data-swatch]').forEach(b=>b.onclick=()=>apply(b.dataset.swatch));
+ panel.querySelector('form').onsubmit=e=>{e.preventDefault();let c=panel.querySelector('input').value.trim();apply(c.startsWith('#')?c:'#'+c);};
+ (panel.querySelector('.selected')||panel.querySelector('[data-swatch]'))?.focus({preventScroll:true});
+}
 function setWorkflowColor(id,color){
  const w=workflows.find(w=>w.id===id);if(!w)return;
  w.color=colorValue(color,w.color);
+ for(const button of $('workflow-list').querySelectorAll('[data-color]'))if(button.dataset.color===id)button.style.setProperty('--swatch',w.color);
  for(const current of runWorkflows)if(current.id===id)current.color=w.color;
  saveWorkflows();renderPlots();
 }
@@ -348,7 +374,8 @@ function chart(id,series,opt={}){
   for(const {a,y} of labels){ctx.fillStyle=a.color;ctx.strokeText(a.name,left+9,y);ctx.fillText(a.name,left+9,y);}
  }
 }
-function curves(list,field,kind){const rr=[];for(const w of runWorkflows){const q=list.filter(a=>a.workflowId===w.id).map(a=>field==='event'?a.metrics.event[kind]:a.metrics.peaks).filter(a=>a&&(field==='event'?a.curve:a.shape));if(!q.length)continue;const units=new Set(list.filter(a=>a.workflowId===w.id).map(a=>a.metrics.units));const arr=q[0].rel.map((_,i)=>q.reduce((s,a)=>s+(field==='event'?a.curve[i]:a.shape[i]),0)/q.length);rr.push({x:q[0].rel,y:arr,color:w.color,name:w.name,units:[...units].join('/')});}return rr;}
+const workflowTraceAlpha=.70;
+function curves(list,field,kind){const rr=[];for(const w of runWorkflows){const q=list.filter(a=>a.workflowId===w.id).map(a=>field==='event'?a.metrics.event[kind]:a.metrics.peaks).filter(a=>a&&(field==='event'?a.curve:a.shape));if(!q.length)continue;const units=new Set(list.filter(a=>a.workflowId===w.id).map(a=>a.metrics.units));const arr=q[0].rel.map((_,i)=>q.reduce((s,a)=>s+(field==='event'?a.curve[i]:a.shape[i]),0)/q.length);rr.push({x:q[0].rel,y:arr,color:w.color,alpha:workflowTraceAlpha,name:w.name,units:[...units].join('/')});}return rr;}
 const normalizedCache=new WeakMap();
 const visibleRuns=list=>list.filter(r=>workflows.some(w=>w.id===r.workflowId&&w.selected));
 const differentZScales=list=>new Set(list.filter(r=>r.metrics?.units==='Z').map(r=>runWorkflows.find(w=>w.id===r.workflowId)?.steps.find(s=>s.type==='z'&&s.enabled)?.params.mode??'percentile')).size>1;
@@ -373,7 +400,7 @@ function renderTraces(){
  const kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
  renderLegend(legend);const visible=visibleRuns(valid);
  const units=new Set(visible.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
- const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,peaks:a.metrics.peaks.indices}));
+ const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,alpha:workflowTraceAlpha,peaks:a.metrics.peaks.indices}));
  chart('trace-chart',processed,{lo,hi,markers,showPeaks:true,rightPadding:43,yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
  $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';$('trace-chart').title=differentZScales(visible)?'Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'';
 }
@@ -381,7 +408,7 @@ function renderEventPeak(list,kind){
  const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).filter(({run})=>run?.metrics.event[kind]?.trials?.length).map(({w,run})=>({w,units:run.metrics.units,summary:run.metrics.event[kind].stability??C.eventStability(run.metrics.event[kind].trials)}));
  const ready=rows.filter(r=>r.summary.n>=10),units=new Set(ready.map(r=>r.units)),mixed=units.size>1,post=runCfg?.post??5;
  const signed=(v,d=0)=>{const s=Number(v.toFixed(d));return (s>0?'+':s<0?'−':'')+Math.abs(s);};
- const series=ready.map(({w,summary:s})=>({name:w.name,x:[0,1],y:[s.first,s.last],color:w.color,points:true,width:1.8,endLabel:s.percent!==null?signed(s.percent)+'%':'Δ '+Number(s.delta.toPrecision(3))}));
+ const series=ready.map(({w,summary:s})=>({name:w.name,x:[0,1],y:[s.first,s.last],color:w.color,alpha:workflowTraceAlpha,points:true,width:1.8,endLabel:s.percent!==null?signed(s.percent)+'%':'Δ '+Number(s.delta.toPrecision(3))}));
  const n=rows.length?Math.min(...rows.map(r=>r.summary.n)):0,maxN=rows.length?Math.max(...rows.map(r=>r.summary.n)):0;
  chart('evoked-peak-chart',mixed?[]:series,{lo:-.12,hi:1.02,categories:[{x:0,label:'First 5'},{x:1,label:'Last 5'}],endLabels:true,zeroLine:true,rightPadding:76,yLabel:units.size===1?'Peak ('+[...units][0]+')':'Peak',empty:mixed?'Use workflows with the same output units':rows.length?'At least 10 complete events required':'No complete events'});
  $('evoked-peak-count').textContent=rows.length?(n===maxN?String(n):n+'–'+maxN)+' valid event'+(n===1&&maxN===1?'':'s'):'';

@@ -508,10 +508,6 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 .workflow-eye .eye-slash{display:none}
 .workflow-eye[aria-pressed="false"] .eye-slash{display:block}
 .workspace aside .workflow-chip .workflow-eye[aria-pressed="false"]{color:var(--muted)}
-.workspace aside .workflow-chip input.workflow-color{width:22px;height:22px;min-width:22px;padding:3px;border:0;background:transparent;cursor:pointer;border-radius:4px}
-.workflow-color::-webkit-color-swatch-wrapper{padding:0}
-.workflow-color::-webkit-color-swatch{border:1px solid var(--border);border-radius:3px}
-.workflow-color::-moz-color-swatch{border:1px solid var(--border);border-radius:3px}
 .workflow-chip.workflow-hidden [data-edit]{opacity:.55}
 .workspace aside .workflow-chip .workflow-color:focus-visible,.workspace aside .workflow-chip .workflow-eye:focus-visible{outline:1px solid var(--accent2)}
 
@@ -554,3 +550,19 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 .workspace aside .workflow-toolbar #restore-defaults{margin-left:auto;padding:3px 2px}
 @media(max-width:1100px){.workspace aside .workflow-toolbar .actions{gap:0 1px}.workspace aside .workflow-toolbar .actions button,.workspace aside .workflow-toolbar #restore-defaults{font-size:9.5px;padding:3px 1px}}
 @media(max-width:300px){.workspace aside .workflow-toolbar .actions{flex-wrap:wrap}}
+
+/* FEDViz-style compact palette with custom hex entry, in the FPX theme. */
+.workspace aside .workflow-chip button.workflow-color,.workflow-color-palette button{width:22px;height:22px;min-height:0;min-width:22px;flex:none;padding:0;background:var(--swatch);border:1px solid color-mix(in srgb,var(--text) 22%,transparent);border-radius:4px;box-shadow:none;cursor:pointer}
+.workspace aside .workflow-chip button.workflow-color:hover:not(:disabled),.workflow-color-palette button:hover:not(:disabled){background:var(--swatch);border-color:var(--muted)}
+.workflow-color-picker{position:fixed;z-index:10000;background:var(--panel);color:var(--text);border:1px solid var(--muted);border-radius:9px;padding:10px;box-shadow:0 5px 18px #0006;width:min(190px,calc(100vw - 12px));box-sizing:border-box}
+.workflow-color-palette{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+.workflow-color-palette button{width:23px;height:23px;min-width:0}
+.workflow-color-palette button:hover,.workflow-color-palette button.selected,.workflow-color-palette button:focus-visible{outline:2px solid var(--muted);outline-offset:1px}
+.workflow-color-custom{display:flex;align-items:center;gap:6px;margin-top:10px}
+.workflow-color-custom label{display:flex;align-items:center;gap:4px;font-size:11px;min-width:0}
+.workflow-color-custom input{width:76px;min-width:0;padding:4px;font-size:11px;margin:0}
+.workflow-color-custom button{font-size:11px;padding:4px 7px;margin:0}
+
+/* Separate the three analysis tiers without stretching their plots. */
+.analysis-dashboard{row-gap:19px}
+@media(min-width:1151px){.evoked-row{column-gap:19px}}
