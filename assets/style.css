@@ -619,3 +619,6 @@ html[data-theme=light]{--slider-track:#b4b8be;--slider-thumb:#747980;--slider-ou
 #z-info-popover .hint{font-size:11px}
 #z-info-popover .splithead button{padding:0 4px;border:0;background:transparent;color:var(--muted);font-size:18px;line-height:1}
 #z-info-popover a{font-size:11px;text-decoration:underline}
+
+/* Keep plot-level labels subordinate to the analysis section headings. */
+.analysis-dashboard .spontaneous-wave-panel h2,.evoked-row > .card .splithead h2{font-size:12px;font-weight:400;color:var(--muted)}
