@@ -472,9 +472,17 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 .workspace aside .workflow-chip .workflow-qc.unscored{background:transparent}
 .analysis-dashboard .processed-panel .transient-plot{position:relative}
 /* Use the existing right axis gutter so raw and processed plot widths stay aligned. */
-.analysis-dashboard .processed-panel .transient-threshold{position:absolute;top:8px;bottom:32px;right:0;width:40px}
+.analysis-dashboard .processed-panel .transient-threshold{position:absolute;inset:0 0 0 auto;width:40px;pointer-events:none}
 .transient-threshold{display:flex;flex-direction:column;align-items:center;gap:3px;min-height:0;color:var(--muted)}
 .transient-threshold label,.transient-threshold output{font-size:10px;line-height:1.2;white-space:nowrap;text-align:center}
 .transient-threshold output{font-variant-numeric:tabular-nums;color:var(--text)}
-#peak-threshold{writing-mode:vertical-lr;direction:rtl;flex:1;min-height:0;min-width:0;width:20px;height:100%;margin:1px 0 0;padding:0;accent-color:var(--accent);cursor:ns-resize;touch-action:none}
+#peak-threshold{writing-mode:vertical-lr;direction:rtl;position:absolute;top:0;left:10px;min-height:0;min-width:0;width:20px;height:50%;margin:0;padding:0;accent-color:var(--accent);cursor:ns-resize;touch-action:none;pointer-events:auto}
 #peak-threshold:disabled{opacity:.45;cursor:default}
+
+/* The slider's zero is an orientation cue, not an absolute amplitude threshold. */
+.transient-threshold label{position:absolute;bottom:13px;left:0;right:0}
+.transient-threshold output{position:absolute;bottom:0;left:0;right:0}
+#peak-threshold-zero{position:absolute;right:0;top:50%;transform:translateY(-50%);font-size:9px;line-height:1;color:var(--muted)}
+.analysis-dashboard .legend button{display:inline-flex;align-items:center;gap:3px;border:0;border-radius:3px;background:transparent;color:var(--text);font:inherit;padding:1px 3px;min-width:0;white-space:normal;line-height:1.2}
+.analysis-dashboard .legend button:hover{background:var(--panel2)}
+.analysis-dashboard .legend button[aria-pressed="false"]{opacity:.42;text-decoration:line-through;color:var(--muted)}

@@ -4,6 +4,7 @@ const make=(name,i)=>({...C.preset(name),steps:C.editorSteps(C.preset(name).step
 const presetNames=['FPViz original','Double + OLS','Double + IRLS','Direct IRLS'];
 let migrationNotice='',editNotice='';
 const defaultPeakThreshold=1.5;let peakThreshold=defaultPeakThreshold,peakThresholdFrame=0;
+const hiddenTraces=new Set();let legendKey="";
 let workflows=presetNames.map(make),active=workflows[1].id,records=[],results=[],baseResults=[],runWorkflows=[],runRecords=[],worker=null,busy=false,dirty=false;
 try{const data=JSON.parse(localStorage.getItem('fpx-workflows-v1')||'null');if(data?.workflows?.length){data.workflows.forEach(C.validateWorkflow);if(data.workflows.some(w=>C.hadTimeRange(w.steps)))migrationNotice='Previous fit/baseline windows removed: full recordings are now used.';workflows=data.workflows.map(w=>({...w,name:w.name==='FPViz legacy'?'FPViz original':w.name,steps:C.editorSteps(w.steps)}));active=workflows.some(w=>w.id===data.active)?data.active:workflows[0].id;}}catch{}
 const wf=()=>workflows.find(w=>w.id===active),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),fmt=(x,d=2)=>Number.isFinite(x)?x.toFixed(d):'—',duration=s=>s>=3600?Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0'):Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
@@ -111,7 +112,7 @@ $('restore-defaults').onclick=()=>{
  workflows.push(...previous.filter(w=>!used.has(w.id)).map(w=>({...w,selected:false})));
  active=workflows[1].id;editNotice='';
  for(const [id,val] of Object.entries({window:'60','play-speed':'20','time-slider':0}))$(id).value=val;
- pausePlayback();setPeakThreshold(defaultPeakThreshold);refreshTransientResults();renderWorkflows();renderPlots();changed();
+ pausePlayback();hiddenTraces.clear();setPeakThreshold(defaultPeakThreshold);refreshTransientResults();renderWorkflows();renderPlots();changed();
 };
 function download(name,data,type='text/plain'){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 $('export-workflow').onclick=()=>download('FPX-workflows.json',JSON.stringify({format:'FPX',version:C.VERSION,workflows},null,2),'application/json');
@@ -231,24 +232,33 @@ $('play').onclick=()=>{
 };
 $('event-type').onchange=renderPlots;$('window').onchange=()=>{pausePlayback();$('time-slider').value=0;renderTraces();};$('time-slider').oninput=()=>{if(playing){playPosition=Number($('time-slider').value);playClock=performance.now();}renderTraces();};
 function bound(x,v,upper=false){let a=0,b=x.length;while(a<b){const m=(a+b)>>1;if(x[m]<v||(upper&&x[m]===v))a=m+1;else b=m;}return a;}
+function positionPeakSlider(meanY,height){
+ const y=Number.isFinite(meanY)?meanY:height/2;
+ const slider=$('peak-threshold'),zero=$('peak-threshold-zero');
+ // Native thumb center is approximately 8 px from the end of its track.
+ slider.style.height=Math.max(16,Math.min(height-22,y+8))+'px';
+ zero.style.top=y+'px';zero.hidden=!Number.isFinite(meanY);
+}
 function chart(id,series,opt={}){
  const c=$(id),rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(180,rect.width),h=Math.max(100,rect.height);
  c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
  const css=getComputedStyle(document.documentElement),color=k=>css.getPropertyValue(k).trim();
  ctx.fillStyle=color('--bg');ctx.fillRect(0,0,w,h);ctx.font='10px system-ui';ctx.fillStyle=color('--muted');
  const s=series.filter(a=>a.x?.length&&a.y?.length);
- if(!s.length){ctx.textAlign='center';ctx.fillText(opt.empty||'Results update automatically',w/2,h/2);return;}
+ if(!s.length){if(id==='trace-chart')positionPeakSlider(null,h);ctx.textAlign='center';ctx.fillText(opt.empty||'Results update automatically',w/2,h/2);return;}
  const lo=opt.lo??Math.min(...s.map(a=>a.x[0])),hi=opt.hi??Math.max(...s.map(a=>a.x.at(-1)));
  const primary=s.filter(a=>!a.aux),aux=s.filter(a=>a.aux),dual=primary.length>0&&aux.length>0;
  const left=58,right=w-(dual?43:(opt.rightPadding??14)),top=8,bottom=h-32;
- function limits(arr){let min=Infinity,max=-Infinity;for(const a of arr)for(let i=bound(a.x,lo),end=bound(a.x,hi,true);i<end;i++)if(Number.isFinite(a.y[i])){min=Math.min(min,a.y[i]);max=Math.max(max,a.y[i]);}
+ let traceSum=0,traceN=0;
+ function limits(arr){let min=Infinity,max=-Infinity;for(const a of arr)for(let i=bound(a.x,lo),end=bound(a.x,hi,true);i<end;i++)if(Number.isFinite(a.y[i])){min=Math.min(min,a.y[i]);max=Math.max(max,a.y[i]);if(id==='trace-chart'&&!a.aux){traceSum+=a.y[i];traceN++;}}
   if(!Number.isFinite(min))return null;if(opt.zeroLine){min=Math.min(min,0);max=Math.max(max,0)}const pad=(max-min||Math.max(Math.abs(max)*.01,1e-9))*.08;return [min-pad,max+pad];}
- const bounds=limits(primary.length?primary:aux),rawBounds=dual?limits(aux):bounds;if(!bounds||!rawBounds||right<=left)return;
+ const bounds=limits(primary.length?primary:aux),rawBounds=dual?limits(aux):bounds;if(!bounds||!rawBounds||right<=left){if(id==='trace-chart')positionPeakSlider(null,h);return;}
  const yAxis=C.niceAxis(...bounds,Math.max(3,Math.min(6,Math.floor((bottom-top)/29))),true);
  const rawAxis=dual?C.niceAxis(...rawBounds,3,true):yAxis;
  const xUnit=opt.xUnit??1,xAxis=C.niceAxis(lo/xUnit,hi/xUnit,opt.xTicks??Math.max(3,Math.min(6,Math.floor((right-left)/80))));
  const lim=[yAxis.lo,yAxis.hi],rawLim=[rawAxis.lo,rawAxis.hi];
  const X=x=>left+(x-lo)/Math.max(hi-lo,1e-9)*(right-left),Y=(y,l=lim)=>bottom-(y-l[0])/Math.max(l[1]-l[0],1e-15)*(bottom-top);
+ if(id==='trace-chart')positionPeakSlider(traceN?Y(traceSum/traceN):null,h);
  const numLabel=(v,step)=>{if(Math.abs(v)<step*1e-8)v=0;if(v!==0&&(Math.abs(v)>=1e5||Math.abs(v)<1e-3))return v.toExponential(1).replace('.0e','e').replace('e+','e');const d=Math.max(0,Math.min(10,Math.ceil(-Math.log10(step))+1));return Number(v.toFixed(d)).toString();};
  ctx.strokeStyle=color('--grid');ctx.lineWidth=.6;ctx.textAlign='right';ctx.textBaseline='middle';
  for(const a of yAxis.ticks){const b=Y(a);ctx.beginPath();ctx.moveTo(left,b);ctx.lineTo(right,b);ctx.stroke();ctx.fillStyle=color('--muted');ctx.fillText(numLabel(a,yAxis.step),left-4,b);}
@@ -287,15 +297,31 @@ function chart(id,series,opt={}){
 }
 function curves(list,field,kind){const rr=[];for(const w of runWorkflows){const q=list.filter(a=>a.workflowId===w.id).map(a=>field==='event'?a.metrics.event[kind]:a.metrics.peaks).filter(a=>a&&(field==='event'?a.curve:a.shape));if(!q.length)continue;const units=new Set(list.filter(a=>a.workflowId===w.id).map(a=>a.metrics.units));const arr=q[0].rel.map((_,i)=>q.reduce((s,a)=>s+(field==='event'?a.curve[i]:a.shape[i]),0)/q.length);rr.push({x:q[0].rel,y:arr,color:w.color,name:w.name,units:[...units].join('/')});}return rr;}
 const normalizedCache=new WeakMap();
+const visibleRuns=list=>list.filter(r=>!hiddenTraces.has(r.workflowId));
+function renderLegend(legend,markers){
+ const key=JSON.stringify([legend.map(w=>[w.id,w.name,w.color]),!!markers.length]);
+ if(key!==legendKey){
+  legendKey=key;$('legend').innerHTML=legend.map(w=>'<button type="button" data-trace="'+esc(w.id)+'" aria-label="Show or hide '+esc(w.name)+'"><i style="background:'+esc(w.color)+'"></i>'+esc(w.name)+'</button>').join('')+(markers.length?'<span title="Amber: selected event type; gray: other events"><i class="event-key"></i>Events</span>':'');
+ }
+ for(const b of $('legend').querySelectorAll('[data-trace]')){
+  const visible=!hiddenTraces.has(b.dataset.trace);b.setAttribute('aria-pressed',String(visible));
+  b.title=(visible?'Hide ':'Show ')+b.textContent+' in plots (metrics unchanged)';
+ }
+}
+$('legend').onclick=e=>{
+ const b=e.target.closest('button[data-trace]');if(!b)return;
+ const id=b.dataset.trace;if(hiddenTraces.has(id))hiddenTraces.delete(id);else hiddenTraces.add(id);
+ renderPlots();
+};
 function renderTraces(){
  const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id),maxT=r?.t.at(-1)||0,win=$('window').value==='all'?maxT:Math.min(maxT,+$('window').value);$('time-slider').max=Math.max(0,maxT-win);const lo=Math.min(+$('time-slider').value,Math.max(0,maxT-win)),hi=lo+win;$('time-slider').disabled=!r||win>=maxT;$('play').disabled=$('time-slider').disabled;$('raw-chart').tabIndex=$('time-slider').disabled?-1:0;$('raw-chart').setAttribute('aria-disabled',String($('time-slider').disabled));if($('play').disabled&&playing)pausePlayback();$('time-label').textContent=r?duration(lo)+' – '+duration(hi):'';
  const legend=valid.map(a=>workflowBy(a.workflowId)).filter(Boolean);
  const selection=$('raw-window');selection.hidden=!r||!maxT;selection.style.left=(maxT?100*lo/maxT:0)+'%';selection.style.width=(maxT?100*win/maxT:0)+'%';
  const kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
- $('legend').innerHTML=legend.map(w=>'<span><i style="background:'+esc(w.color)+'"></i>'+esc(w.name)+'</span>').join('')+(markers.length?'<span title="Amber: selected event type; gray: other events"><i class="event-key"></i>Events</span>':'');
- const units=new Set(valid.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
- const processed=valid.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,peaks:a.metrics.peaks.indices}));
- chart('trace-chart',processed,{lo,hi,markers,showPeaks:true,rightPadding:43,yLabel:valid.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:r?'Results update automatically':'Load a recording'});
+ renderLegend(legend,markers);const visible=visibleRuns(valid);
+ const units=new Set(visible.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
+ const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,peaks:a.metrics.peaks.indices}));
+ chart('trace-chart',processed,{lo,hi,markers,showPeaks:true,rightPadding:43,yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
  $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';
 }
 function renderEventPeak(list,kind){
@@ -430,12 +456,12 @@ function renderSpontaneous(list){
 }
 function updatePeakThreshold(){
  peakThresholdFrame=0;if(!runCfg||runCfg.prominence===peakThreshold)return;
- refreshTransientResults();renderTraces();renderRecordingMetrics();renderSpontaneous(ok().filter(a=>a.recordId===currentRec()?.id));
+ refreshTransientResults();renderTraces();renderRecordingMetrics();renderSpontaneous(visibleRuns(ok().filter(a=>a.recordId===currentRec()?.id)));
 }
 $('peak-threshold').oninput=e=>{setPeakThreshold(+e.target.value);if(!peakThresholdFrame)peakThresholdFrame=requestAnimationFrame(updatePeakThreshold);};
 $('peak-threshold').onchange=()=>{if(peakThresholdFrame){cancelAnimationFrame(peakThresholdFrame);updatePeakThreshold();}};
 function renderPlots(){updateWorkflowScores();renderTraces();renderRaw();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
- const list=valid,kind=$('event-type').value,ev=curves(list,'event',kind);const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,yLabel:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',xLabel:'Time (s)',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});renderRecordingMetrics();renderSpontaneous(list);renderEventPeak(list,kind);
+ const list=visibleRuns(valid),kind=$('event-type').value,ev=curves(list,'event',kind);const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,yLabel:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',xLabel:'Time (s)',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});renderRecordingMetrics();renderSpontaneous(list);renderEventPeak(list,kind);
  $('event-note').textContent=(eu.size>1?'Mixed units cannot be averaged. ':'')+'Baseline-subtracted.';
 }
 function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.peaks.rise,m?.peaks.fall,m?.qc?.value,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late,m?.peaks.count];}
