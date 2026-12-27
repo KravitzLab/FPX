@@ -546,3 +546,11 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 #qc-info-dialog p{font-size:13px;line-height:1.45;margin:9px 0}
 #qc-info-dialog .qc-info-caution{color:var(--muted);margin-bottom:0}
 #qc-info-dialog .splithead button{font-size:20px;line-height:1;border:0;background:transparent;padding:2px 6px}
+
+/* Keep all workflow actions on the same compact row. */
+.workspace aside .workflow-toolbar{grid-template-columns:minmax(0,1fr)}
+.workspace aside .workflow-toolbar .actions{gap:0 2px;flex-wrap:nowrap}
+.workspace aside .workflow-toolbar .actions button{padding:3px 2px}
+.workspace aside .workflow-toolbar #restore-defaults{margin-left:auto;padding:3px 2px}
+@media(max-width:1100px){.workspace aside .workflow-toolbar .actions{gap:0 1px}.workspace aside .workflow-toolbar .actions button,.workspace aside .workflow-toolbar #restore-defaults{font-size:9.5px;padding:3px 1px}}
+@media(max-width:300px){.workspace aside .workflow-toolbar .actions{flex-wrap:wrap}}
