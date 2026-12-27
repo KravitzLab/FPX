@@ -396,6 +396,7 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 .brand .fpx-wordmark .fpx-letters{color:inherit}
 .brand .fpx-wordmark .fpx-x{color:var(--accent2)}
+.brand .tagline{color:var(--accent2);align-self:flex-end;margin-bottom:3px;line-height:1.15}
 .fpx-mark{display:block;width:30px;height:30px;flex:none}
 @media(max-width:720px){.brand .fpx-wordmark{font-size:25px;gap:5px}.fpx-mark{width:25px;height:25px}}
 
