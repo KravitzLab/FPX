@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.17';
+const VERSION='0.1.18';
 const QC=typeof module!=='undefined'?require('./fpviz-qc.js'):root.FPVizEngine;
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{percentile:25}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
@@ -202,12 +202,26 @@ function epochs(rec,y,kind,pre=3,post=5){const {rel,rows,events}=eventTrials(rec
  const trials=rows.map((row,i)=>({time:events[i],auc:postEventAUC(rel,row,post),peak:max(row.filter((_,j)=>rel[j]>=0&&rel[j]<=post))}));
  const amps=rows.map(v=>mean(v.filter((_,i)=>rel[i]>=0&&rel[i]<=Math.min(1.5,post)))),mu=mean(amps),half=Math.floor(amps.length/2);return {rel,curve,n:rows.length,trials,peak:max(curve.filter((_,i)=>rel[i]>=0)),mean:mu,effect:amps.length>1&&sd(amps)>0?mu/sd(amps):null,early:half?mean(amps.slice(0,half)):null,late:half?mean(amps.slice(-half)):null};
 }
+// Half-height times of the displayed peak-aligned mean, using FPViz's endpoint
+// baseline and nearest interpolated crossings. Unobserved crossings stay null.
+function halfPeakTimes(rel,shape){
+ const missing={rise:null,fall:null};if(!shape||shape.length<3||rel.length!==shape.length||!shape.every(Number.isFinite))return missing;
+ let peak=0;for(let i=1;i<shape.length;i++)if(shape[i]>shape[peak])peak=i;
+ const baseline=(shape[0]+shape.at(-1))/2,amplitude=shape[peak]-baseline;
+ if(!(amplitude>0)||peak===0||peak===shape.length-1)return missing;
+ const half=baseline+amplitude/2,cross=i=>rel[i-1]+(half-shape[i-1])/(shape[i]-shape[i-1])*(rel[i]-rel[i-1]);
+ let rise=null,fall=null;
+ for(let i=peak;i>0;i--)if(shape[i-1]<half&&shape[i]>=half){rise=rel[peak]-cross(i);break;}
+ for(let i=peak+1;i<shape.length;i++)if(shape[i-1]>half&&shape[i]<=half){fall=cross(i)-rel[peak];break;}
+ return {rise:rise>0?rise:null,fall:fall>0?fall:null};
+}
 function transientMetrics(rec,y,threshold=1.5,exclude=5){
- const s=sd(y);if(!(s>0))return {count:0,rate:0,prom:null,indices:[],shape:null};const avg=mean(y),z=y.map(v=>(v-avg)/s),all=Object.values(rec.events).flat().sort((a,b)=>a-b),pk=N.findPeaks(z,0,z.length,threshold);let idx=0,eligible=0;const good=new Uint8Array(z.length);
+ const s=sd(y);if(!(s>0))return {count:0,rate:0,prom:null,indices:[],shape:null,rise:null,fall:null};const avg=mean(y),z=y.map(v=>(v-avg)/s),all=Object.values(rec.events).flat().sort((a,b)=>a-b),pk=N.findPeaks(z,0,z.length,threshold);let idx=0,eligible=0;const good=new Uint8Array(z.length);
  for(let i=0;i<z.length;i++){while(idx<all.length&&all[idx]<rec.t[i]-exclude)idx++;if(idx===all.length||all[idx]>rec.t[i]+exclude){good[i]=1;eligible++;}}
  const peaks=[];for(const p of pk)if(good[p[0]]){if(peaks.length&&p[0]-peaks.at(-1)[0]<rec.rate*.25){if(p[1]>peaks.at(-1)[1])peaks[peaks.length-1]=p;}else peaks.push(p);}
  const rel=range(-1,3,.05),rows=peaks.slice(0,2000).map(p=>epoch(rec.t,z,rec.t[p[0]],rel,1)).filter(Boolean);
- return {count:peaks.length,rate:eligible?peaks.length*60/(eligible/rec.rate):null,prom:peaks.length?med(peaks.map(p=>p[1])):null,indices:peaks.map(p=>p[0]),rel,shape:average(rows,rel.length)};
+ const shape=average(rows,rel.length);
+ return {count:peaks.length,rate:eligible?peaks.length*60/(eligible/rec.rate):null,prom:peaks.length?med(peaks.map(p=>p[1])):null,indices:peaks.map(p=>p[0]),rel,shape,...halfPeakTimes(rel,shape)};
 }
 function recovery(rec,out){
  if(!rec.truth||!out.physical)return null;const p=out.physical.map(x=>x/100),t=rec.truth;const err=(a,b)=>Math.sqrt(mean(a.map((x,i)=>(x-b[i])**2))/Math.max(1e-24,mean(b.map(x=>x*x))));
@@ -229,5 +243,5 @@ function synthetic(opts={},seed=42){
  for(let i=0;i<n;i++){const q=t[i]/p.duration,fy=(1+p.bleach*(.7*Math.exp(-t[i]/110)+.3*Math.exp(-t[i]/10)))*(1-p.degrade*q),fx=.8*(1+p.bleach*(.7*Math.exp(-t[i]/(110*(1-p.mismatch*.7)))+.3*Math.exp(-t[i]/(10*(1+p.mismatch*2)))))*(1-p.degrade*q*.5);x[i]=fx*(1+move[i])+p.noise*gaussian();y[i]=fy*(1+truth[i])*(1+move[i]*(1+p.degrade*q))+p.noise*(1+p.degrade*q)*gaussian();}
  return {name:'Synthetic '+seed,t,y,x,rate:r,events:{Cue:ev},truth,truthEvents:{evoked:ev,spontaneous:sp},source:'synthetic',config:p};
 }
-const api={VERSION,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,hadTimeRange,toggleStep,run,analyze,synthetic,epochs,eventTrials,transientMetrics,recovery,range,med,sd,mean,filt,irls};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
+const api={VERSION,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,hadTimeRange,toggleStep,run,analyze,synthetic,epochs,eventTrials,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);

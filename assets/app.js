@@ -87,14 +87,14 @@ function setRecording(r){
 }
 function renderRecords(){
  const r=currentRec(),el=$('recording-info');el.hidden=!r;document.body.classList.toggle('awaiting-recording',!r);
- $('recording-name').textContent=r?.name||'';$('recording-meta').textContent=r?duration(r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz · '+Object.values(r.events).flat().length+' events':'';
+ $('recording-name').textContent=r?.name||'';$('recording-meta').textContent=r?duration(r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz'+(r.timeUnit?' · '+r.timeUnit+' input':'')+' · '+Object.values(r.events).flat().length+' events':'';
  el.title=r?.note||'';updateEventTypes();
 }
 $('clear-recordings').onclick=()=>{++loadEpoch;loadStatus();setRecording(null)};
 $('drop').onclick=()=>$('files').click();$('drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('files').click()}};$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')};$('drop').ondragleave=()=>$('drop').classList.remove('drag');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('drag');load([...e.dataTransfer.files])};$('files').onchange=()=>{load([...$('files').files]);$('files').value=''};
 async function load(files){
  if(!files.length)return;const token=++loadEpoch;loadStatus('Reading…');
- try{const a=await I.importSingle(files,$('unit').value);if(token!==loadEpoch)return;setRecording(a.record);FPXAnalytics.imported(files[0],currentRec());loadStatus(a.errors.length?'Skipped '+a.errors.length+' non-recording file(s).':'');}
+ try{const a=await I.importSingle(files);if(token!==loadEpoch)return;setRecording(a.record);FPXAnalytics.imported(files[0],currentRec());loadStatus(a.errors.length?'Skipped '+a.errors.length+' non-recording file(s).':'');}
  catch(e){if(token===loadEpoch)loadStatus(e.message,true)}
 }
 async function example(n){
@@ -220,7 +220,7 @@ function renderTraces(){
  $('legend').innerHTML=legend.map(w=>'<span><i style="background:'+esc(w.color)+'"></i>'+esc(w.name)+'</span>').join('')+(r?'<span class="raw-legend"><i style="background:#38ad86"></i>Raw signal</span><span class="raw-legend"><i style="background:#659df0"></i>Reference</span>':'')+(markers.length?'<span title="Amber: selected event type; gray: other events"><i class="event-key"></i>Events</span>':'');
  const units=new Set(valid.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=valid.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color}));
- chart('trace-chart',[...raw,...processed],{lo,hi,markers,title:valid.length?'Processed · '+(mixed?'display SD':[...units][0])+'    |    raw AU (right)':'Raw channels · AU',empty:'Load a recording'});
+ chart('trace-chart',[...raw,...processed],{lo,hi,markers,rightPadding:43,title:valid.length?'Processed · '+(mixed?'display SD':[...units][0])+'    |    raw AU (right)':'Raw channels · AU',empty:'Load a recording'});
  $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';
  $('export-trace').disabled=stale||!valid.length;$('chart-png').disabled=stale||!valid.length;
 }
@@ -238,19 +238,23 @@ function renderEventPeak(list,kind){
  $('evoked-peak-note').textContent=mixed?'Mixed units cannot be compared directly.':n?'Peak · 0–'+post+' s after event · baseline-subtracted':'';
 }
 function renderPeakMetrics(list){
- const labels=['Workflow','n','/min','Prom. SD','QC*'];
+ const labels=['Workflow','QC*','n','/min','Prom. SD','Rise (s)','Fall (s)'];
  const rows=runWorkflows.map(w=>({w,q:list.filter(a=>a.workflowId===w.id)})).filter(a=>a.q.length);
- $('peak-metrics').parentElement.hidden=!rows.length;table('peak-metrics',labels,rows.map(({w,q})=>[w.name,q.reduce((n,r)=>n+(r.metrics.peaks.count||0),0),fmt(meanValid(q.map(r=>r.metrics.peaks.rate))),fmt(meanValid(q.map(r=>r.metrics.peaks.prom))),fmt(meanValid(q.map(r=>r.metrics.qc?.value)),0)]));
- $('peak-metrics').querySelector('th:last-child').title='FPViz-QC (0–100), adapted to workflow output. Same integrated-v1 weights and raw acquisition safeguards; pre-regression reference overlap.';
- for(const [i,tr] of Array.from($('peak-metrics').querySelectorAll('tbody tr')).entries()){tr.firstElementChild.style.color=rows[i].w.color;const qc=rows[i].q[0].metrics.qc,cell=tr.lastElementChild;cell.title=qc?.reason||('FPViz QC · '+(qc?.label||'Unscored')+(qc?.caps?.length?' · '+qc.caps.map(c=>c.reason+' ≤'+c.limit).join(', '):''));if(Number.isFinite(qc?.value))cell.style.color=qc.value>=80?'var(--accent2)':qc.value>=50?'var(--warn)':'var(--danger)';}
+ $('peak-metrics').parentElement.hidden=!rows.length;
+ table('peak-metrics',labels,rows.map(({w,q})=>[w.name,fmt(meanValid(q.map(r=>r.metrics.qc?.value)),0),q.reduce((n,r)=>n+(r.metrics.peaks.count||0),0),fmt(meanValid(q.map(r=>r.metrics.peaks.rate))),fmt(meanValid(q.map(r=>r.metrics.peaks.prom))),fmt(meanValid(q.map(r=>r.metrics.peaks.rise))),fmt(meanValid(q.map(r=>r.metrics.peaks.fall)))]));
+ const headers=$('peak-metrics').querySelectorAll('th');headers[1].title='FPViz-QC (0–100), adapted to workflow output. Same integrated-v1 weights and raw acquisition safeguards; pre-regression reference overlap.';headers[5].title='Half-height to peak of the displayed mean transient';headers[6].title='Peak to half-height of the displayed mean transient';
+ for(const [i,tr] of Array.from($('peak-metrics').querySelectorAll('tbody tr')).entries()){
+  tr.firstElementChild.style.color=rows[i].w.color;const qc=rows[i].q[0].metrics.qc,cell=tr.children[1];cell.className='qc-cell';cell.title=qc?.reason||('FPViz QC · '+(qc?.label||'Unscored')+(qc?.caps?.length?' · '+qc.caps.map(c=>c.reason+' ≤'+c.limit).join(', '):''));
+  const badge=document.createElement('span');badge.className='qc-score '+(Number.isFinite(qc?.value)?qc.value>=80?'good':qc.value>=50?'fair':'poor':'unscored');badge.textContent=cell.textContent;cell.replaceChildren(badge);
+ }
 }
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
- chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1},{x:r.t,y:r.x,color:'#659df0',width:1}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,title:'Raw fluorescence · AU | Time (s)',empty:'Load a recording'});
+ chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1},{x:r.t,y:r.x,color:'#659df0',width:1}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:43,title:'Raw · AU | Time (s)',empty:'Load a recording'});
 }
 $('raw-chart').onclick=e=>{
  const r=currentRec(),slider=$('time-slider');if(!r||slider.disabled)return;
- const rect=e.currentTarget.getBoundingClientRect(),frac=Math.max(0,Math.min(1,(e.clientX-rect.left-43)/Math.max(1,rect.width-50))),maxT=r.t.at(-1),win=maxT-Number(slider.max);
+ const rect=e.currentTarget.getBoundingClientRect(),frac=Math.max(0,Math.min(1,(e.clientX-rect.left-43)/Math.max(1,rect.width-86))),maxT=r.t.at(-1),win=maxT-Number(slider.max);
  pausePlayback();slider.value=Math.max(0,Math.min(Number(slider.max),frac*maxT-win/2));renderTraces();
 };
 function renderPlots(){renderTraces();renderRaw();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
@@ -258,8 +262,8 @@ function renderPlots(){renderTraces();renderRaw();const r=currentRec(),valid=ok(
  $('event-note').textContent=(eu.size>1?'Mixed units cannot be averaged. ':'')+'Baseline-subtracted.';$('export-trace').disabled=stale||!valid.length;$('chart-png').disabled=stale||!valid.length;
 }
 function meanValid(a){a=a.filter(Number.isFinite);return a.length?C.mean(a):null;}
-function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.qc?.value,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late];}
-const columns=['Events','Evoked peak','Evoked effect','Early response','Late response','Peaks/min','Prom. SD','FPViz QC*','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained'];
+function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.peaks.rise,m?.peaks.fall,m?.qc?.value,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late];}
+const columns=['Events','Evoked peak','Evoked effect','Early response','Late response','Peaks/min','Prom. SD','Rise (s)','Fall (s)','FPViz QC*','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained'];
 function table(id,head,rows){$(id).innerHTML='<thead><tr>'+head.map(v=>'<th>'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody>';}
 function renderTables(){const kind=$('event-type').value;table('detail-table',['Workflow','Units',...columns,'Status'],results.map(r=>[workflowBy(r.workflowId)?.name,r.metrics?.units||'—',...metrics(r,kind).map(x=>fmt(x)),r.error||r.metrics?.warning.join('; ')||'OK']));['export-metrics','export-session'].forEach(id=>$(id).disabled=stale||!results.length);}
 $('event-type').addEventListener('change',renderTables);const csvVal=v=>'"'+String(v??'').replace(/"/g,'""')+'"';

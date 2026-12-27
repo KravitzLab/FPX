@@ -113,3 +113,31 @@ console.log('Core, import, sample and pipeline tests passed.');
  await assert.rejects(I.importSingle([{name:'bad.csv',text:async()=> 'bad'}]),/detect|valid/);
  console.log('Single recording import checks passed.');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+// Mean transient half-height kinetics: asymmetric, interpolated, and missing crossings.
+{
+ const t=[-1,-.5,0,.5,1,1.5,2],wave=[0,1,4,3,2,1,0];
+ const k=C.halfPeakTimes(t,wave);
+ assert(Math.abs(k.rise-1/3)<1e-9);assert.equal(k.fall,1);
+ assert.deepEqual(C.halfPeakTimes(t,null),{rise:null,fall:null});
+ const partial=C.halfPeakTimes(t,[0,1,4,3.9,3.8,3.7,3.6]);assert(partial.rise>0);assert.equal(partial.fall,null);
+ assert.deepEqual(C.halfPeakTimes(t,[1,1,1,1,1,1,1]),{rise:null,fall:null});
+ const m=C.transientMetrics(a,a.y);assert('rise' in m&&'fall' in m);
+}
+console.log('Mean transient half-height kinetics passed.');
+
+// Automatic time inference prioritizes explicit headers and avoids slow-rate
+// misinterpretations of short millisecond recordings.
+{
+ const I=require('../assets/import.js');
+ for(const [header,dt,span,expected] of [
+ ['Time_s',2,10000,'s'],['Time_ms',.1,1200,'ms'],
+ ['Time',.1,3600,'s'],['Time',100,3600000,'ms'],
+ ['Time',50,15000,'ms'],['Time',.05,300,'s'],
+ ['Time',1,7200,'s'],['Time',1,7200000,'ms'],
+ ['Timestamp',.1,1200,'s'],['Time (milliseconds)',100,1200000,'ms']
+ ])assert.equal(I.inferTimeUnit(header,dt,span).unit,expected);
+ const input=['Time_s,Fluorescence,Isosbestic',...Array.from({length:40},(_,i)=>[i*2,100+i,90+i].join(','))].join('\n');
+ assert.equal(I.parseCSV(input,'slow').rate,.5);
+}
+console.log('Automatic recording time unit inference passed.');

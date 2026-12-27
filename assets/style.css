@@ -263,3 +263,22 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 .source-meta .source-link:hover{color:var(--accent2)}
 #settings-drawer{inset:0 auto 0 0;border-left:0;border-right:1px solid var(--border)}
 @media(max-width:720px){.privacy-statement{max-width:235px;font-size:9px}.app-header .header-right{font-size:10px}.source-meta .source-link,.source-meta .version{font-size:10px}.brand{align-self:center}}
+
+/* Matched raw/processed plot widths; metrics above the full-width mean transient. */
+.analysis-dashboard .raw-panel{grid-column:1;grid-row:1}
+.analysis-dashboard .processed-panel{grid-column:1;grid-row:2}
+.analysis-dashboard .spontaneous-panel{grid-column:2;grid-row:1 / span 2;align-self:stretch;display:flex;flex-direction:column}
+.analysis-dashboard .raw-overview{height:clamp(112px,18vh,174px)}
+.raw-overview canvas{cursor:crosshair}
+.raw-window-track{right:43px}
+.analysis-dashboard .peak-view,.analysis-dashboard .peak-view:has(.metrics-compact:not([hidden])){display:flex;flex-direction:column;gap:8px;flex:1;margin-top:5px;min-height:0}
+.analysis-dashboard .peak-view .metrics-compact{align-self:stretch;margin:0;max-height:180px;overflow:auto}
+.analysis-dashboard .peak-view .metrics-compact table{font-size:11px}
+.analysis-dashboard .metrics-compact th,.analysis-dashboard .metrics-compact td{padding:4px 3px}
+.analysis-dashboard .metrics-compact th:nth-child(2),.analysis-dashboard .metrics-compact td:nth-child(2){text-align:center}
+.analysis-dashboard #peak-chart{height:clamp(175px,30vh,290px);flex:1;min-height:155px;min-width:0;width:100%}
+.qc-score{display:inline-block;min-width:30px;padding:2px 5px;border-radius:4px;text-align:center;font-size:14px;line-height:1.1;font-weight:750;color:var(--muted);background:var(--panel2)}
+.qc-score.good{color:var(--accent2);background:color-mix(in srgb,var(--accent) 16%,var(--bg))}
+.qc-score.fair{color:var(--warn);background:color-mix(in srgb,var(--warn) 13%,var(--bg))}
+.qc-score.poor{color:var(--danger);background:color-mix(in srgb,var(--danger) 13%,var(--bg))}
+@media(max-width:900px){.analysis-dashboard .raw-panel,.analysis-dashboard .processed-panel,.analysis-dashboard .spontaneous-panel{grid-column:1;grid-row:auto}.analysis-dashboard #peak-chart{height:190px;flex:none}}

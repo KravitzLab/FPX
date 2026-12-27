@@ -2,6 +2,23 @@
 (function(root){
 const C=typeof module!=='undefined'?require('./core.js'):root.FPXCore;
 function split(line,sep){const out=[];let q=false,v='';for(let i=0;i<line.length;i++){let c=line[i];if(c==='"'){if(q&&line[i+1]==='"'){v+='"';i++;}else q=!q;}else if(c===sep&&!q){out.push(v.trim());v='';}else v+=c;}out.push(v.trim());return out;}
+// Prefer explicit headers. For unlabelled timestamps, the usual session
+// duration is 10–300 min; the sampling interval prevents short ms files or
+// long second files from being mistaken for implausibly slow/fast recordings.
+function inferTimeUnit(header,rawDt,rawSpan,unit='auto'){
+ if(unit==='ms'||unit==='s')return {unit,reason:'specified'};
+ const h=header.toLowerCase().replace(/[^a-z0-9]/g,'');
+ if(/(?:ms|milliseconds)$/.test(h)&&h!=='timestamps')return {unit:'ms',reason:'header'};
+ if(/^time(?:stamp)?(?:s|sec|seconds)$/.test(h)&&h!=='timestamps')return {unit:'s',reason:'header'};
+ const choices=[{unit:'s',scale:1},{unit:'ms',scale:.001}].map(c=>({...c,rate:1/(rawDt*c.scale),duration:rawSpan*c.scale}));
+ const plausible=choices.filter(c=>c.rate>=1&&c.rate<=1000);
+ if(plausible.length===1)return {unit:plausible[0].unit,reason:'sampling interval'};
+ const pool=plausible.length?plausible:choices,typical=pool.filter(c=>c.duration>=600&&c.duration<=18000);
+ if(typical.length===1)return {unit:typical[0].unit,reason:'10–300 min duration'};
+ const distance=c=>Math.abs(Math.log(c.duration/Math.min(18000,Math.max(600,c.duration))));
+ const best=pool.slice().sort((a,b)=>distance(a)-distance(b))[0];
+ return {unit:best.unit,reason:'estimated from duration and sampling interval'};
+}
 function parseCSV(text,name,unit='auto'){
  const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(v=>v.trim()),norm=s=>s.toLowerCase().replace(/[^a-z0-9]/g,''),find=(h,patterns)=>h.findIndex(x=>patterns.some(p=>p.test(x)));
  let head=-1,idx,sep,headers;
@@ -11,14 +28,15 @@ function parseCSV(text,name,unit='auto'){
  for(let i=head+1;i<lines.length;i++){const p=split(lines[i],sep);if(idx.some(j=>!p[j]||!Number.isFinite(+p[j])))continue;const a=+p[idx[0]];t.push(a);y.push(+p[idx[1]]);x.push(+p[idx[2]]);for(const {v,i:j} of eventCols){const val=p[j];if(!val){last[j]=null;continue;}const numeric=Number(val),isNum=Number.isFinite(numeric),label=v.replace(/^event[_ : -]*/i,'')||'Event',k=isNum?label:val.trim();if(isNum){if(numeric!==0&&last[j]!==numeric)(events[k]??=[]).push(a);last[j]=numeric;}else{if(last[j]!==val&&!/^(none|nan|false)$/i.test(val))(events[k]??=[]).push(a);last[j]=val;}}}
  if(t.length<24)throw Error('Not enough finite rows');
  const dif=[];for(let i=1;i<t.length;i++)if(t[i]>t[i-1])dif.push(t[i]-t[i-1]);if(!dif.length)throw Error('Non-increasing timestamps');
- const rawDt=C.med(dif),explicit=/ms|millisecond/i.test(headers[idx[0]]),auto=explicit||(!/sec|\(s\)/i.test(headers[idx[0]])&&rawDt>1),scale=unit==='ms'||(unit==='auto'&&auto)?.001:1,dt=rawDt*scale,rate=1/dt;
- if(!(rate>0&&rate<100000))throw Error('Invalid sampling rate');
+ const rawDt=C.med(dif);
  let a=0,b=1,begin=0;for(let i=1;i<=t.length;i++){if(i===t.length||t[i]<=t[i-1]||t[i]-t[i-1]>3*rawDt){if(i-begin>b-a){a=begin;b=i;}begin=i;}}
  if(b-a<24)throw Error('No continuous recording with 24 samples');
+ const inferred=inferTimeUnit(headers[idx[0]],rawDt,t[b-1]-t[a],unit),scale=inferred.unit==='ms'?.001:1,dt=rawDt*scale,rate=1/dt;
+ if(!(rate>0&&rate<100000))throw Error('Invalid sampling rate');
  const n=Math.floor((t[b-1]-t[a])/rawDt+1e-5)+1;if(n>2000000)throw Error('Recording exceeds 2 million samples; split it before importing');
  const grid=Float64Array.from({length:n},(_,i)=>i*dt),origin=t[a],yy=new Float64Array(n),xx=new Float64Array(n);let j=a+1;for(let i=0;i<n;i++){const v=origin+grid[i]/scale;while(j<b-1&&t[j]<v)j++;const f=Math.min(1,Math.max(0,(v-t[j-1])/(t[j]-t[j-1])));yy[i]=y[j-1]+(y[j]-y[j-1])*f;xx[i]=x[j-1]+(x[j]-x[j-1])*f;}
  for(const k of Object.keys(events))events[k]=events[k].filter(v=>v>=t[a]&&v<=t[b-1]).map(v=>(v-origin)*scale);
- return {name,t:grid,y:yy,x:xx,rate,events,source:'upload',note:'Uniform grid '+rate.toFixed(2)+' Hz · '+(b-a)+'/'+t.length+' finite rows in longest continuous run · '+(scale===.001?'ms':'s')+' input',origin,scale};
+ return {name,t:grid,y:yy,x:xx,rate,events,source:'upload',timeUnit:inferred.unit,note:'Uniform grid '+rate.toFixed(2)+' Hz · '+(b-a)+'/'+t.length+' finite rows in longest continuous run · '+(scale===.001?'ms':'s')+' input ('+inferred.reason+')',origin,scale};
 }
 async function unzip(buf){const dv=new DataView(buf),bytes=new Uint8Array(buf);let e=buf.byteLength-22;while(e>=Math.max(0,buf.byteLength-65557)&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0||dv.getUint32(e,true)!==0x06054b50)throw Error('Invalid ZIP');
  const count=dv.getUint16(e+10,true),out=[];let at=dv.getUint32(e+16,true),total=0;
@@ -34,5 +52,5 @@ async function importSingle(files,unit='auto'){
  if(!records.length)throw Error(errors[0]||'No valid recording found.');
  return {record:records[0],errors};
 }
-const api={parseCSV,unzip,importFiles,importSingle,attachRWD};root.FPXImport=api;if(typeof module!=='undefined')module.exports=api;
+const api={inferTimeUnit,parseCSV,unzip,importFiles,importSingle,attachRWD};root.FPXImport=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);
