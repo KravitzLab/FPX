@@ -27,5 +27,12 @@ async function unzip(buf){const dv=new DataView(buf),bytes=new Uint8Array(buf);l
 }
 function attachRWD(rec,text){const l=text.trim().split(/\r?\n/),h=split(l[0],',').map(x=>x.toLowerCase()),ti=h.findIndex(x=>/timestamp|^time$/.test(x)),si=h.indexOf('state');if(ti<0||si<0)return;const pairs=l.slice(1).map(v=>split(v,',')).map(v=>[+v[ti],+v[si]]);for(let i=0;i<pairs.length-1;i++){const [t,s]=pairs[i],[t2,s2]=pairs[i+1];if(s!==0||s2!==1)continue;const w=t2-t,k=w>=75&&w<=150?'pulse100':w>=300&&w<=700?'pulse500':null,e=(t-rec.origin)*rec.scale;if(k&&e>=0&&e<=rec.t.at(-1))(rec.events[k]??=[]).push(e);}}
 async function importFiles(files,unit='auto'){const entries=[];for(const f of files){if(/\.zip$/i.test(f.name))entries.push(...await unzip(await f.arrayBuffer()));else entries.push({name:f.name,text:await f.text()});}const records=[],errors=[];for(const f of entries){if(/(?:^|\/)Events\.csv$/i.test(f.name)||/Fluorescence-unaligned\.csv$/i.test(f.name))continue;try{const rec=parseCSV(f.text,f.name.split('/').at(-1),unit);const ev=entries.find(v=>v.name===f.name.replace(/[^/]+$/,'Events.csv'));if(ev)attachRWD(rec,ev.text);records.push(rec);}catch(e){errors.push(f.name+': '+e.message);}}return {records,errors};}
-const api={parseCSV,unzip,importFiles,attachRWD};root.FPXImport=api;if(typeof module!=='undefined')module.exports=api;
+async function importSingle(files,unit='auto'){
+ if(files.length!==1)throw Error('Choose one recording file at a time.');
+ const {records,errors}=await importFiles(files,unit);
+ if(records.length>1)throw Error('This ZIP contains multiple recordings. Choose one recording.');
+ if(!records.length)throw Error(errors[0]||'No valid recording found.');
+ return {record:records[0],errors};
+}
+const api={parseCSV,unzip,importFiles,importSingle,attachRWD};root.FPXImport=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);

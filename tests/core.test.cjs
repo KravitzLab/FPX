@@ -100,3 +100,11 @@ console.log('Core, import, sample and pipeline tests passed.');
  assert.deepEqual(C.run(rec,old).y,C.run(rec,C.preset('Double + OLS')).y);
  console.log('Single-row editor, optional steps, full-recording fits and dependencies passed.');
 }
+
+(async()=>{
+ const file={name:'test.csv',text:async()=>csv};
+ const one=await I.importSingle([file]);assert.equal(one.record.name,'test.csv');
+ await assert.rejects(I.importSingle([file,file]),/one recording file/);
+ await assert.rejects(I.importSingle([{name:'bad.csv',text:async()=> 'bad'}]),/detect|valid/);
+ console.log('Single recording import checks passed.');
+})().catch(e=>{console.error(e);process.exitCode=1});

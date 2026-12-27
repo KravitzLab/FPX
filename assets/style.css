@@ -101,3 +101,28 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 @media(min-width:721px){.workspace{grid-template-columns:158px minmax(0,1fr);gap:10px}.workspace aside{padding-right:7px}}
 @media(max-width:900px){.analysis-dashboard{grid-template-columns:minmax(0,1fr);gap:4px}.analysis-dashboard #peak-chart{height:130px}.analysis-dashboard .chart{height:140px}.analysis-dashboard .chart-container.large{height:170px}}
 @media(max-width:720px){.analysis-dashboard .splithead h2{font-size:12px}.analysis-dashboard .chart-container.large{height:160px}.analysis-dashboard #peak-chart{height:120px}.analysis-dashboard .chart{height:135px}}
+
+/* One-recording workbench; fixed analysis defaults and an inset transient table. */
+[hidden]{display:none!important}
+.dataset-panel h2{font-size:13px;margin:0 0 4px}
+.dataset-panel .sample-actions{display:grid;gap:5px}
+.dataset-panel .sample-actions>button,.synthetic-row{width:100%}
+.synthetic-row{display:flex;gap:4px}
+.synthetic-row #synthetic{flex:1;min-width:0}
+.synthetic-row #synthetic-settings{flex:none;width:26px}
+.current-recording{display:flex;justify-content:space-between;align-items:flex-start;margin-top:10px;padding-top:8px;border-top:1px solid var(--border);gap:5px}
+.current-recording>div{min-width:0;flex:1}
+.current-recording #clear-recordings{font-size:14px;padding:0 3px}
+#load-status{margin:5px 0;color:var(--muted);overflow-wrap:anywhere}
+.workflow-toolbar .actions .danger{color:var(--danger)}
+.workflow-rename{width:140px;max-width:35vw;padding:2px 4px;font-size:11px}
+#steps{margin-top:5px}
+.analysis-dashboard .spontaneous-panel{border-top:0!important}
+.peak-view{display:grid;grid-template-columns:minmax(0,1fr);position:relative;min-width:0;margin-top:15px}
+.analysis-dashboard #peak-chart{height:clamp(152px,22vh,208px);width:100%;min-width:0}
+.peak-view .metrics-compact{margin:0;align-self:start;min-width:0}
+.peak-view .metrics-compact table{font-size:10px}
+@media(min-width:1150px){.peak-view:has(.metrics-compact:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(140px,41%);gap:2px}.peak-view .metrics-compact{margin-top:9px;max-height:clamp(143px,20vh,197px);overflow:auto}.peak-view .metrics-compact th,.peak-view .metrics-compact td{padding:3px 2px}}
+@media(max-width:1149px){.peak-view{margin-top:4px}.peak-view .metrics-compact{margin-top:2px}}
+@media(max-width:900px){.analysis-dashboard #peak-chart{height:170px}.peak-view{margin-top:2px}}
+@media(max-width:720px){.dataset-panel h2,.dataset-panel .current-recording,#load-status{grid-column:1/-1}.dataset-panel .sample-actions{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.dataset-panel .current-recording{margin:2px 0;padding-top:4px}.analysis-dashboard #peak-chart{height:160px}}

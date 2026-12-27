@@ -35,9 +35,13 @@ function controls(s){const p={...C.defaults[s.type],...s.params};switch(s.type){
  }}
 function renderWorkflows(){
  $('workflow-list').innerHTML=workflows.map(w=>'<div class="workflow-chip '+(w.id===active?'active':'')+'"><input type="checkbox" data-select="'+esc(w.id)+'" aria-label="Compare '+esc(w.name)+'" '+(w.selected?'checked':'')+'><span class="dot" style="background:'+esc(w.color)+'"></span><button data-edit="'+esc(w.id)+'">'+esc(w.name)+'</button></div>').join('');
- $('workflow-list').querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{active=b.dataset.edit;editNotice='';renderWorkflows();changed()});
+ $('workflow-list').querySelectorAll('[data-edit]').forEach(b=>{
+  b.title='Click to edit · double-click or F2 to rename';
+  b.onclick=()=>{if(active!==b.dataset.edit){active=b.dataset.edit;editNotice='';renderWorkflows();changed()}};
+  b.ondblclick=()=>renameWorkflow(b);
+  b.onkeydown=e=>{if(e.key==='F2'){e.preventDefault();renameWorkflow(b)}};
+ });
  $('workflow-list').querySelectorAll('[data-select]').forEach(b=>b.onchange=()=>{workflows.find(w=>w.id===b.dataset.select).selected=b.checked;changed()});
- $('workflow-name').value=wf().name;
  const steps=wf().steps,scroll=$('steps').scrollLeft;
  $('steps').innerHTML=steps.map(tileHTML).join('');
  $('steps').querySelectorAll('.step').forEach(tile=>{
@@ -55,7 +59,12 @@ function renderWorkflows(){
  $('steps').scrollLeft=scroll;$('delete-workflow').disabled=workflows.length<2;validate();
 }
 function validate(){let errs=[];for(const w of workflows.filter(w=>w.selected||w.id===active))try{C.validateWorkflow(w)}catch(e){errs.push(w.name+': '+e.message);}const el=$('workflow-validation');el.textContent=errs.length?errs.join(' · '):[migrationNotice,editNotice].filter(Boolean).join(' · ');el.style.color=errs.length?'var(--danger)':'';el.hidden=!el.textContent;}
-$('workflow-name').onchange=()=>{wf().name=$('workflow-name').value.trim()||'Untitled';renderWorkflows();changed()};
+function renameWorkflow(button){
+ const w=workflows.find(v=>v.id===button.dataset.edit);if(!w)return;
+ const input=document.createElement('input');input.value=w.name;input.maxLength=60;input.setAttribute('aria-label','Workflow name');input.className='workflow-rename';button.replaceWith(input);let cancelled=false;
+ input.onkeydown=e=>{if(e.key==='Escape'){cancelled=true;input.blur()}else if(e.key==='Enter')input.blur()};
+ input.onblur=()=>{if(!cancelled)w.name=input.value.trim()||'Untitled';renderWorkflows();if(!cancelled)changed()};input.focus();input.select();
+}
 $('new-workflow').onclick=()=>{const w={...C.preset('Double + OLS'),steps:C.editorSteps(C.preset('Double + OLS').steps),name:'Workflow '+(workflows.length+1),id:uid(),selected:true,color:palette[workflows.length%palette.length]};workflows.push(w);active=w.id;renderWorkflows();changed()};
 $('duplicate-workflow').onclick=()=>{const w={...clone(wf()),id:uid(),name:wf().name+' copy',color:palette[workflows.length%palette.length],selected:true};workflows.push(w);active=w.id;renderWorkflows();changed()};
 $('delete-workflow').onclick=()=>{if(workflows.length>1){workflows=workflows.filter(w=>w.id!==active);active=workflows[0].id;renderWorkflows();changed()}};
@@ -64,35 +73,51 @@ $('restore-defaults').onclick=()=>{
  workflows=presetNames.map((name,i)=>{const existing=previous.find(w=>w.name===name&&!used.has(w.id));if(existing)used.add(existing.id);const preset=make(name,i);if(existing)preset.id=existing.id;return preset;});
  workflows.push(...previous.filter(w=>!used.has(w.id)).map(w=>({...w,selected:false})));
  active=workflows[1].id;editNotice='';
- for(const [id,val] of Object.entries({pre:3,post:5,prominence:1.5,exclude:5,window:'60','play-speed':'20','time-slider':0}))$(id).value=val;
+ for(const [id,val] of Object.entries({window:'60','play-speed':'20','time-slider':0}))$(id).value=val;
  pausePlayback();renderWorkflows();renderPlots();changed();
 };
 function download(name,data,type='text/plain'){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 $('export-workflow').onclick=()=>download('FPX-workflows.json',JSON.stringify({format:'FPX',version:C.VERSION,workflows},null,2),'application/json');
 $('import-workflow').onclick=()=>$('workflow-file').click();$('workflow-file').onchange=async()=>{try{const x=JSON.parse(await $('workflow-file').files[0].text()),arr=Array.isArray(x)?x:x.workflows||[x];if(!arr.length||arr.length>32)throw Error('Import 1–32 workflows');arr.forEach(C.validateWorkflow);if(arr.some(w=>C.hadTimeRange(w.steps)))migrationNotice='Imported fit/baseline windows removed: full recordings are now used.';const imported=arr.map((w,i)=>({name:w.name.slice(0,60),steps:C.editorSteps(w.steps),id:uid(),selected:true,color:palette[(workflows.length+i)%palette.length]}));workflows.push(...imported);active=imported[0].id;renderWorkflows();changed();status('Imported '+imported.length+' workflows.','ok');}catch(e){status('Workflow import: '+e.message,'error')}finally{$('workflow-file').value='';}};
-function addRecords(arr){for(const r of arr){r.id=uid();r.selected=true;records.push(r)}renderRecords();renderPlots();validate();queueComparison();}
-function renderRecords(){
- $('recording-count').textContent=records.filter(r=>r.selected).length+'/'+records.length+' selected';$('recordings').innerHTML=records.map(r=>'<div class="recording"><input data-rec="'+r.id+'" type="checkbox" aria-label="Select '+esc(r.name)+'" '+(r.selected?'checked':'')+'><button type="button" class="record-name" data-view="'+r.id+'" title="View this recording · '+esc(r.source||'')+(r.note?' · '+esc(r.note):'')+'"><strong>'+esc(r.name)+'</strong><span>'+duration(r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz · '+Object.values(r.events).flat().length+' events</span></button><button data-remove-record="'+r.id+'" aria-label="Remove '+esc(r.name)+'">×</button></div>').join('');
- $('recordings').querySelectorAll('[data-rec]').forEach(b=>b.onchange=()=>{records.find(r=>r.id===b.dataset.rec).selected=b.checked;renderRecords();validate();renderPlots();queueComparison()});
- $('recordings').querySelectorAll('[data-remove-record]').forEach(b=>b.onclick=()=>{records=records.filter(r=>r.id!==b.dataset.removeRecord);renderRecords();renderPlots();validate();queueComparison()});
- $('recordings').querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{$('view-recording').value=b.dataset.view;changeRecording()});
- const old=$('view-recording').value;$('view-recording').innerHTML=records.map(r=>'<option value="'+r.id+'">'+esc(r.name)+'</option>').join('');if(records.some(r=>r.id===old))$('view-recording').value=old;else{pausePlayback();$('time-slider').value=0;}highlightRecording();updateEventTypes();
+let loadEpoch=0,nextSample=1+Math.floor(Math.random()*3);
+const sampleCache=new Map();
+function loadStatus(message='',error=false){const el=$('load-status');el.textContent=message;el.hidden=!message;el.style.color=error?'var(--danger)':'';}
+function setRecording(r){
+ if(r){r={...r,id:uid(),selected:true};records=[r]}else records=[];
+ pausePlayback();$('time-slider').value=0;stopPending();committedKey=null;results=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
+ renderRecords();renderPlots();renderTables();validate();queueComparison();
 }
-$('clear-recordings').onclick=()=>{records=[];renderRecords();queueComparison();status('Recordings cleared.');};
-$('toggle-recordings').onclick=()=>{const on=records.some(r=>!r.selected);records.forEach(r=>r.selected=on);renderRecords();validate();renderPlots();queueComparison()};
+function renderRecords(){
+ const r=currentRec(),el=$('recording-info');el.hidden=!r;
+ $('recording-name').textContent=r?.name||'';$('recording-meta').textContent=r?duration(r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz · '+Object.values(r.events).flat().length+' events':'';
+ el.title=r?.note||'';updateEventTypes();
+}
+$('clear-recordings').onclick=()=>{++loadEpoch;loadStatus();setRecording(null)};
 $('drop').onclick=()=>$('files').click();$('drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('files').click()}};$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')};$('drop').ondragleave=()=>$('drop').classList.remove('drag');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('drag');load([...e.dataTransfer.files])};$('files').onchange=()=>{load([...$('files').files]);$('files').value=''};
-async function load(files){if(!files.length)return;status('Reading '+files.length+' file(s)…');try{const a=await I.importFiles(files,$('unit').value);addRecords(a.records);status('Loaded '+a.records.length+' recordings.'+(a.errors.length?'\nSkipped: '+a.errors.slice(0,8).join('\n'):''),a.errors.length?'warn':'ok');}catch(e){status('Import failed: '+e.message,'error')}}
-$('sample').onclick=async()=>{$('sample').disabled=true;status('Loading anonymized KravitzLab examples…');try{const arr=await Promise.all([1,2,3].map(async n=>{const response=await fetch('samples/mason-'+n+'.gz.b64');if(!response.ok)throw Error('Sample download failed');const s=await response.text(),b=Uint8Array.from(atob(s.trim()),x=>x.charCodeAt(0)),text=await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text(),r=I.parseCSV(text,'KravitzLab example '+n,'s');r.source='KravitzLab example';return r;}));addRecords(arr);status('Loaded 3 anonymized KravitzLab examples (pellet/tone identities not inferred; source pulse labels retained).','ok');}catch(e){status(e.message,'error')}finally{$('sample').disabled=false}};
-const synFields=[['count','Recordings',3,1,12,1],['duration','Duration (s)',540,60,3600,10],['rate','Sampling (Hz)',20,5,130,1],['seed','Seed',42,1,1000000,1],['bleach','Bleaching amplitude',.65,0,2,.05],['mismatch','Bleaching mismatch',.3,0,1,.05],['motion','Motion amplitude',.035,0,.2,.005],['noise','Detector noise',.003,0,.1,.001],['degrade','Progressive degradation',.3,0,.8,.05],['coupling','Cue-motion coupling',.5,0,2,.1],['biologicalDecline','True biological decline',0,0,.9,.05]];
+async function load(files){
+ if(!files.length)return;const token=++loadEpoch;loadStatus('Reading…');
+ try{const a=await I.importSingle(files,$('unit').value);if(token!==loadEpoch)return;setRecording(a.record);loadStatus(a.errors.length?'Skipped '+a.errors.length+' non-recording file(s).':'');}
+ catch(e){if(token===loadEpoch)loadStatus(e.message,true)}
+}
+async function example(n){
+ if(!sampleCache.has(n))sampleCache.set(n,(async()=>{const response=await fetch('samples/mason-'+n+'.gz.b64');if(!response.ok)throw Error('Sample download failed');const s=await response.text(),b=Uint8Array.from(atob(s.trim()),x=>x.charCodeAt(0)),text=await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text(),r=I.parseCSV(text,'KravitzLab example '+n,'s');r.source='KravitzLab example';return r})().catch(e=>{sampleCache.delete(n);throw e}));
+ return sampleCache.get(n);
+}
+$('sample').onclick=async()=>{const token=++loadEpoch,n=nextSample;nextSample=n%3+1;loadStatus('Loading example '+n+'…');try{const r=await example(n);if(token!==loadEpoch)return;setRecording(r);loadStatus()}catch(e){if(token===loadEpoch)loadStatus(e.message,true)}};
+const synFields=[['duration','Duration (s)',540,60,3600,10],['rate','Sampling (Hz)',20,5,130,1],['seed','Seed',42,1,1000000,1],['bleach','Bleaching amplitude',.65,0,2,.05],['mismatch','Bleaching mismatch',.3,0,1,.05],['motion','Motion amplitude',.035,0,.2,.005],['noise','Detector noise',.003,0,.1,.001],['degrade','Progressive degradation',.3,0,.8,.05],['coupling','Cue-motion coupling',.5,0,2,.1],['biologicalDecline','True biological decline',0,0,.9,.05]];
+let synConfig=Object.fromEntries(synFields.map(([k,l,v])=>[k,v]));
 $('synthetic-fields').innerHTML=synFields.map(([k,l,v,min,max,step])=>'<label>'+l+'<input id="syn-'+k+'" type="number" value="'+v+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>').join('');
-$('synthetic').onclick=()=>$('synthetic-dialog').showModal();$('generate').onclick=()=>{const p={};for(const [k,l,v,min,max] of synFields){const val=+$('syn-'+k).value;if(!Number.isFinite(val)||val<min||val>max){status('Invalid synthetic setting: '+l,'error');return;}p[k]=val;}if(![p.count,p.rate,p.seed].every(Number.isInteger)){status('Count, rate and seed must be integers','error');return;}try{const arr=Array.from({length:p.count},(_,i)=>C.synthetic(p,p.seed+i));addRecords(arr);$('synthetic-dialog').close();status('Generated '+arr.length+' synthetic recordings with ground truth.','ok');}catch(e){status(e.message,'error')}};
+function generateSynthetic(p){try{const r=C.synthetic(p,p.seed);++loadEpoch;synConfig={...p};setRecording(r);loadStatus();return true}catch(e){loadStatus(e.message,true);return false}}
+$('synthetic').onclick=()=>generateSynthetic(synConfig);
+$('synthetic-settings').onclick=()=>{for(const [k] of synFields)$('syn-'+k).value=synConfig[k];$('synthetic-error').textContent='';$('synthetic-dialog').showModal()};
+$('generate').onclick=()=>{const p={};for(const [k,l] of synFields){const el=$('syn-'+k);if(!validNumber(el)){ $('synthetic-error').textContent='Invalid '+l;return;}p[k]=el.valueAsNumber;}if(![p.rate,p.seed].every(Number.isInteger)){$('synthetic-error').textContent='Rate and seed must be integers';return;}if(generateSynthetic(p))$('synthetic-dialog').close();else $('synthetic-error').textContent=$('load-status').textContent;};
 function validNumber(el){const n=el.valueAsNumber;return Number.isFinite(n)&&(!el.min||n>=Number(el.min))&&(!el.max||n<=Number(el.max));}
-function getCfg(){const ids=['pre','post','prominence','exclude'];if(ids.some(id=>!validNumber($(id))))throw Error('Enter valid analysis settings');return Object.fromEntries(ids.map(id=>[id,Number($(id).value)]));}
+const getCfg=()=>({pre:3,post:5,prominence:1.5,exclude:5});
 let runCfg=null,refreshTimer=null,activePlan=null,committedKey=null,stale=false;
 let cache=new Map();
 const pairKey=(r,w,cfg)=>JSON.stringify([r.id,w.id,w.steps,cfg]);
 function getPlan(){
- const selectedRecords=records.filter(r=>r.selected),selectedWorkflows=clone(workflows.filter(w=>w.selected));
+ const selectedRecords=records,selectedWorkflows=clone(workflows.filter(w=>w.selected));
  if(!selectedRecords.length||!selectedWorkflows.length)return null;
  if(wf().selected&&Array.from($('workflow-editor').querySelectorAll('input[type=number]:not(:disabled)')).some(el=>!validNumber(el)))throw Error('Enter a valid processing parameter');
  selectedWorkflows.forEach(C.validateWorkflow);
@@ -104,7 +129,7 @@ function markStale(on){stale=on;for(const id of ['export-trace','chart-png','exp
 function queueComparison(force=false){
  let plan;
  try{plan=getPlan();}catch(e){stopPending();markStale(true);status(e.message+' · previous results shown if available.','warn');validate();return;}
- if(!plan){stopPending();committedKey=null;results=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);renderPlots();renderTables();validate();status(records.length?'Select recordings and workflows to compare.':'Choose a sample or drop your own recordings to get started.');return;}
+ if(!plan){stopPending();committedKey=null;results=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);renderPlots();renderTables();validate();status(records.length?'Select workflows to compare.':'Choose an example or drop a recording.');return;}
  if(!force&&(plan.key===activePlan?.key||(plan.key===committedKey&&!activePlan&&!refreshTimer&&!stale)))return;
  stopPending();markStale(true);
  if(plan.key===committedKey&&!force){markStale(false);renderPlots();renderTables();reportComplete(0,0);return;}
@@ -139,12 +164,9 @@ function startComparison(plan,force=false){
   current.postMessage({records:plan.records.filter(r=>recIds.has(r.id)),workflows:plan.workflows.filter(w=>wfIds.has(w.id)),cfg:plan.cfg,jobs:jobs.map(({recordId,workflowId})=>({recordId,workflowId}))});
  }catch(e){fail(e.message);}
 }
-for(const id of ['pre','post','prominence','exclude'])$(id).oninput=()=>queueComparison();
-const currentRec=()=>records.find(r=>r.id===$('view-recording').value),ok=()=>results.filter(r=>!r.error),workflowBy=id=>runWorkflows.find(w=>w.id===id),recordBy=id=>runRecords.find(r=>r.id===id),enabledRecIds=()=>new Set(records.filter(r=>r.selected).map(r=>r.id));
-function updateEventTypes(){const old=$('event-type').value,keys=[...new Set(($('aggregate').checked?records.filter(r=>r.selected):[currentRec()].filter(Boolean)).flatMap(r=>Object.keys(r.events)))];$('event-type').innerHTML=keys.map(k=>'<option>'+esc(k)+'</option>').join('');if(keys.includes(old))$('event-type').value=old;}
+const currentRec=()=>records[0],ok=()=>results.filter(r=>!r.error),workflowBy=id=>runWorkflows.find(w=>w.id===id),recordBy=id=>runRecords.find(r=>r.id===id);
+function updateEventTypes(){const old=$('event-type').value,keys=Object.keys(currentRec()?.events||{});$('event-type').innerHTML=keys.map(k=>'<option>'+esc(k)+'</option>').join('');if(keys.includes(old))$('event-type').value=old;}
 let playbackFrame=0,playing=false,playClock=0,lastDraw=0,playPosition=0;
-function highlightRecording(){for(const b of $('recordings').querySelectorAll('[data-view]'))b.classList.toggle('viewing',b.dataset.view===$('view-recording').value);}
-function changeRecording(){pausePlayback();$('time-slider').value=0;highlightRecording();updateEventTypes();renderPlots();}
 function pausePlayback(){playing=false;cancelAnimationFrame(playbackFrame);playbackFrame=0;$('play').textContent='▶';$('play').setAttribute('aria-label','Play timeline');$('play').title='Play timeline';}
 function playbackTick(now){
  if(!playing)return;
@@ -159,7 +181,7 @@ $('play').onclick=()=>{
  if(Number(slider.value)>=Number(slider.max))slider.value=0;
  playing=true;playPosition=Number(slider.value);playClock=performance.now();lastDraw=0;$('play').textContent='❚❚';$('play').setAttribute('aria-label','Pause timeline');$('play').title='Pause timeline';playbackFrame=requestAnimationFrame(playbackTick);
 };
-$('view-recording').onchange=changeRecording;$('event-type').onchange=renderPlots;$('aggregate').onchange=()=>{updateEventTypes();renderPlots()};$('window').onchange=()=>{pausePlayback();$('time-slider').value=0;renderTraces();};$('time-slider').oninput=()=>{if(playing){playPosition=Number($('time-slider').value);playClock=performance.now();}renderTraces();};
+$('event-type').onchange=renderPlots;$('window').onchange=()=>{pausePlayback();$('time-slider').value=0;renderTraces();};$('time-slider').oninput=()=>{if(playing){playPosition=Number($('time-slider').value);playClock=performance.now();}renderTraces();};
 function bound(x,v,upper=false){let a=0,b=x.length;while(a<b){const m=(a+b)>>1;if(x[m]<v||(upper&&x[m]===v))a=m+1;else b=m;}return a;}
 function chart(id,series,opt={}){
  const c=$(id),rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(180,rect.width),h=Math.max(100,rect.height);
@@ -247,19 +269,19 @@ function renderTrialHeatmap(list,kind){
 function renderPeakMetrics(list){
  const labels=['Workflow','n','Peaks/min','Prom. SD'];
  const rows=runWorkflows.map(w=>({w,q:list.filter(a=>a.workflowId===w.id)})).filter(a=>a.q.length);
- table('peak-metrics',labels,rows.map(({w,q})=>[w.name,q.reduce((n,r)=>n+(r.metrics.peaks.count||0),0),fmt(meanValid(q.map(r=>r.metrics.peaks.rate))),fmt(meanValid(q.map(r=>r.metrics.peaks.prom)))]));
+ $('peak-metrics').parentElement.hidden=!rows.length;table('peak-metrics',labels,rows.map(({w,q})=>[w.name,q.reduce((n,r)=>n+(r.metrics.peaks.count||0),0),fmt(meanValid(q.map(r=>r.metrics.peaks.rate))),fmt(meanValid(q.map(r=>r.metrics.peaks.prom)))]));
  for(const [i,tr] of Array.from($('peak-metrics').querySelectorAll('tbody tr')).entries())tr.firstElementChild.style.color=rows[i].w.color;
 }
 function renderPlots(){renderTraces();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
- const list=$('aggregate').checked?ok().filter(a=>enabledRecIds().has(a.recordId)):valid,kind=$('event-type').value,ev=curves(list,'event',kind),pk=curves(list,'peak');const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,title:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});chart('peak-chart',pk,{event:true,title:'Mean transient (SD)'});renderPeakMetrics(list);renderTrialHeatmap(list,kind);
- $('event-note').textContent=(eu.size>1?'Mixed units cannot be averaged. ':'')+'Baseline-subtracted · '+($('aggregate').checked?'equal recording weighting':'current recording')+'.';$('export-trace').disabled=stale||!valid.length;$('chart-png').disabled=stale||!valid.length;
+ const list=valid,kind=$('event-type').value,ev=curves(list,'event',kind),pk=curves(list,'peak');const eu=new Set(ev.map(a=>a.units));chart('event-chart',eu.size>1?[]:ev,{event:true,title:eu.size===1?'Mean ('+[...eu][0]+')':'Mean response',empty:eu.size>1?'Use workflows with the same output units':'No aligned events'});chart('peak-chart',pk,{event:true,title:'Mean transient (SD)'});renderPeakMetrics(list);renderTrialHeatmap(list,kind);
+ $('event-note').textContent=(eu.size>1?'Mixed units cannot be averaged. ':'')+'Baseline-subtracted.';$('export-trace').disabled=stale||!valid.length;$('chart-png').disabled=stale||!valid.length;
 }
 $('heatmap-workflow').onchange=renderPlots;
 function meanValid(a){a=a.filter(Number.isFinite);return a.length?C.mean(a):null;}
 function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late];}
 const columns=['Events','Evoked peak','Evoked effect','Early response','Late response','Peaks/min','Prom. SD','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained'];
 function table(id,head,rows){$(id).innerHTML='<thead><tr>'+head.map(v=>'<th>'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody>';}
-function renderTables(){const kind=$('event-type').value,rows=ok(),summary=runWorkflows.map(w=>{const q=rows.filter(r=>r.workflowId===w.id);return [w.name,q.length? q[0].metrics.units:'—',q.length,...columns.map((_,i)=>fmt(meanValid(q.map(r=>metrics(r,kind)[i]))))]});table('summary-table',['Workflow','Units','Runs',...columns],summary);table('detail-table',['Recording','Workflow','Units',...columns,'Status'],results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units||'—',...metrics(r,kind).map(x=>fmt(x)),r.error||r.metrics?.warning.join('; ')||'OK']));['export-metrics','export-session'].forEach(id=>$(id).disabled=stale||!results.length);}
+function renderTables(){const kind=$('event-type').value;table('detail-table',['Workflow','Units',...columns,'Status'],results.map(r=>[workflowBy(r.workflowId)?.name,r.metrics?.units||'—',...metrics(r,kind).map(x=>fmt(x)),r.error||r.metrics?.warning.join('; ')||'OK']));['export-metrics','export-session'].forEach(id=>$(id).disabled=stale||!results.length);}
 $('event-type').addEventListener('change',renderTables);const csvVal=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
 function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type',...columns,'Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,...metrics(r,kind),r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}
 $('export-metrics').onclick=()=>download('FPX-benchmark.csv',metricsCSV(),'text/csv');
