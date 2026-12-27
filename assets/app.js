@@ -14,12 +14,23 @@ function tileHTML(s,i,filterLabel=''){
  const name=stepNames[s.type],accessible=filterLabel||name,hint=s.type==='regress'?'Toggle regression; ΔF/F needs regression':s.type==='dff'?'Toggle ΔF/F; regression is required':'Toggle '+accessible;
  return '<div class="step step-'+s.type+' '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><button class="tile-toggle" aria-label="'+esc(accessible)+'" aria-pressed="'+s.enabled+'" title="'+esc(hint)+'"><strong>'+name+'</strong><span class="tile-state"><span class="state-dot"></span>'+(s.enabled?'On':'Off')+'</span></button><div class="tile-controls">'+controls(s)+'</div></div>';
 }
+function filterHTML(s,i,label){
+ const name='Filter '+label,mode={low:'Low-pass',high:'High-pass',band:'Band-pass'}[s.params.mode]||'Low-pass',summary=s.params.mode==='band'?s.params.cutoff+'–'+s.params.high+' Hz':s.params.cutoff+' Hz';
+ return '<div class="step step-filter filter-compact '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><div class="filter-buttons"><button type="button" class="tile-toggle" aria-label="'+esc(name)+'" aria-pressed="'+s.enabled+'" title="'+esc((s.enabled?'On · ':'Off · ')+mode+' '+summary)+'"><span class="state-dot"></span><strong>Filter</strong></button><button type="button" class="filter-options" popovertarget="filter-menu-'+i+'" aria-label="'+esc(name+' options')+'" aria-expanded="false" title="'+esc(name+' options')+'">▾</button></div><div id="filter-menu-'+i+'" class="filter-popover" popover="auto" role="dialog" aria-label="'+esc(name+' options')+'"><div class="filter-popover-heading">'+esc(name)+'</div><div class="tile-controls">'+controls(s)+'</div></div></div>';
+}
+function positionFilterMenu(menu,button){
+ const box=button.getBoundingClientRect(),w=menu.offsetWidth,h=menu.offsetHeight;
+ menu.style.left=Math.max(6,Math.min(innerWidth-w-6,box.right-w))+'px';
+ menu.style.top=Math.max(6,Math.min(innerHeight-h-6,box.bottom+5))+'px';
+}
+function repositionFilterMenu(){const m=document.querySelector('.filter-popover:popover-open');if(m)positionFilterMenu(m,m.parentElement.querySelector('.filter-options'));}
+document.addEventListener('scroll',repositionFilterMenu,true);window.addEventListener('resize',repositionFilterMenu);
 function workflowRows(steps){
  const {main,slots}=C.workflowLayout(steps);
  return slots.map((indices,gap)=>{
   const i=main[gap-1],label=gap?'after '+stepNames[steps[i].type]:'raw input';
   const stage=gap?tileHTML(steps[i],i):'<div class="raw-stage">Raw input</div>';
-  const filters=indices.map((j,k)=>tileHTML(steps[j],j,'Filter '+label+(indices.length>1?' '+(k+1):''))).join('');
+  const filters=indices.map((j,k)=>filterHTML(steps[j],j,label+(indices.length>1?' '+(k+1):''))).join('');
   return '<div class="stage-row" data-gap="'+gap+'">'+stage+'<div class="filter-stack">'+filters+'</div></div>';
  }).join('');
 }
@@ -32,7 +43,7 @@ function controls(s){const p={...C.defaults[s.type],...s.params};switch(s.type){
  case 'dff':return select('mode',p.mode,[['prediction','Predicted F₀ (t)'],['median','Median F₀']],'Denominator');
  case 'z':return num('percentile',p.percentile,'Bottom percentile (%)',.1,100,1);
  }}
-function renderWorkflows(){
+function renderWorkflows(reopenFilter=null){
  $('workflow-list').innerHTML=workflows.map(w=>'<div class="workflow-chip '+(w.id===active?'active':'')+'"><input type="checkbox" data-select="'+esc(w.id)+'" aria-label="Compare '+esc(w.name)+'" '+(w.selected?'checked':'')+'><span class="dot" style="background:'+esc(w.color)+'"></span><button data-edit="'+esc(w.id)+'">'+esc(w.name)+'</button></div>').join('');
  $('workflow-list').querySelectorAll('[data-edit]').forEach(b=>{
   b.title='Click to edit · double-click or F2 to rename';
@@ -46,10 +57,14 @@ function renderWorkflows(){
  $('steps').querySelectorAll('.step').forEach(tile=>{
   const i=+tile.dataset.i,s=steps[i],toggle=()=>{const next=C.toggleStep(wf().steps,i);if(next.error){$('workflow-validation').hidden=false;$('workflow-validation').textContent=next.error;$('workflow-validation').style.color='var(--danger)';return;}structuralEdit(next.steps,next.note);};
   tile.querySelector('.tile-toggle').onclick=()=>{toggle();$('steps').querySelector('.step[data-i="'+i+'"] .tile-toggle')?.focus({preventScroll:true});};
-  tile.onclick=e=>{if(!e.target.closest('button,input,select,label'))toggle();};
+  if(s.type==='filter'){
+   const menu=tile.querySelector('.filter-popover'),button=tile.querySelector('.filter-options');
+   menu.addEventListener('toggle',()=>{const open=menu.matches(':popover-open');button.setAttribute('aria-expanded',String(open));if(open)positionFilterMenu(menu,button);});
+   if(reopenFilter===i){menu.showPopover();positionFilterMenu(menu,button);menu.querySelector('[data-param="mode"]')?.focus({preventScroll:true});}
+  }else tile.onclick=e=>{if(!e.target.closest('button,input,select,label'))toggle();};
   tile.querySelectorAll('[data-param]').forEach(el=>{
-   el.disabled=!s.enabled;
-   const update=()=>{if(el.type==='number'&&!validNumber(el)){queueComparison();return;}editNotice='';wf().steps[i].params[el.dataset.param]=el.type==='number'?Number(el.value):el.value;if(['method','mode'].includes(el.dataset.param))renderWorkflows();changed();};
+   el.disabled=!s.enabled&&s.type!=='filter';
+   const update=()=>{if(el.type==='number'&&!validNumber(el)){queueComparison();return;}editNotice='';wf().steps[i].params[el.dataset.param]=el.type==='number'?Number(el.value):el.value;if(['method','mode'].includes(el.dataset.param))renderWorkflows(s.type==='filter'?i:null);changed();};
    if(el.type==='number')el.oninput=update;else el.onchange=update;
   });
 
@@ -127,7 +142,7 @@ const pairKey=(r,w,cfg)=>JSON.stringify([r.id,w.id,w.steps,cfg]);
 function getPlan(){
  const selectedRecords=records,selectedWorkflows=clone(workflows.filter(w=>w.selected));
  if(!selectedRecords.length||!selectedWorkflows.length)return null;
- if(wf().selected&&Array.from($('workflow-editor').querySelectorAll('input[type=number]:not(:disabled)')).some(el=>!validNumber(el)))throw Error('Enter a valid processing parameter');
+ if(wf().selected&&Array.from($('workflow-editor').querySelectorAll('.step:not(.disabled) input[type=number]:not(:disabled)')).some(el=>!validNumber(el)))throw Error('Enter a valid processing parameter');
  selectedWorkflows.forEach(C.validateWorkflow);
  const cfg=getCfg(),key=JSON.stringify([selectedRecords.map(r=>r.id),selectedWorkflows,cfg]);
  return {records:selectedRecords,workflows:selectedWorkflows,cfg,key};
@@ -236,13 +251,13 @@ function chart(id,series,opt={}){
  ctx.restore();
  if(opt.channelLabels){
   // Direct channel labels replace the heading and separate legend.
-  ctx.font='10px system-ui';ctx.textBaseline='middle';ctx.textAlign='right';
-  const labels=primary.map(a=>({a,y:Y(a.y[a.y.length-1])})).filter(l=>Number.isFinite(l.y)).sort((a,b)=>a.y-b.y);
-  const min=top+7,max=bottom-7,gap=14;
-  labels.forEach((l,i)=>{l.y=Math.max(min,Math.min(max,l.y-7));if(i)l.y=Math.max(l.y,labels[i-1].y+gap);});
+  ctx.font='10px system-ui';ctx.textBaseline='middle';ctx.textAlign='left';
+  const labels=primary.map(a=>({a,y:Y(a.y[0])})).filter(l=>Number.isFinite(l.y)).sort((a,b)=>a.y-b.y);
+  const min=top+7,max=bottom-7,gap=16;
+  labels.forEach((l,i)=>{l.y=Math.max(min,Math.min(max,l.y+(i===0?-17:17)));if(i)l.y=Math.max(l.y,labels[i-1].y+gap);});
   if(labels.length&&labels.at(-1).y>max){const shift=labels.at(-1).y-max;labels.forEach(l=>l.y-=shift);}
   ctx.lineJoin='round';ctx.lineWidth=3;ctx.strokeStyle=color('--bg');
-  for(const {a,y} of labels){ctx.fillStyle=a.color;ctx.strokeText(a.name,right-5,y);ctx.fillText(a.name,right-5,y);}
+  for(const {a,y} of labels){ctx.fillStyle=a.color;ctx.strokeText(a.name,left+9,y);ctx.fillText(a.name,left+9,y);}
  }
 }
 function curves(list,field,kind){const rr=[];for(const w of runWorkflows){const q=list.filter(a=>a.workflowId===w.id).map(a=>field==='event'?a.metrics.event[kind]:a.metrics.peaks).filter(a=>a&&(field==='event'?a.curve:a.shape));if(!q.length)continue;const units=new Set(list.filter(a=>a.workflowId===w.id).map(a=>a.metrics.units));const arr=q[0].rel.map((_,i)=>q.reduce((s,a)=>s+(field==='event'?a.curve[i]:a.shape[i]),0)/q.length);rr.push({x:q[0].rel,y:arr,color:w.color,name:w.name,units:[...units].join('/')});}return rr;}
@@ -274,7 +289,7 @@ function renderEventPeak(list,kind){
 }
 function renderRecordingMetrics(){
  const kind=$('event-type').value,rows=runWorkflows.map(w=>({w,r:results.find(a=>a.workflowId===w.id&&a.recordId===currentRec()?.id)})).filter(a=>a.r);
- const t=$('peak-metrics');t.parentElement.hidden=!rows.length;
+ const t=$('peak-metrics'),actions=$('metric-actions');$('metric-export-home').append(actions);t.parentElement.hidden=!rows.length;
  if(!rows.length){t.innerHTML='';return;}
  const pair=(a,b,d=2)=>fmt(a,d)+' / '+fmt(b,d);
  const labels=[
@@ -295,7 +310,7 @@ function renderRecordingMetrics(){
  }
  const statusText=r=>r.error||r.metrics?.warning?.join('; ')||'';
  if(rows.some(({r})=>statusText(r)))labels.push(['Status','Processing warnings and errors.',(m,r)=>r.error?'Failed':statusText(r)?'Warning':'OK','status']);
- t.innerHTML='<thead><tr><th scope="col">Metric</th>'+rows.map(({w,r})=>'<th scope="col" style="color:'+esc(w.color)+'">'+esc(w.name)+'<small>'+esc(r.metrics?.units?'('+r.metrics.units+')':'')+'</small></th>').join('')+'</tr></thead><tbody>'+labels.map(([label,help,value,type])=>'<tr><th scope="row" title="'+esc(help)+'">'+esc(label)+'</th>'+rows.map(({r})=>{
+ t.innerHTML='<thead><tr><th scope="col" aria-label="Metric and export actions"></th>'+rows.map(({w,r})=>'<th scope="col" style="color:'+esc(w.color)+'">'+esc(w.name)+'<small>'+esc(r.metrics?.units?'('+r.metrics.units+')':'')+'</small></th>').join('')+'</tr></thead><tbody>'+labels.map(([label,help,value,type])=>'<tr><th scope="row" title="'+esc(help)+'">'+esc(label)+'</th>'+rows.map(({r})=>{
   const m=r.metrics,v=value(m,r);
   if(type==='qc'){
    const q=m?.qc,cls=Number.isFinite(q?.value)?q.value>=80?'good':q.value>=50?'fair':'poor':'unscored',title=q?.reason||('FPViz QC · '+(q?.label||'Unscored')+(q?.caps?.length?' · '+q.caps.map(c=>c.reason+' ≤'+c.limit).join(', '):''));
@@ -304,6 +319,7 @@ function renderRecordingMetrics(){
   if(type==='status')return '<td class="'+(r.error?'metric-error':statusText(r)?'metric-warning':'')+'" title="'+esc(statusText(r)||'OK')+'">'+esc(v)+'</td>';
   return '<td>'+esc(v)+'</td>';
  }).join('')+'</tr>').join('')+'</tbody>';
+ t.querySelector('thead th').append(actions);
 }
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];

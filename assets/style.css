@@ -399,3 +399,35 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 .brand .fpx-wordmark .fpx-x{color:var(--accent2)}
 .fpx-mark{display:block;width:30px;height:30px;flex:none}
 @media(max-width:720px){.brand .fpx-wordmark{font-size:25px;gap:5px}.fpx-mark{width:25px;height:25px}}
+
+/* Compact processing stages, with independently switchable filter menus. */
+.workspace aside #steps{gap:4px}
+.stage-row{grid-template-columns:minmax(0,1fr) 76px;gap:5px;align-items:center}
+.raw-stage{min-height:25px;padding:0 4px}
+.workspace aside #steps .step:not(.step-filter){display:grid;grid-template-columns:minmax(60px, .8fr) minmax(0,1.7fr);align-items:center;gap:4px;padding:3px 5px;min-height:36px}
+.workspace aside #steps .step:not(.step-filter) .tile-toggle{flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;margin:0;padding:0;font-size:11px;min-width:0}
+.workspace aside #steps .step:not(.step-filter) .tile-state{font-size:9px;line-height:1.1}
+.workspace aside #steps .step:not(.step-filter) .tile-controls{gap:2px}
+.workspace aside #steps .step:not(.step-filter) .tile-controls select,.workspace aside #steps .step:not(.step-filter) .tile-controls input{min-height:19px;font-size:10px;padding:1px 2px;margin-top:1px}
+.workspace aside #steps .step:not(.step-filter) .tile-controls label{line-height:1.1}
+.workspace aside #steps .step-regress:has(.fields){grid-template-columns:minmax(0,1fr);gap:2px}
+.workspace aside #steps .step-regress:has(.fields) .tile-toggle{flex-direction:row;align-items:center;justify-content:space-between}
+.workspace aside #steps .step-regress:has(.fields) .tile-controls{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);align-items:end}
+.workspace aside #steps .step-regress:has(.fields) .tile-controls .fields{grid-column:auto}
+.workspace aside #steps .filter-compact{padding:0;min-height:0;background:transparent;border:0;cursor:default}
+.workspace aside #steps .filter-compact.disabled{background:transparent;border:0}
+.filter-buttons{display:flex;align-items:stretch;gap:0;min-width:0;border:1px solid color-mix(in srgb,var(--filter) 80%,var(--border));border-radius:5px;background:var(--filter)}
+.filter-compact.disabled .filter-buttons{background:var(--panel);border-color:var(--border)}
+.workspace aside #steps .filter-compact .tile-toggle{display:flex;justify-content:flex-start;gap:3px;align-items:center;min-width:0;flex:1;padding:3px 4px;font-size:10px;line-height:1.1;white-space:nowrap}
+.filter-compact .tile-toggle:hover{background:var(--panel2)}
+.filter-compact .tile-toggle strong{font-weight:600}
+.filter-compact .filter-options{flex:0 0 19px;border:0;border-left:1px solid var(--border);border-radius:0 4px 4px 0;background:transparent;color:var(--muted);padding:2px 3px;font-size:11px;line-height:1;cursor:pointer}
+.filter-compact .filter-options:hover,.filter-compact .filter-options[aria-expanded="true"]{background:var(--panel2);color:var(--text)}
+.filter-popover{position:fixed;inset:auto;margin:0;padding:8px;width:min(224px,calc(100vw - 12px));max-height:calc(100dvh - 12px);overflow:auto;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:7px;box-shadow:0 5px 22px #0007;cursor:default}
+.filter-popover-heading{font-size:11px;font-weight:650;margin:0 0 5px;color:var(--text)}
+.workspace aside #steps .filter-popover .tile-controls{opacity:1;gap:5px;grid-template-columns:minmax(0,1fr)}
+.workspace aside #steps .filter-popover .tile-controls label{color:var(--muted);font-size:11px}
+.workspace aside #steps .filter-popover .tile-controls select,.workspace aside #steps .filter-popover .tile-controls input{background:var(--panel2);color:var(--text);font-size:12px;min-height:26px;padding:3px 5px}
+.workspace aside #steps .filter-popover .tile-controls .fields{gap:5px}
+#peak-metrics #metric-actions{margin:0;justify-content:flex-start;flex-wrap:nowrap;gap:2px}
+#peak-metrics #metric-actions button{padding:1px 3px;font-size:10px}
