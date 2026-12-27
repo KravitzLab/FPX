@@ -229,7 +229,7 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 .analysis-dashboard .raw-overview{height:clamp(112px,17vh,160px);position:relative}
 .raw-overview canvas{cursor:crosshair}
 .raw-window-track{position:absolute;left:43px;right:7px;top:19px;bottom:20px;pointer-events:none;overflow:hidden}
-#raw-window{position:absolute;top:0;bottom:0;border:0;background:color-mix(in srgb,var(--accent) 18%,transparent);min-width:2px}
+#raw-window{position:absolute;top:0;bottom:0;border:0;background:color-mix(in srgb,var(--warn) 30%,transparent);min-width:2px}
 .awaiting-recording .raw-overview canvas{cursor:default}
 
 /* Keep the recording load controls unmistakable without a blocking modal. */
@@ -376,10 +376,10 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 #peak-metrics .qc-score{font-size:13px;line-height:1.05;padding:1px 4px;min-width:28px}
 @media(min-width:901px){
  .analysis-dashboard{row-gap:3px}
- .analysis-dashboard .raw-panel{align-self:stretch;display:flex;flex-direction:column}
- /* The chart fills the natural height of the metrics row, but its canvas
-    intrinsic dimensions must not keep the row tall after data changes. */
- .analysis-dashboard .raw-overview{height:0;flex:1 1 0;min-height:clamp(100px,14vh,148px);contain:size}
+ .analysis-dashboard .raw-panel{align-self:start;display:flex;flex-direction:column}
+ /* Reserve a stable viewport-based height; metric content and canvas
+    intrinsic dimensions must never resize the overview during processing. */
+ .analysis-dashboard .raw-overview{height:clamp(120px,15vh,150px);flex:none;min-height:0;contain:size}
  .analysis-dashboard .spontaneous-panel{padding-top:2px;padding-bottom:3px}
 }
 @media(min-width:901px) and (max-height:800px){
