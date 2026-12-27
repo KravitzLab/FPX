@@ -228,3 +228,40 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  assert.deepEqual(C.traceDisplayStats(new Float64Array([2,2,2])),{lo:2,hi:2,center:2});assert.equal(C.traceDisplayStats([NaN,Infinity]),null);
  console.log('Fixed robust trace display limits passed.');
 }
+
+// Literature-inspired presets: preserve the processing sequence in the editor.
+{
+ const names=['FPViz original','Keevers 2025','GuPPy 2021','pMAT 2021','PhAT 2023','Pyfiber 2023','Simpson 2024'];
+ const r=C.synthetic({duration:120,rate:30},42);
+ for(const name of names){
+  const w=C.preset(name),out=C.run(r,w),padded=C.run(r,{...w,steps:C.editorSteps(w.steps)});
+  assert.deepEqual(out.y,padded.y,name);assert(out.y.every(Number.isFinite),name);
+  assert(C.analyze(r,out,cfg).event.Cue.n>0,name);
+ }
+ const x=Float64Array.from([1,2,3,5,9]),y=x.map(v=>2*v+7);
+ assert.deepEqual(C.iqrReference(x,y),y);
+ const z=C.wholeZ(y);assert(Math.abs(C.mean(z))<1e-12);assert(Math.abs(C.mean(z.map(v=>v*v))-1)<1e-12);
+ const dual=C.run(r,C.preset('Pyfiber 2023')),ref=C.wholeZ(r.x);assert.deepEqual(dual.y,C.wholeZ(r.y).map((v,i)=>v-ref[i]));
+ const steps=C.editorSteps(C.preset('Pyfiber 2023').steps),toggle=C.toggleStep(steps,steps.findIndex(s=>s.type==='dff'));
+ assert(!toggle.error);assert.equal(toggle.steps.find(s=>s.type==='regress').params.method,'ols');
+ const impulse=new Float64Array(101);impulse[50]=1;const ma=C.movingAverage(impulse,20,.25);
+ assert(Math.abs(ma[50]-.2)<1e-12);for(let j=0;j<5;j++)assert(Math.abs(ma[50-j]-ma[50+j])<1e-12);
+ const input=Float64Array.from({length:187},(_,i)=>Math.sin(i/7)+i*.02),w=30,base=input.map((v,i)=>{
+  const centers=Array.from({length:w},(_,off)=>{const a=Math.max(0,Math.floor((i-off)/w)*w+off),b=Math.min(input.length,Math.floor((i-off)/w)*w+off+w);return C.med(input.slice(a,b));});
+  return v-C.med(centers);
+ });
+ const mean=C.mean(base),scale=C.mean(base.map(v=>Math.abs(v-mean))),rolling=C.rollingZ(input,10,3);assert(rolling.every((v,i)=>Math.abs(v-base[i]/scale)<1e-12));
+ assert.match(C.availability(a,C.preset('Simpson 2024')),/> 20 Hz|exceed 20 Hz/);
+ assert.match(C.availability({...r,source:'file'},C.preset('Simpson 2024')),/Synthetic only/);
+ assert.equal(C.availability(r,C.preset('Simpson 2024')),'');
+ for(let i=1;i<=10;i++){
+  const raw=zlib.gunzipSync(Buffer.from(fs.readFileSync(__dirname+'/../samples/mason-'+i+'.gz.b64','utf8'),'base64')).toString(),rec=I.parseCSV(raw,'Mason '+i,'s');
+  for(const name of names.slice(0,-1)){
+   if(i===10&&name==='PhAT 2023'){assert.throws(()=>C.run(rec,C.preset(name)),/Invalid ΔF\/F denominator/);continue;}
+   const out=C.run(rec,C.preset(name));assert(out.y.every(Number.isFinite),name+' '+i);
+   const m=C.analyze(rec,out,cfg);assert(m.event.pulse100.n>0,name+' '+i);assert(Number.isFinite(m.event.pulse100.meanAUC),name+' '+i);
+  }
+  assert.match(C.availability(rec,C.preset('Simpson 2024')),/Synthetic only/);
+ }
+ console.log('Seven synthetic workflows and 59 real-recording workflows passed; one PhAT fit correctly rejected an unsafe denominator, with Simpson correctly unavailable on real recordings.');
+}

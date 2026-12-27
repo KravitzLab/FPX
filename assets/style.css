@@ -620,5 +620,9 @@ html[data-theme=light]{--slider-track:#b4b8be;--slider-thumb:#747980;--slider-ou
 #z-info-popover .splithead button{padding:0 4px;border:0;background:transparent;color:var(--muted);font-size:18px;line-height:1}
 #z-info-popover a{font-size:11px;text-decoration:underline}
 
-/* Keep plot-level labels subordinate to the analysis section headings. */
-.analysis-dashboard .spontaneous-wave-panel h2,.evoked-row > .card .splithead h2{font-size:12px;font-weight:400;color:var(--muted)}
+/* Workflow list and processing editor are separate sections. */
+.workspace aside #workflow-editor{margin-top:16px}
+.workflow-designer-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.workflow-designer-heading h2{margin:0}
+.workflow-designer-heading a{color:var(--muted);font-size:11px;white-space:nowrap}
+.workflow-synthetic-only{font-size:10px;color:var(--muted);white-space:nowrap;margin-left:auto}
