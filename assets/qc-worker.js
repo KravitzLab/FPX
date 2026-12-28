@@ -1,6 +1,6 @@
 'use strict';
-importScripts('numerics.js?v=0.1.60','fpviz-qc.js?v=0.1.60','technical-qc.js?v=0.1.60','peak-qc.js?v=0.1.60');
+importScripts('numerics.js?v=0.1.61','fpviz-qc.js?v=0.1.61','technical-qc.js?v=0.1.61','peak-qc.js?v=0.1.61');
 self.onmessage=({data})=>{
- try{self.postMessage(FPXPeakQC.score(data));}
- catch(e){self.postMessage({original:{value:null,reason:e.message},peak:{value:null,reason:e.message}});}
+ try{self.postMessage(FPXPeakQC.score(data).peak);}
+ catch(e){self.postMessage({value:null,reason:e.message});}
 };
