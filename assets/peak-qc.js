@@ -58,6 +58,7 @@ function score(record){
  let old={value:null,reason:'Original FPViz QC unavailable'},peak={protocol:PROTOCOL,value:null,components:[]};
  try{old=original(record);}catch(e){old.reason=e.message;}
  const tech=record.technicalQC||T.score(record);
+ peak.warnings=tech.warnings;
  if(tech.value===null)return {original:old,peak:{...peak,reason:tech.reason}};
  try{
   const f=features(record),factor=key=>old.factors?.find(v=>v.key===key);
