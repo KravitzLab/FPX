@@ -30,15 +30,20 @@ function excursions(z,k){
  const heights=Float64Array.from({length:k},(_,i)=>top[i]?.h||0);
  return {height:med(heights),top};
 }
-function features(record){
- const y=T.resample5(record.y,record.rate),x=T.resample5(record.x,record.rate);
+function quietNoise(y){
  const d=Float64Array.from({length:y.length-1},(_,i)=>y[i+1]-y[i]);
  const flank=Float64Array.from({length:d.length-4},(_,i)=>(Math.abs(d[i])+Math.abs(d[i+4]))/2),cut=quant(flank,.25);
  const selected=[];for(let i=0;i<flank.length;i++)if(flank[i]<=cut)selected.push(d[i+2]);
- const middle=med(selected),noise=1.4826*med(selected.map(v=>Math.abs(v-middle)))/Math.SQRT2;
+ const middle=med(selected);return 1.4826*med(selected.map(v=>Math.abs(v-middle)))/Math.SQRT2;
+}
+function features(record){
+ const y=T.resample5(record.y,record.rate),x=T.resample5(record.x,record.rate),noise=quietNoise(y);
  const a=detrend(y),b=detrend(x);let xy=0,xx=0;
  for(let i=0;i<a.length;i++){xy+=a[i]*b[i];xx+=b[i]*b[i];}
  const slope=xy/Math.max(xx,1e-24),z=N.zeroPhase(a.map((v,i)=>v-slope*b[i]),N.butterworth(2,2,5));
+ return peakFeatures(z,noise);
+}
+function peakFeatures(z,noise){
  const count=z.length/90,floor=Math.floor(count),k=Math.max(5,count-floor===.5?floor+floor%2:Math.round(count));
  const pos=excursions(z,k),neg=excursions(z.map(v=>-v),k);
  const ratios=pos.top.map(p=>p.ratio).filter(v=>v!==null);
@@ -70,5 +75,29 @@ function score(record){
  }catch(e){peak.reason=e.message;}
  return {original:old,peak};
 }
-const api={PROTOCOL,features,original,score};root.FPXPeakQC=api;if(typeof module!=='undefined')module.exports=api;
+// Workflow score uses the actual processed trace, with the acquisition noise
+// floor converted to processed units. Filtering cannot erase that floor.
+const rawCache=new WeakMap();
+function workflowScore(record,out){
+ const result={protocol:'peak-quality-workflow-50-30-20-v1',value:null,components:[]};
+ try{
+  let raw=rawCache.get(record);
+  if(!raw){const guard=T.score(record);raw={guard,noise:guard.value===null?null:quietNoise(T.resample5(record.y,record.rate)),ref:guard.value===null?null:detrend(T.resample5(record.x,record.rate))};rawCache.set(record,raw);}
+  result.warnings=raw.guard.warnings;
+  if(raw.guard.value===null)throw Error(raw.guard.reason);
+  const gain=out.qcGain;
+  if(!(gain>0)||!Number.isFinite(gain))throw Error('Processed noise scale unavailable');
+  // Express the trace in input-equivalent units to preserve invariance to
+  // constant positive scaling/offset; variable denominators use median gain.
+  const center=med(out.y),v=out.y.map(y=>(y-center)/gain);
+  if(!v.some(y=>y!==v[0]))throw Error('Processed trace is flat');
+  const z=T.resample5(v,record.rate),noise=Math.max(raw.noise,quietNoise(z));
+  const f=peakFeatures(z,noise);
+  const power=Q.workflowLowPower(v,record.rate),r=N.regression(raw.ref,detrend(z)).r;
+  if(!Number.isFinite(power)||!Number.isFinite(r))throw Error('Power or residual reference overlap not estimable');
+  const components=[{name:'Peak quality',max:50,quality:f.peakQuality},{name:'Low-frequency power',max:30,quality:100*clamp((power-.5)/.4),raw:power},{name:'Residual reference overlap',max:20,quality:100*clamp((.85-Math.abs(r))/.8),raw:r}].map(c=>({...c,points:c.max*c.quality/100}));
+  return {...result,features:f,components,value:components.reduce((sum,c)=>sum+c.points,0)};
+ }catch(e){return {...result,reason:e.message};}
+}
+const api={PROTOCOL,features,original,score,workflowScore};root.FPXPeakQC=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);
