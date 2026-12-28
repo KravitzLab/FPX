@@ -75,29 +75,7 @@ function score(record){
  }catch(e){peak.reason=e.message;}
  return {original:old,peak};
 }
-// Workflow score uses the actual processed trace, with the acquisition noise
-// floor converted to processed units. Filtering cannot erase that floor.
-const rawCache=new WeakMap();
-function workflowScore(record,out){
- const result={protocol:'peak-quality-workflow-50-30-20-v1',value:null,components:[]};
- try{
-  let raw=rawCache.get(record);
-  if(!raw){const guard=T.score(record);raw={guard,noise:guard.value===null?null:quietNoise(T.resample5(record.y,record.rate)),ref:guard.value===null?null:detrend(T.resample5(record.x,record.rate))};rawCache.set(record,raw);}
-  result.warnings=raw.guard.warnings;
-  if(raw.guard.value===null)throw Error(raw.guard.reason);
-  const gain=out.qcGain;
-  if(!(gain>0)||!Number.isFinite(gain))throw Error('Processed noise scale unavailable');
-  // Express the trace in input-equivalent units to preserve invariance to
-  // constant positive scaling/offset; variable denominators use median gain.
-  const center=med(out.y),v=out.y.map(y=>(y-center)/gain);
-  if(!v.some(y=>y!==v[0]))throw Error('Processed trace is flat');
-  const z=T.resample5(v,record.rate),noise=Math.max(raw.noise,quietNoise(z));
-  const f=peakFeatures(z,noise);
-  const power=Q.workflowLowPower(v,record.rate),r=N.regression(raw.ref,detrend(z)).r;
-  if(!Number.isFinite(power)||!Number.isFinite(r))throw Error('Power or residual reference overlap not estimable');
-  const components=[{name:'Peak quality',max:50,quality:f.peakQuality},{name:'Low-frequency power',max:30,quality:100*clamp((power-.5)/.4),raw:power},{name:'Residual reference overlap',max:20,quality:100*clamp((.85-Math.abs(r))/.8),raw:r}].map(c=>({...c,points:c.max*c.quality/100}));
-  return {...result,features:f,components,value:components.reduce((sum,c)=>sum+c.points,0)};
- }catch(e){return {...result,reason:e.message};}
-}
+const Shared=typeof module!=='undefined'?require('./peak-qc-shared.js'):root.FPSharedPeakQC;
+function workflowScore(record,out){return Shared.score(record,out);}
 const api={PROTOCOL,features,original,score,workflowScore};root.FPXPeakQC=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);
