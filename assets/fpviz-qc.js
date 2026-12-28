@@ -4303,7 +4303,11 @@
     return {value:score.value,base:score.base,label:score.label,reason:score.reason??null,protocol:score.protocol,source:'FPViz 0.41.0 (workflow adaptation)',factors:score.factors,caps:score.caps,losses:score.losses};
   }
 
-  root.FPVizEngine = { workflowQuality, qualityPeakDisplay, adaptiveNoise, trackingCleanupDefaults, artifactReviewRange, createEngine, positionDensity, trackingDensityBands, traceLimits, traceRange, artifactMask, amplitudeEnvelope, applyArtifactDeduction, correctedArtifactSuggestions, integratedDiagnostics, integratedQualityScore };
+  function workflowLowPower(values,rate){
+    const psd=qualityPSD(qualityResidual(values,Math.max(1,Math.round(rate*2.5))),new Uint32Array(values.length),rate,false);
+    return rate>=5&&Number.isFinite(psd.fraction)?1-psd.fraction:null;
+  }
+  root.FPVizEngine = { workflowLowPower, workflowQuality, qualityPeakDisplay, adaptiveNoise, trackingCleanupDefaults, artifactReviewRange, createEngine, positionDensity, trackingDensityBands, traceLimits, traceRange, artifactMask, amplitudeEnvelope, applyArtifactDeduction, correctedArtifactSuggestions, integratedDiagnostics, integratedQualityScore };
   if (typeof module !== 'undefined') module.exports = root.FPVizEngine;
 })(globalThis);
 
