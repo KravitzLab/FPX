@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');const C=require('../assets/core.js'),I=require('../assets/import.js'),fs=require('fs'),zlib=require('zlib');
 const cfg={pre:3,post:5,prominence:1.5,exclude:5};
 const a=C.synthetic({duration:120,rate:20},42),b=C.synthetic({duration:120,rate:20},42);assert.deepEqual(a.y,b.y);
-for(const name of ['FPViz original','Double + OLS','Double + IRLS','Direct IRLS']){const q=C.run(a,C.preset(name));assert.equal(q.y.length,a.t.length);assert(q.y.every(Number.isFinite));const m=C.analyze(a,q,cfg);assert(m.event.Cue.n>0);assert.equal(m.qc.protocol,'integrated-v1',m.qc.reason);assert(m.qc.value===null||(m.qc.value>=0&&m.qc.value<=100));assert(m.peaks.rate>=0);if(name!=='FPViz original')assert(Number.isFinite(m.recovery.traceNRMSE));}
+for(const name of ['FPViz original','Double + OLS','Double + IRLS','Direct IRLS']){const q=C.run(a,C.preset(name));assert.equal(q.y.length,a.t.length);assert(q.y.every(Number.isFinite));const m=C.analyze(a,q,cfg);assert(m.event.Cue.n>0);assert.equal(m.qc,undefined);assert(m.peaks.rate>=0);if(name!=='FPViz original')assert(Number.isFinite(m.recovery.traceNRMSE));}
 const invalid={name:'Invalid',steps:[C.step('dff')]};assert.throws(()=>C.validateWorkflow(invalid),/requires/);
 for(const method of ['ols','irls','lowess']){const q=C.run(a,{name:'test',steps:[C.step('bleach',{model:'single'}),C.step('regress',{method}),C.step('dff'),C.step('filter',{mode:'band',cutoff:.1,high:2})]});assert(q.y.every(Number.isFinite));}
 const t=Float64Array.from({length:1000},(_,i)=>i===0?1:1);const h=C.filt(t,20,{mode:'high',cutoff:2,order:2,high:4});assert(Math.max(...h.map(Math.abs))<1e-8);
@@ -265,3 +265,4 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  }
  console.log('Seven synthetic workflows and 59 real-recording workflows passed; one PhAT fit correctly rejected an unsafe denominator, with Simpson correctly unavailable on real recordings.');
 }
+
