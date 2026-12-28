@@ -1,65 +1,108 @@
 # FPX — Fiber Photometry Explorer
 
-A browser-only companion to [FPViz](https://kravitzlab.github.io/FPViz/) for exploring, comparing and benchmarking photometry preprocessing workflows. FPX is experimental; choosing whichever pipeline gives the highest response or QC metric can bias subsequent biological inference.
+**Explore how your preprocessing choices change fiber photometry signals.**
 
-## Use
-- Load one CSV/TSV file or a ZIP containing one recording and optional companion events. A new recording replaces the current one; multi-recording ZIPs are rejected. Supported column aliases include Time/Time_s/Time_ms, Fluorescence/470/CH1-470, and Isosbestic/UV/410/CH1-410. Optional Event_*, TTL*, cue/trigger columns encode rising/nonzero events; separate RWD Events.csv files use source pulse100/pulse500 labels. Time units are inferred automatically: explicit headers take priority; otherwise plausible recording duration (10–300 min) and a 1–1000 Hz sampling interval guide seconds-versus-milliseconds inference. The inferred unit is shown alongside recording duration and sample rate.
-- Each recording is resampled to its median interval within the longest continuous finite run; gaps are not bridged, and the retained row count is noted. At present the importer analyzes one optical channel pair per file, and does not ingest native NWB or nested ZIP files.
-- Click KravitzLab example to cycle through the ten anonymized, relative-time sample recordings from distinct animals, recorded at native nominal 10 or 15 Hz, with the source pulse-width event labels (random starting example), or generate a fresh one-hour synthetic recording on every click (random seed and deterministic variation in bleaching, noise, motion, coupling, degradation and biological decline). The gear opens the exact settings and seed of the last synthetic recording, which can be regenerated unchanged for reproducibility. No Tuna or Jeong recordings are included. KravitzLab examples contain only relative time, signal, reference and event indicators; original session identifiers and metadata are not distributed.
-- The seven built-in defaults are FPViz original, Keevers 2025, GuPPy 2021, pMAT 2021, PhAT 2023, Pyfiber 2023 and Simpson 2024. All are enabled by default; Simpson is available only with synthetic recordings above 20 Hz. Untouched former preset workflows are retired on migration; edited and user-created workflows are kept. Defaults reinstates these seven and leaves custom workflows hidden.
-- Toggle visibility using the eye beside a workflow or its comparison plot legend entry; hidden workflows remain in the metrics table and exports, and the visibility controls only affect the plots. All workflows are processed regardless of visibility. Use its color swatch to open the compact FEDViz-style palette or enter a custom hex color without recalculating; colors and visibility are saved locally and in workflow exports. Click a workflow name to edit; double-click its name or press F2 to rename. Recording and workflow controls live in the sidebar; the main panel shows comparison results. Standard processing steps appear in execution order in the sidebar, each paired with an independently configurable downstream filter, plus a raw-input filter. Toggle each stage or compact Filter button on/off. Enabled filter buttons show their type and cutoff. Open the filter’s dropdown arrow to edit its type, cutoff and order. Multiple filters apply sequentially; existing workflows preserve their enabled stages and filter positions, and new filter tiles start off. Processing stages retain fixed order: bleaching → regression → ΔF/F → Z-score. Disabling regression also disables ΔF/F; enabling ΔF/F enables a preceding regression if necessary. Bleaching fits and Z-score baseline calculations use the full retained recording; old custom restricted time windows are removed with a notice. Existing imported repeated processing steps are retained, rather than silently discarded. Workflows persist in local browser storage and can be exported/imported as JSON.
-- Comparisons update automatically after loading a recording or editing workflows. A short debounce cancels superseded work, reuses unchanged recording/workflow results, and keeps the previous complete comparison visible during workflow edits while a background worker calculates the next one; loading a new recording clears old results. A slim progress bar advances as processing and analysis stages complete, then disappears; the status shows elapsed calculation/render time (excluding the debounce). Defaults resets the built-in presets, and timeline but retains the loaded recording and custom workflows. The full-recording raw fluorescence/reference overview (green fluorescence above blue isosbestic, with independent AU axes) and processed chart share matching plot widths; the raw overview highlights the current processed time window and supports click, drag, wheel, and arrow-key navigation with live processed-trace updates. The empty workbench introduces FPX and highlights the recording loading area until a recording is selected. The recording loader collapses automatically after loading; Change reopens it and the example-cycle button loads another example. The shared timeline displays processed traces, red hollow markers at detected spontaneous peaks (using the same peak indices as the metrics), and event markers (amber for the selected type, gray for others). The adjacent spontaneous transient plot includes peak counts, rates, prominence, half-height rise/fall times of the mean waveform (nearest linearly interpolated crossings relative to the average of its endpoints; missing crossings are unscored), and FPViz QC; evoked averages are accompanied by an evoked response stability plot comparing the mean of the first five and last five complete chronological event peaks (maximum pre-event Z-scored response from 0–5 s). At least ten valid events are required; middle events do not enter these means. The signed change is shown as a percentage relative to the first-five mean when it is positive and at least 5% of the largest absolute peak in the two groups; otherwise the absolute change is shown. These are descriptive, not statistical, measures. Incomplete epochs are omitted; per-event peak, signed trapezoidal AUC, and event time in seconds are retained in comparison JSON. The timeline defaults to one minute; scroll or play it at 1–200× speed. Analysis uses fixed defaults: 3 s pre-event, 5 s post-event, 1.5 SD peak prominence and ±5 s event exclusion. Evoked comparisons require common units. Mixed-unit traces are standardized only for visual comparison.
-- The compact comparison table shows QC, peak rate, prominence, rise/fall and evoked peak. Workflow rows repeat the QC score. A shared vertical prominence slider beside the processed trace (0–10 SD; default 1.5) changes spontaneous peak detection and waveform metrics without reprocessing the traces or changing the fixed QC score. Its zero is visually anchored to the trimmed mean of the full recording; prominence is a relative SD measure, not an absolute amplitude cutoff. Click a workflow in the overlaid comparison plot legend or use the sidebar eye to hide/show it across the plots without changing the metrics or triggering recalculation. The first/last five means, absolute difference and eligible percentage change are included in metrics CSV and comparison JSON. The evoked AUC panel shows each complete event's signed trapezoidal area from onset to the end of the 5 s post-event window, with a horizontal mean marker; negative areas indicate net suppression relative to baseline. Mean AUC is also exported; raw per-event data remain in comparison JSON. The spontaneous waveform plot displays −1 to +2 s; the full −1 to +3 s calculation and existing rise/fall metrics are unchanged. The comparison exports include the threshold. Open More metrics for all diagnostics and metrics CSV or comparison JSON exports. Workflow JSON remains available in the sidebar. Recording content never leaves the device. Optional usage reporting is on by default for the hosted site and can be turned off in Settings; it honors browser privacy signals and sends only visits, version, random browser/session IDs and aggregate recording counts/hours (not names, content, workflows or results) to the existing Kravitz Lab analytics endpoint under the separate FPX app label. Settings links to the shared, restricted analytics dashboard. Lab and synthetic examples do not count as imports or analyses. All analysis dependencies are bundled.
+[**Launch FPX →**](https://kravitzlab.github.io/FPX/) · [Open FPViz](https://kravitzlab.github.io/FPViz/) · [Technical methods](METHOLS.md)
 
-## Peak QC
+FPX is a free, browser-based workbench from the Kravitz Lab. Compare several processing pipelines on the **same recording**, change individual steps, and immediately see what happens to spontaneous transients, event-evoked responses and recording quality. No installation or account is required.
 
-Each workflow receives one **Peak QC (0–100)** score on its final processed trace, including hidden workflows. Click its badge or the last metrics row to see:
+## Why FPX?
 
-- **70 points – Peak quality:** positive excess over equally ranked negative excursions, relative to post-processing quiet-pair noise, with a modest fast-rise/slow-decay shape factor.
-- **30 points – Residual reference overlap:** absolute Pearson correlation between processed signal and the raw reference after 30 s detrending.
+Photobleaching, motion correction, filtering and normalization are handled differently across published fiber photometry workflows. These choices can change which transients are detected, how large they appear and how event responses are quantified.
 
-The calculation is identical to [FPViz](https://github.com/KravitzLab/FPViz#peak-qc-v0440) (`peak-quality-workflow-70-30-v1`), not a separate score. Positive affine normalization does not change it; filtering, regression and temporal normalization can. Different processing outputs can therefore receive different scores.
+FPX makes those choices visible and testable. It is a companion to [FPViz](https://kravitzlab.github.io/FPViz/), which is designed for routine processing and analysis of recordings.
 
-**Suggested review** flags are independent of QC: raw power at or above 2 Hz above the fixed bandwidth-adjusted threshold (13.3% at 5 Hz, 40% at ≥10 Hz); abrupt extrema ≥12 robust difference SD on the 5 Hz raw trace; 90th percentile of maximum absolute correlation in 10 s windows (±0.6 s lag) ≥0.85. The raw spectrum and timestamps are available in the score dialog. Existing integrity warnings remain. Flags neither deduct points nor remove samples.
+## Get started
 
-Calibration used 87 real three-minute windows and 2,088 artifact injections. These are not independently validated biological quality or exclusion thresholds.
+1. **[Open FPX](https://kravitzlab.github.io/FPX/).** Try one of ten real Kravitz Lab recordings, generate a synthetic recording, or drop in your own CSV/TSV or ZIP.
+2. **Compare workflows.** Six presets are enabled for typical recordings; another is available for sufficiently fast synthetic data. Use the eye icons to show or hide traces and the color swatches to identify them.
+3. **Experiment.** Select or duplicate a workflow. Turn processing stages on or off, change methods and filter placement, and watch the analysis update.
+4. **Save what you learn.** Export workflow JSON, metrics CSV or a comparison JSON with event-level results. Import saved workflows to repeat the same comparison.
 
-## Numerical approach (version 0.1.66)
+Your experimental recording data stays in your browser.
 
-The bounded double-exponential fitter, OLS, LOWESS, Butterworth low-pass and peak detection primitives are adapted directly from FPViz's JavaScript numerical module. Single exponential uses constrained variable projection (nonnegative asymptote and amplitude bounded by max, log-tau grid plus refinement). Both fits use the full recording with time in seconds relative to recording start; division rejects near-zero fitted baselines. The IRLS implementation uses Tukey bisquare, MAD scale with leverage adjustment, standard tuning constant c=1.4 and a maximum of 100 iterations, and explicit nonconvergence warnings. The editor no longer exposes numeric IRLS settings. Existing custom IRLS parameters from saved or imported workflows are preserved and identified in the editor, with an explicit option to return to defaults. LOWESS uses FPViz's fixed 0.4 span. Filters are zero phase, order 1–4; band-pass cascades a high-pass and low-pass. A ΔF/F step requires a previous reference regression and positive denominator; median or time-varying predicted signal can be chosen. When ΔF/F is enabled, bleaching correction is automatically switched to Divide and the Subtract option is unavailable. Existing incompatible saved or imported workflows are migrated to Divide with a notice; subtract remains available when ΔF/F is off, including the unchanged FPViz original preset. Bottom-percentile Z uses the full retained recording; 100% is ordinary Z. Null-Z divides by the root-mean-square of the full input and does not subtract its mean, preserving the IRLS zero baseline. Invalid order/cutoffs/denominators fail visibly rather than silently falling back.
+## How it works
 
-The “FPViz original” preset (previously named “FPViz legacy”) is an approximate representation of the standard order (double exponential subtract → OLS → bottom-quarter Z → 2 Hz filter), not a guarantee of identical behavior for every input because FPX has a different import path, preprocessing controls and version. No adaptive or artifact rejection procedure is silently applied.
+**One raw recording → multiple processing workflows → comparable traces, spontaneous transients, event responses and QC scores.**
 
-The **Keevers 2025** preset approximates the preprocessing advocated by [Keevers and Jean-Richard-dit-Bressel (2025), Neurophotonics, doi:10.1117/1.NPh.12.2.025003](https://pmc.ncbi.nlm.nih.gov/articles/PMC11957252/): a 3 Hz low-pass on both original channels, Tukey IRLS (c=1.4), division by the time-varying fitted reference for ΔF/F, and the authors' optional Null-Z (input divided by its RMS). No independent bleaching fit is enabled. FPX uses its bundled zero-phase Butterworth (order 2) and JavaScript IRLS implementation rather than the paper's MATLAB filter and robustfit, so numerical identity is not claimed. The paper recommends choosing filter cutoff for biosensor kinetics; lower the cutoff for recordings with Nyquist frequency ≤3 Hz. Null-Z is on by default to permit plots alongside FPViz original; the two Z scales differ and peak amplitude magnitudes should be interpreted accordingly. The importer retains the longest valid continuous segment rather than reconstructing gaps.
+The Workflow Designer exposes four processing stages, with independently configurable filters before or between them:
 
-Metrics: event-aligned response relative to pre-event baseline; standardized trial mean/SD; first/last halves of event responses; candidate spontaneous positive peak prominence in full-trace SD units outside configurable event exclusion windows; residual overlap with raw reference (Pearson r). Peak rates are corrected for excluded time. A rise in peaks or event effect is not proof of biological truth. Synthetic data includes cue events every 120–180 s after a randomized 30–45 s lead-in and independently timed spontaneous transients (about five per minute; 3 s minimum interval plus an exponential wait averaging 9 s). Schedules are seeded and occasional overlaps are retained. The revised generator (v0.1.31) produces different recordings from earlier versions for the same seed. Synthetic data simulates differential biexponential fluorescence attenuation, multiplicative motion and cue coupling, additive noise, progressive optical degradation, and separately adjustable true biological response decline; known fractional outputs are compared directly with unfiltered ground truth, including timing and amplitude loss due to filters. Ground truth metrics are only calculated when ΔF/F is present. No pooled p-values or composite ranking are imposed. Synthetic outcomes depend on model assumptions.
+| Stage | What it does |
+| --- | --- |
+| **Bleaching** | Fit and remove slow fluorescence drift by subtraction or division. |
+| **Regression** | Estimate reference-related variation using OLS, robust IRLS, LOWESS or alternative reference scaling. |
+| **ΔF/F** | Express the corrected fluorescence relative to a fitted baseline. |
+| **Z-score** | Express responses relative to baseline variability, whole-recording variability, or zero-relative RMS (Null-Z). |
+| **Filters** | Remove high-frequency noise or select a frequency band at different points in the workflow. |
 
-## Development
-Static files, no build step. Run `python -m http.server 8000` from this directory. Run `node tests/core.test.cjs` and `node tests/technical-qc.test.cjs`, and `node tests/peak-qc.test.cjs` for numerical/import tests. Browser test requires Playwright and Chromium with local HTTP on port 8765: `node tests/browser.cjs`. GitHub Pages can serve the root directory directly.
+Filters can be inserted before processing or after individual stages. FPX checks for incompatible combinations rather than silently substituting a different method.
 
-Workflow trace strokes use 70% opacity so overlapping signals can show through; legends, peak markers and AUC mean bars remain fully colored. Evoked panels are ordered response, signed AUC, stability.
+## Compare published approaches
 
-Analysis tiers are labeled Raw recordings, Processed recordings, and Event responses, separated by whitespace; processing status and progress appear beside the app title.
+These schematics show the **actual default processing order in FPX**, from left to right. Each paper-linked preset is an adaptation for side-by-side comparison, not a validated replica of the authors' software.
 
-Click anywhere on a processing tile to toggle its stage, including inactive settings or parameter labels. Active input controls remain independently editable.
+```mermaid
+flowchart LR
+    F["FPViz"] --> F1["Double exp.<br/>subtract"] --> F2["OLS"] --> F3["Baseline Z<br/>bottom 25%"] --> F4["2 Hz low-pass"]
+    K["Keevers '25"] --> K1["3 Hz low-pass"] --> K2["IRLS"] --> K3["ΔF/F"] --> K4["Null-Z"]
+    G["GuPPy '21"] --> G1["Moving average"] --> G2["OLS"] --> G3["ΔF/F"] --> G4["Whole Z"]
+    M["pMAT '21"] --> M1["OLS"] --> M2["Rolling median<br/>subtract"] --> M3["MAD scaling"]
+    P["PhAT '23"] --> P1["Double exp.<br/>divide"] --> P2["IQR scaling"] --> P3["ΔF/F"]
+    Y["Pyfiber '23"] --> Y1["Z each channel"] --> Y2["Signal Z − reference Z"]
+    S["Simpson '24"] --> S1["10 Hz low-pass"] --> S2["Double exp.<br/>subtract"] --> S3["OLS"] --> S4["Whole Z"]
+    classDef name fill:#e5eaf0,stroke:#77889a,color:#172e44
+    classDef filter fill:#ddeaf8,stroke:#658cb9,color:#173a5a
+    classDef bleach fill:#e8efdc,stroke:#82995b,color:#35461f
+    classDef reference fill:#fdebd2,stroke:#be9553,color:#604319
+    classDef norm fill:#eee3f8,stroke:#a38ac3,color:#432d60
+    classDef fraction fill:#d8f1e7,stroke:#56a28c,color:#205545
+    class F,K,G,M,P,Y,S name
+    class F4,K1,G1,S1 filter
+    class F1,P1,S2,M2 bleach
+    class F2,K2,G2,M1,P2,Y2,S3 reference
+    class F3,K4,G4,M3,Y1,S4 norm
+    class K3,G3,P3 fraction
+```
 
-The prominence slider displays its 0–10 SD range and current value beside the thumb. Timeline and prominence controls use neutral gray styling.
+| Workflow | Processing schematic | Original source |
+| --- | --- | --- |
+| **FPViz original** | Double exponential subtract → OLS → bottom 25% baseline Z → 2 Hz low-pass | [FPViz](https://github.com/KravitzLab/FPViz) |
+| **Keevers 2025** | 3 Hz low-pass → robust IRLS → ΔF/F → Null-Z | [Keevers & Jean-Richard-dit-Bressel, 2025](https://doi.org/10.1117/1.NPh.12.2.025003) |
+| **GuPPy 2021** | Moving average → OLS → ΔF/F → whole-session Z | [Sherathiya et al., 2021](https://doi.org/10.1038/s41598-021-03626-9) |
+| **pMAT 2021** | OLS → rolling median subtraction → mean absolute deviation scaling | [Bruno et al., 2021](https://doi.org/10.1016/j.pbb.2020.173093) |
+| **PhAT 2023** | Double exponential divide → IQR reference scaling → ΔF/F | [Murphy et al., 2023](https://doi.org/10.1002/cpz1.763) |
+| **Pyfiber 2023** | Z-score both channels independently → subtract reference Z from signal Z | [Conlisk et al., 2023](https://doi.org/10.1038/s41598-023-43565-1) |
+| **Simpson 2024** | 10 Hz low-pass → double exponential subtract → OLS → whole-session Z | [Simpson et al., 2024](https://doi.org/10.1016/j.neuron.2023.11.016) |
 
-The Z-score Method question mark opens a concise comparison of Baseline Z and null-Z, with a link to the Keevers & Jean-Richard-dit-Bressel (2025) paper.
+In the schematic, pMAT's MAD means mean absolute deviation (not median absolute deviation). The pMAT preset represents its rolling spike-analysis branch. The Simpson preset is restricted to synthetic recordings sampled above 20 Hz in FPX; this is an FPX comparison policy, not a limitation of the published method. Filter cutoffs should respect both the sampling rate and sensor kinetics. See [the methods page](METHOLS.md#preset-details) for exact parameters and differences from the originals.
 
-Evoked analyses use trial-specific local Z-scoring over the full 3 s immediately preceding each event: subtract that window’s mean and divide by its sample SD. Flat/nonfinite baselines are excluded and counted. All evoked plots and metrics use these common Z units (AUC in Z·s), regardless of workflow output units; CSV and JSON document the normalization. This reduces scale differences but can amplify responses after unusually quiet baselines. Continuous trace, spontaneous metrics, QC and physical ground-truth recovery are unchanged.
+OLS = ordinary least squares; IRLS = iteratively reweighted least squares; IQR = interquartile range.
 
-KravitzLab examples always analyze pulse100 events and hide the event selector; other recordings retain the selector. All original event timestamps remain available for spontaneous-transient exclusion and export.
-\nThe processed trace uses a fixed full-recording Y-axis from the visible workflows’ 0.1st–99.9th percentile bounds plus padding. Extreme values may be visually clipped only; analysis still uses every original sample. The prominence slider is anchored to the same fixed display scale; scrubbing, playing back and changing time window do not rescale either control.\n
+## What can you compare?
 
+- **Processed traces:** overlay workflows on the same time axis; scroll through the recording and find spontaneous peaks.
+- **Spontaneous activity:** peak rate, prominence, mean transient shape, rise and fall times. Adjust the prominence slider to explore detection sensitivity.
+- **Evoked responses:** compare mean event-aligned traces, signed response AUC for individual events, and the first five versus last five valid responses. Trials are normalized using their own 3-second pre-event baseline for comparability.
+- **Peak QC:** a shared 0–100 score from FPViz, calculated after each workflow. Click a score to see its components and advisory review flags.
+- **Synthetic ground truth:** tune recording noise, motion, bleaching and biological response size or decline to explore recovery of known signals. Ground-truth recovery metrics require a ΔF/F output.
 
-### Additional literature-inspired presets
+The metrics table includes every workflow, even ones hidden from the plots; failed workflows show their status.
 
-These are transparent FPX adaptations rather than validated replicas of the original programs.
+### Peak QC
 
-- [GuPPy (Sherathiya et al., 2021)](https://doi.org/10.1038/s41598-021-03626-9): forward/backward moving average (0.25 s in FPX for low-rate data, instead of assuming the paper's 100 samples), OLS, predicted-baseline ΔF/F, whole-session Z (population SD).
-- [pMAT (Bruno et al., 2021)](https://doi.org/10.1016/j.pbb.2020.173093): rolling spike-count/debleaching branch, not the standard pMAT ΔF/F workflow. OLS residual, median of up to 100 staggered 15 s window-median subtractions, then scale by mean absolute deviation about the residual mean (MATLAB mad default). Window positions are adapted to actual sampling rather than hardcoded 1 kHz.
-- [PhAT (Murphy et al., 2023)](https://doi.org/10.1002/cpz1.763): double exponential division, median-centered IQR-ratio reference scaling, predicted-baseline ΔF/F (equivalent to ratio minus one, times 100). A nonpositive or near-zero fitted denominator is rejected instead of fabricating a result (observed for example recording 10).
-- [Pyfiber (Conlisk et al., 2023)](https://doi.org/10.1038/s41598-023-43565-1): independently whole-session Z-score both channels, then subtract reference Z from signal Z. No ΔF/F denominator; enabling ΔF/F restores OLS.
-- [Simpson et al. (2024)](https://doi.org/10.1016/j.neuron.2023.11.016): zero-phase second-order 10 Hz Butterworth, independent double-exponential subtraction, OLS, whole-session Z. The 10 Hz cutoff requires >20 Hz sampling; FPX only offers this preset for synthetic recordings at adequate rates (default synthetic rate 30 Hz). No automatic cutoff substitution or upsampling of lower-rate real data. This is a comparison policy, not a claim that the published method cannot be used on sufficiently fast real acquisitions.
+| Component | Points | What it rewards |
+| --- | ---: | --- |
+| Peak quality | 70 | Positive excursions that exceed negative excursions and quiet-pair noise, with a modest transient-shape contribution. |
+| Residual reference overlap | 30 | Low remaining correlation between the processed signal and reference. |
 
+High-frequency noise, sharp artifacts and strong local signal/reference coupling are separately flagged for review. They do not deduct points or automatically remove data.
+
+**A higher QC score or larger evoked response is not proof of better biological recovery.** Quiet or negative-going biological signals can score poorly. Use FPX to test assumptions and establish an analysis pipeline before evaluating experimental outcomes, not to select the workflow that maximizes a desired effect.
+
+## Data, privacy and reproducibility
+
+FPX supports one paired signal/reference recording at a time, optionally with event columns or companion event files. Native NWB is not supported. The longest valid continuous segment is used; excluded gaps are not bridged. The bundled examples contain anonymized relative time, signal, reference and event indicators.
+
+Processing runs locally. Optional aggregate usage reporting is enabled by default and can be turned off in Settings; it does not collect recordings, filenames, events, workflow settings or results.
+
+For numerical details, preset implementation, citations, QC thresholds and local development instructions, see [METHOLS.md](METHOLS.md).
