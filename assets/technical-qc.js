@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const PROTOCOL='technical-v0.1',ANCHORS=Object.freeze({noise:0.00658942508402577,referenceLow:0.0020332891091302805,referenceHigh:0.2260202705920978,coincidenceLow:.1,coincidenceHigh:.6});
+const PROTOCOL='technical-rms-v1',ANCHORS=Object.freeze({noise:0.00658942508402577,referenceLow:0.0020332891091302805,referenceHigh:0.2260202705920978,coincidenceLow:.1,coincidenceHigh:.6});
 const quant=(x,p)=>N.quantileInPlace(Float64Array.from(x),p),med=x=>quant(x,.5),clamp=x=>Math.max(0,Math.min(1,x));
 const diff=x=>Float64Array.from({length:x.length-1},(_,i)=>x[i+1]-x[i]);
 const mad=x=>{const m=med(x);return 1.4826*quant(Float64Array.from(x,v=>Math.abs(v-m)),.5);};
@@ -82,8 +82,8 @@ function score(record){
   const penalties=[50*f.noise/(f.noise+ANCHORS.noise),30*clamp(Math.log10(Math.max(f.refamp,1e-12)/ANCHORS.referenceLow)/Math.log10(ANCHORS.referenceHigh/ANCHORS.referenceLow)),20*clamp((f.coinc-ANCHORS.coincidenceLow)/(ANCHORS.coincidenceHigh-ANCHORS.coincidenceLow))];
   const values=[f.noise,f.refamp,f.coinc],labels=['Quiet-pair noise','Reference activity','Signal/reference coincidence'],max=[50,30,20];
   if(!penalties.every(Number.isFinite))throw Error('Nonfinite QC estimate');
-  const components=labels.map((name,i)=>({name,max:max[i],points:max[i]-penalties[i],raw:values[i]}));
-  return {...result,components,value:Math.max(0,Math.min(100,100-penalties.reduce((s,v)=>s+v,0))),duration};
+  const components=labels.map((name,i)=>({name,max:max[i],points:max[i]-penalties[i],risk:penalties[i]/max[i],raw:values[i]}));
+  return {...result,components,value:100*(1-Math.sqrt(components.reduce((s,c)=>s+c.max/100*c.risk**2,0))),additiveValue:100-penalties.reduce((s,v)=>s+v,0),duration};
  }catch(e){return {...result,reason:e.message};}
 }
 const api={PROTOCOL,ANCHORS,inspectChannel,inspect,resample5,features,score};root.FPXTechnicalQC=api;if(typeof module!=='undefined')module.exports=api;
