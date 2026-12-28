@@ -79,7 +79,7 @@ function controls(s){const p={...C.defaults[s.type],...s.params};switch(s.type){
  }}
 function renderWorkflows(reopenFilter=null){
  closeWorkflowColorPicker();if($('z-info-popover').matches(':popover-open'))$('z-info-popover').hidePopover();
- $('workflow-list').innerHTML=workflows.map(w=>'<div class="workflow-chip '+(w.id===active?'active':'')+'"><button type="button" class="workflow-eye" data-visibility="'+esc(w.id)+'" aria-pressed="'+w.selected+'" aria-label="Show '+esc(w.name)+'"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1.5 10s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S1.5 10 1.5 10Z"/><circle cx="10" cy="10" r="2.5"/><path class="eye-slash" d="M3 3l14 14"/></svg></button><button class="workflow-color" type="button" data-color="'+esc(w.id)+'" style="--swatch:'+esc(w.color)+'" aria-label="Change color for '+esc(w.name)+'" title="Change workflow color" aria-haspopup="dialog" aria-expanded="false"></button><button data-edit="'+esc(w.id)+'">'+esc(w.name)+'</button><span class="workflow-qc qc-score unscored" data-qc-id="'+esc(w.id)+'" hidden></span></div>').join('');
+ $('workflow-list').innerHTML='<div class="workflow-score-head" id="workflow-score-head" hidden><span title="Recording-level technical QC (identical across workflows)">Tech</span><span title="Original workflow-dependent FPViz QC">QC*</span></div>'+workflows.map(w=>'<div class="workflow-chip '+(w.id===active?'active':'')+'"><button type="button" class="workflow-eye" data-visibility="'+esc(w.id)+'" aria-pressed="'+w.selected+'" aria-label="Show '+esc(w.name)+'"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1.5 10s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S1.5 10 1.5 10Z"/><circle cx="10" cy="10" r="2.5"/><path class="eye-slash" d="M3 3l14 14"/></svg></button><button class="workflow-color" type="button" data-color="'+esc(w.id)+'" style="--swatch:'+esc(w.color)+'" aria-label="Change color for '+esc(w.name)+'" title="Change workflow color" aria-haspopup="dialog" aria-expanded="false"></button><button data-edit="'+esc(w.id)+'">'+esc(w.name)+'</button><button type="button" class="workflow-tech qc-score unscored" data-tech-id="'+esc(w.id)+'" aria-haspopup="dialog" hidden></button><button type="button" class="workflow-qc qc-score unscored" data-qc-id="'+esc(w.id)+'" aria-haspopup="dialog" hidden></button></div>').join('');
  $('workflow-list').querySelectorAll('[data-edit]').forEach(b=>{
   b.title='Click to edit · double-click or F2 to rename';
   b.onclick=()=>{if(active!==b.dataset.edit){active=b.dataset.edit;editNotice='';renderWorkflows();changed()}};
@@ -156,6 +156,16 @@ function setWorkflowColor(id,color){
  saveWorkflows();renderPlots();
 }
 function updateWorkflowScores(){
+ const tech=records[0]?.technicalQC,tv=tech?.value,knownTech=Number.isFinite(tv);
+ $('workflow-score-head').hidden=!records.length;
+ for(const badge of $('workflow-list').querySelectorAll('[data-tech-id]')){
+  const w=workflows.find(w=>w.id===badge.dataset.techId);
+  badge.hidden=!w||!records.length;
+  badge.textContent=knownTech?fmt(tv,0):'—';
+  badge.title='Recording-level technical QC · same across all workflows · click for details';
+  badge.setAttribute('aria-label','Technical QC for '+w?.name+': '+(knownTech?fmt(tv,0)+' out of 100':'Unscored')+'; same for all workflows');
+  badge.onclick=()=>$('technical-qc-dialog').showModal();
+ }
  for(const badge of $('workflow-list').querySelectorAll('[data-qc-id]')){
   const w=workflows.find(w=>w.id===badge.dataset.qcId),prior=runWorkflows.find(v=>v.id===w?.id);
   const row=results.find(v=>v.workflowId===w?.id&&v.recordId===records[0]?.id);
@@ -166,7 +176,17 @@ function updateWorkflowScores(){
   badge.className='workflow-qc qc-score '+cls;badge.textContent=known?fmt(v,0):'—';
   badge.title=current?(row.error||q?.reason||('FPViz QC* · '+(q?.label||'Unscored')+(q?.caps?.length?' · '+q.caps.map(c=>c.reason+' ≤'+c.limit).join(', '):''))):'QC pending';
   badge.setAttribute('aria-label','FPViz QC for '+w.name+': '+(known?fmt(v,0)+' out of 100':current?'Unscored':'Pending'));
+  badge.disabled=!current;
+  badge.onclick=()=>showWorkflowQC(w,row);
  }
+}
+function showWorkflowQC(w,row){
+ const q=row?.metrics?.qc,known=Number.isFinite(q?.value);
+ $('workflow-qc-title').textContent=w.name+' · FPViz QC*';
+ const factors=(q?.factors||[]).map(f=>'<div class="tech-factor"><span>'+esc(f.label)+'</span><strong>'+fmt(f.points,1)+' / '+f.weight+'</strong><div class="tech-bar"><i style="width:'+Math.max(0,Math.min(100,(f.points??0)/f.weight*100)).toFixed(2)+'%"></i></div><small>'+ (f.key==='reference_r'?'Pre-regression r = '+fmt(f.value,3):f.key==='low_fraction'||f.key==='peak_dominance'?fmt(f.value*100,1)+'%':fmt(f.value,2)+' SD')+'</small></div>').join('');
+ const caps=q?.caps?.length?'<h3>Score caps</h3><ul>'+q.caps.map(c=>'<li>'+esc(c.reason)+' ≤ '+c.limit+'</li>').join('')+'</ul>':'';
+ $('workflow-qc-detail').innerHTML='<div class="tech-total"><strong>'+ (known?fmt(q.value,0):'—')+'</strong><span> / 100'+(known&&Number.isFinite(q.base)&&q.base!==q.value?' · '+fmt(q.base,0)+' before caps':'')+'</span></div>'+(q?.reason||row?.error?'<p class="tech-reason">'+esc(q?.reason||row.error)+'</p>':'')+factors+caps;
+ $('workflow-qc-dialog').showModal();
 }
 function validate(){let errs=[];for(const w of workflows)try{C.validateWorkflow(w)}catch(e){errs.push(w.name+': '+e.message);}const el=$('workflow-validation');el.textContent=errs.length?errs.join(' · '):[migrationNotice,editNotice].filter(Boolean).join(' · ');el.style.color=errs.length?'var(--danger)':'';el.hidden=!el.textContent;}
 function renameWorkflow(button){
