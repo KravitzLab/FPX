@@ -13,7 +13,8 @@ for(const [rate,...values] of expected){
  const record=fixture(rate),s=T.score(record);
  assert.equal(s.components.length,3);assert(s.value>=0&&s.value<=100);
  s.components.forEach((c,i)=>close(c.raw,values[i],1e-8));
- close(s.value,s.components.reduce((a,c)=>a+c.points,0),1e-9);
+ close(s.additiveValue,s.components.reduce((a,c)=>a+c.points,0),1e-9);
+ close(s.value,100*(1-Math.sqrt(s.components.reduce((a,c)=>a+c.max/100*c.risk**2,0))),1e-9);
  const gain={...record,y:record.y.map(x=>x*100),x:record.x.map(x=>x*2)};
  close(T.score(gain).value,s.value,1e-7);
 }
