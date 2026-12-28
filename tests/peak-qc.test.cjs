@@ -1,0 +1,22 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),zlib=require('node:zlib'),P=require('../assets/peak-qc'),T=require('../assets/technical-qc'),C=require('../assets/core.js'),I=require('../assets/import.js');
+const near=(a,b,tol)=>assert(Math.abs(a-b)<tol,`${a} vs ${b}`);
+const r=C.synthetic({duration:180,rate:10,noise:.002,motion:.003,bleach:.1,degrade:0},42);
+const q=P.score(r);
+assert.equal(q.original.value,55);near(q.peak.value,89.36449452187819,1e-6);
+near(q.peak.features.excess,6.570835282064511,1e-7);
+near(q.peak.features.ratio,2.2039060207690504,1e-7);
+assert.deepEqual(q.peak.components.map(c=>c.max),[50,30,20]);
+near(q.peak.value,q.peak.components.reduce((s,c)=>s+c.points,0),1e-10);
+const reversed={...r,y:r.y.map(v=>2-v)};
+assert(P.features(reversed).peakQuality < q.peak.features.peakQuality);
+const bad={...r,x:r.x.map(()=>1)};assert.equal(P.score(bad).peak.value,null);
+const short={...r,t:r.t.slice(0,300),x:r.x.slice(0,300),y:r.y.slice(0,300)};assert.equal(P.score(short).peak.value,null);
+// All real bundled examples score; verify frozen results against the original engine.
+const expected=[[83,79.0,83.0],[76,48.1,74.5],[91,82.7,93.6],[88,79.2,71.6],[79,93.9,87.8],[56,41.1,50.4],[98,69.1,97.9],[86,66.6,77.9],[94,72.1,96.2],[49,69.8,80.9]];
+for(let i=1;i<=10;i++){
+ const raw=zlib.gunzipSync(Buffer.from(fs.readFileSync(__dirname+'/../samples/mason-'+i+'.gz.b64','utf8'),'base64')).toString('utf8');
+ const rec=I.parseCSV(raw,'Mason '+i,'s'),q=P.score(rec),t=T.score(rec);
+ assert.equal(q.original.value,expected[i-1][0]);near(t.value,expected[i-1][1],.06);near(q.peak.value,expected[i-1][2],.06);
+}
+console.log('Three recording scores: synthetic, polarity, missing data, and all ten real examples passed.');
