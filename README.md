@@ -2,7 +2,7 @@
 
 **Explore how your preprocessing choices change fiber photometry signals.**
 
-[**Launch FPX →**](https://kravitzlab.github.io/FPX/) · [Open FPViz](https://kravitzlab.github.io/FPViz/) · [Technical methods](METHOLS.md)
+[**Launch FPX →**](https://kravitzlab.github.io/FPX/) · [Open FPViz](https://kravitzlab.github.io/FPViz/) · [Technical methods](METHODS.md)
 
 FPX is a free, browser-based workbench from the Kravitz Lab. Compare several processing pipelines on the **same recording**, change individual steps, and immediately see what happens to spontaneous transients, event-evoked responses and recording quality. No installation or account is required.
 
@@ -74,7 +74,7 @@ flowchart LR
 | **Pyfiber 2023** | Z-score both channels independently → subtract reference Z from signal Z | [Conlisk et al., 2023](https://doi.org/10.1038/s41598-023-43565-1) |
 | **Simpson 2024** | 10 Hz low-pass → double exponential subtract → OLS → whole-session Z | [Simpson et al., 2024](https://doi.org/10.1016/j.neuron.2023.11.016) |
 
-In the schematic, pMAT's MAD means mean absolute deviation (not median absolute deviation). The pMAT preset represents its rolling spike-analysis branch. The Simpson preset is restricted to synthetic recordings sampled above 20 Hz in FPX; this is an FPX comparison policy, not a limitation of the published method. Filter cutoffs should respect both the sampling rate and sensor kinetics. See [the methods page](METHOLS.md#preset-details) for exact parameters and differences from the originals.
+In the schematic, pMAT's MAD means mean absolute deviation (not median absolute deviation). The pMAT preset represents its rolling spike-analysis branch. The Simpson preset is restricted to synthetic recordings sampled above 20 Hz in FPX; this is an FPX comparison policy, not a limitation of the published method. Filter cutoffs should respect both the sampling rate and sensor kinetics. See [the methods page](METHODS.md#preset-details) for exact parameters and differences from the originals.
 
 OLS = ordinary least squares; IRLS = iteratively reweighted least squares; IQR = interquartile range.
 
@@ -105,4 +105,4 @@ FPX supports one paired signal/reference recording at a time, optionally with ev
 
 Processing runs locally. Optional aggregate usage reporting is enabled by default and can be turned off in Settings; it does not collect recordings, filenames, events, workflow settings or results.
 
-For numerical details, preset implementation, citations, QC thresholds and local development instructions, see [METHOLS.md](METHOLS.md).
+For numerical details, preset implementation, citations, QC thresholds and local development instructions, see [METHODS.md](METHODS.md).
