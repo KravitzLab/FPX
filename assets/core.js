@@ -1,8 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.60';
-const QC=typeof module!=='undefined'?require('./fpviz-qc.js'):root.FPVizEngine;
+const VERSION='0.1.61';
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2,window:.25},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{mode:'percentile',percentile:25,window:15}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
 const presetName=name=>name==='FPViz legacy'?'FPViz original':name;
@@ -282,9 +281,8 @@ function recovery(rec,out){
  return result;
 }
 function analyze(rec,out,cfg,onProgress){const event={};for(const k of Object.keys(rec.events))event[k]=epochs(rec,out.y,k,cfg.pre,cfg.post);onProgress?.();
- let qc;try{const input=out.qcInput??{signal:rec.y,reference:rec.x};qc=QC.workflowQuality(rec,out.y,input.signal,input.reference);}catch(e){qc={value:null,label:'Unscored',reason:e.message,source:'FPViz 0.41.0 (workflow adaptation)'};}
  onProgress?.();const peaks=transientMetrics(rec,out.y,cfg.prominence,cfg.exclude);onProgress?.();const recovered=recovery(rec,out);onProgress?.();
- return {event,qc,peaks,recovery:recovered,referenceR:out.referenceR,units:out.units,warning:out.warning};}
+ return {event,peaks,recovery:recovered,referenceR:out.referenceR,units:out.units,warning:out.warning};}
 function rng(seed){let a=seed|0;return ()=>{a|=0;a=a+0x6D2B79F5|0;let x=Math.imul(a^a>>>15,1|a);x=x+Math.imul(x^x>>>7,61|x)^x;return ((x^x>>>14)>>>0)/4294967296;};}
 // Deterministic parameter variation for the random example button. The
 // underlying generator still accepts exact settings and a reproducible seed.
