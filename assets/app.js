@@ -130,8 +130,9 @@ function syncWorkflowQC(){
   b.disabled=!q;
   b.className='workflow-qc qc-score '+qcClass(q);
   b.textContent=r?fmt(q?.value,0):'…';
-  b.title=q?(stale?'Previous result · ':'')+'Peak QC · '+w.name+' · click for breakdown'+(q.reason?' · '+q.reason:''):r?.error||'Peak QC pending';
-  b.setAttribute('aria-label',q?'Peak QC for '+w.name+': '+fmt(q.value,0):'Peak QC unavailable for '+w.name);
+  b.dataset.review=q?.review?.flags?.length?'1':'0';
+  b.title=q?(stale?'Previous result · ':'')+'Peak QC · '+w.name+' · click for breakdown'+(q.review?.flags?.length?' · '+q.review.flags.length+' review flag(s)':'')+(q.reason?' · '+q.reason:''):r?.error||'Peak QC pending';
+  b.setAttribute('aria-label',q?'Peak QC for '+w.name+': '+fmt(q.value,0)+(q.review?.flags?.length?' · suggested review':''):'Peak QC unavailable for '+w.name);
  }
 }
 function toggleWorkflowVisibility(id){
@@ -200,14 +201,26 @@ function setRecording(r){
  pausePlayback();$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
  renderRecords();syncWorkflowVisibility();renderPlots();syncMetricExports();validate();queueComparison();
 }
+function qcRawSpectrum(review){
+ const d=review?.spectrum;if(!d?.frequency?.length)return '';
+ const pts=d.frequency.map((f,i)=>[f,d.power[i]]).filter(([f,p])=>f>=.1&&f<=5&&Number.isFinite(p));if(pts.length<2)return '';
+ const L=32,R=310,T=12,B=86,x=f=>L+Math.log(f/.1)/Math.log(50)*(R-L);
+ const lo=Math.floor(Math.min(...pts.map(p=>p[1]))/10)*10,hi=Math.ceil(Math.max(...pts.map(p=>p[1]))/10)*10,y=v=>B-(v-lo)/Math.max(10,hi-lo)*(B-T),split=x(d.cutoff),end=x(pts.at(-1)[0]);
+ const ticks=[.1,1,2,5].map(f=>'<text x="'+x(f)+'" y="100" text-anchor="middle">'+f+'</text>').join('');
+ return '<svg viewBox="0 0 320 112" role="img" aria-label="Raw power spectrum; above 2 Hz shaded red. Diagnostic only." style="width:100%;max-width:480px;color:var(--muted);font-size:9px;fill:currentColor"><rect x="'+Math.max(L,split)+'" y="'+T+'" width="'+Math.max(0,end-split)+'" height="'+(B-T)+'" fill="var(--danger)" opacity=".30"/><path d="M'+L+' '+T+'V'+B+'H'+R+'" stroke="currentColor" fill="none" opacity=".6"/><path d="M'+split+' '+T+'V'+B+'" stroke="currentColor" stroke-dasharray="3 3"/><polyline points="'+pts.map(([f,p])=>x(f).toFixed(2)+','+y(p).toFixed(2)).join(' ')+'" stroke="var(--accent)" fill="none" stroke-width="1.4"/><text x="26" y="'+(T+4)+'" text-anchor="end">'+hi+'</text><text x="26" y="'+B+'" text-anchor="end">'+lo+'</text>'+ticks+'<text x="310" y="110" text-anchor="end">Hz (log)</text><text x="32" y="9">Power (dB/Hz)</text></svg>';
+}
 function showQC(q,name){
  if(!q)return;
  $('recording-qc-title').textContent='Peak QC · '+name;
  const details=(q.components||[]).map(c=>'<div class="tech-factor"><span>'+esc(c.name)+'</span><strong>'+fmt(c.points,1)+' / '+c.max+'</strong><div class="tech-bar"><i style="width:'+Math.max(0,Math.min(100,100*(c.points??0)/c.max)).toFixed(2)+'%"></i></div></div>').join('');
  const f=q.features;
  const peakDetails=f?'<h3>Peak quality calculation</h3><p class="hint">Positive excursion: '+fmt(f.positive,5)+' · negative: '+fmt(f.negative,5)+' · quiet-pair noise: '+fmt(f.noise,5)+' (input-equivalent fluorescence units). Positive excess: '+fmt(f.excess,2)+' × quiet noise. Decay / rise: '+fmt(f.ratio,2)+' ('+f.shapeCount+' timed peaks). '+f.k+' ranked excursions per direction.</p>':'';
- $('recording-qc-detail').innerHTML='<div class="tech-total"><strong>'+fmt(q.value,0)+'</strong><span> / 100</span></div>'+(q.reason?'<p class="tech-reason">'+esc(q.reason)+'</p>':'')+details+peakDetails;
- $('recording-qc-explanation').textContent='Peak QC (50/30/20) uses excursions, low-frequency power and remaining reference overlap on the processed trace. Acquisition quiet-pair noise is retained so filtering cannot erase the noise floor. Constant positive normalization does not change the score. Quiet or negative-going biology may score poorly; not an exclusion threshold.';
+ const review=q.review, flags=review?.flags??[];
+ const warning=flags.length?'<h3>Suggested review · not scored</h3>'+flags.map(flag=>'<p class="hint" style="color:var(--warn)">⚠ '+esc(flag.label)+' · '+esc(flag.detail)+(Number.isFinite(flag.time)?' · '+Math.floor(flag.time/60)+':'+String(Math.floor(flag.time%60)).padStart(2,'0'):'')+'</p>').join(''):'';
+ const spectrum=review&&Number.isFinite(review.highFraction)?'<h3>Raw high-frequency power</h3><p class="hint">'+fmt(100*review.highFraction,1)+'% at or above '+fmt(review.cutoff,2)+' Hz · '+fmt(100*review.highThreshold,1)+'% flags review; no points.</p>'+qcRawSpectrum(review):'';
+ const integrity=(q.warnings??[]).map(w=>'<p class="hint">'+esc(w)+'</p>').join('');
+ $('recording-qc-detail').innerHTML='<div class="tech-total"><strong>'+fmt(q.value,0)+'</strong><span> / 100</span></div>'+(q.reason?'<p class="tech-reason">'+esc(q.reason)+'</p>':'')+details+peakDetails+spectrum+warning+integrity;
+ $('recording-qc-explanation').textContent='Peak QC (70/30) uses positive excursion quality relative to post-processing quiet-pair noise (70 points), and residual reference overlap (30 points). Review flags do not deduct points. Constant positive normalization does not change the score. Quiet or negative-going biology may score poorly; not an exclusion threshold.';
  $('recording-qc-dialog').showModal();
 }
 function showLoadControls(open){
@@ -601,7 +614,7 @@ function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;
 const columns=['Events','Evoked peak (Z)','Evoked effect','Early response (Z)','Late response (Z)','Peaks/min','Prom. SD','Rise (s)','Fall (s)','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained','Spontaneous peaks','First 5 mean trial peak (Z)','Last 5 mean trial peak (Z)','Last − first mean trial peak (Z)','Evoked peak change (%)','Mean signed evoked AUC (Z·s)'];
 function syncMetricExports(){['export-metrics','export-session'].forEach(id=>$(id).disabled=stale||!results.length);}
 const csvVal=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
-function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type','Evoked normalization','Evoked baseline (s)','Evoked excluded baseline trials','Prominence threshold (SD)',...columns,'Peak QC','Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,r.metrics?.event[kind]?.normalization,r.metrics?.event[kind]?.baselineSeconds,r.metrics?.event[kind]?.excludedBaseline,runCfg?.prominence,...metrics(r,kind),r.metrics?.qc?.value,r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}
+function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type','Evoked normalization','Evoked baseline (s)','Evoked excluded baseline trials','Prominence threshold (SD)',...columns,'Peak QC','Review flags','Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,r.metrics?.event[kind]?.normalization,r.metrics?.event[kind]?.baselineSeconds,r.metrics?.event[kind]?.excludedBaseline,runCfg?.prominence,...metrics(r,kind),r.metrics?.qc?.value,r.metrics?.qc?.review?.flags?.map(f=>f.label+' — '+f.detail).join('; '),r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}
 $('export-metrics').onclick=()=>download('FPX-benchmark.csv',metricsCSV(),'text/csv');
 $('export-session').onclick=()=>download('FPX-comparison.json',JSON.stringify({format:'FPX comparison',version:C.VERSION,workflows:runWorkflows,settings:runCfg,recordings:runRecords.map(r=>({id:r.id,name:r.name,rate:r.rate,source:r.source,config:r.config,n:r.t.length,events:r.events})),results:results.map(r=>({recordId:r.recordId,workflowId:r.workflowId,error:r.error,skipped:r.skipped,metrics:r.metrics?{...r.metrics,event:Object.fromEntries(Object.entries(r.metrics.event).map(([k,v])=>[k,{...v,rel:Array.from(v.rel),curve:v.curve?Array.from(v.curve):null}])),peaks:{...r.metrics.peaks,rel:r.metrics.peaks.rel?Array.from(r.metrics.peaks.rel):null,shape:r.metrics.peaks.shape?Array.from(r.metrics.peaks.shape):null}}:null}))},null,2),'application/json');
 function themeUI(){$('theme-light-switch').checked=document.documentElement.dataset.theme==='light';}

@@ -30,3 +30,20 @@ for(const mode of ['whole','percentile','null']){
 near(scores[0],scores[1],1e-8);near(scores[0],scores[2],1e-8);
 const other=P.workflowScore(r,C.run(r,C.preset('Pyfiber 2023')));assert(Math.abs(other.value-scores[0])>.01);
 console.log('Workflow QC: normalization invariance and processing sensitivity passed.');
+
+// Production workflow scorer: flags independent of score, identical to FPViz.
+const Shared=require('../assets/peak-qc-shared');
+const out=C.run(r,C.preset('FPViz original'));
+const current=Shared.score(r,out,true),without=Shared.score(r,out,false,false);
+assert.equal(current.protocol,'peak-quality-workflow-70-30-v1');
+assert.deepEqual(current.components.map(c=>c.max),[70,30]);
+near(current.value,without.value,1e-10);
+near(current.components[0].points,.7*current.features.peakQuality,1e-10);
+assert.deepEqual(Shared.REVIEW_THRESHOLDS,{highFraction:.4,sharpMax:12,motion:.85});
+assert.equal(current.review.highFraction,current.spectrum.fraction);
+assert(Array.isArray(current.review.flags));
+console.log('70/30 production score and review-only independence passed.');
+const rate5=C.synthetic({duration:180,rate:5,noise:.002,motion:.003,bleach:.1,degrade:0},42);
+near(Shared.review(rate5).highThreshold,2/15,1e-10);
+near(current.review.highThreshold,.4,1e-10);
+assert.equal(Shared.review(rate5,true).spectrum.fraction,Shared.review(rate5).highFraction);
