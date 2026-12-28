@@ -681,3 +681,7 @@ html[data-theme=light]{--slider-track:#b4b8be;--slider-thumb:#747980;--slider-ou
 #recording-qc-dialog .splithead button{font-size:20px;line-height:1;border:0;background:transparent;padding:2px 6px}
 #recording-qc-dialog h3{font-size:13px;margin:12px 0 4px}
 #recording-qc-dialog ul{font-size:12px;color:var(--warn);padding-left:19px}
+
+#peak-qc{display:flex;width:100%;align-items:center;justify-content:space-between;padding:6px 9px;background:var(--panel2);border:0;font-size:13px}
+#peak-qc-value{color:var(--accent2);font-size:22px;line-height:1.1;font-variant-numeric:tabular-nums}
+#peak-qc-warning{grid-column:1/-1;color:var(--warn)}
