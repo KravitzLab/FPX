@@ -650,3 +650,19 @@ html[data-theme=light]{--slider-track:#b4b8be;--slider-thumb:#747980;--slider-ou
 #technical-qc-detail h3{font-size:13px;margin:12px 0 4px}
 #technical-qc-detail ul{font-size:12px;color:var(--warn);margin:4px 0 9px;padding-left:19px}
 .tech-reason{color:var(--warn)}.tech-integrity-ok{font-size:12px;color:var(--muted)}
+
+/* Side-by-side recording and workflow QC. The technical score has no pass/fail bands. */
+.workflow-score-head{display:flex;justify-content:flex-end;gap:4px;padding:0 4px;font-size:10px;line-height:1;color:var(--muted);text-align:center}
+.workflow-score-head span{width:32px;flex:none}
+.workspace aside .workflow-chip .workflow-tech,.workspace aside .workflow-chip .workflow-qc{flex:0 0 32px;width:32px;min-width:32px;margin:0;padding:3px 2px;font-size:11px;text-align:center;font-weight:750;line-height:1.1;white-space:nowrap;border-radius:4px}
+.workspace aside .workflow-chip .workflow-tech{color:var(--accent2);background:var(--panel2)}
+.workspace aside .workflow-chip .workflow-qc.good{color:var(--accent2);background:color-mix(in srgb,var(--accent) 16%,var(--bg))}
+.workspace aside .workflow-chip .workflow-qc.fair{color:var(--warn);background:color-mix(in srgb,var(--warn) 13%,var(--bg))}
+.workspace aside .workflow-chip .workflow-qc.poor{color:var(--danger);background:color-mix(in srgb,var(--danger) 13%,var(--bg))}
+.workspace aside .workflow-chip .workflow-tech:hover,.workspace aside .workflow-chip .workflow-qc:hover:not(:disabled){outline:1px solid var(--muted)}
+.workflow-chip .workflow-synthetic-only{white-space:normal;text-align:right;line-height:1.1;margin-left:0}
+#workflow-qc-dialog{width:min(430px,92vw);max-height:85vh;overflow:auto;padding:16px}
+#workflow-qc-dialog h2{font-size:16px;margin:0}
+#workflow-qc-dialog .splithead button{font-size:20px;line-height:1;border:0;background:transparent;padding:2px 6px}
+#workflow-qc-detail h3{font-size:13px;margin:12px 0 4px}
+#workflow-qc-detail ul{font-size:12px;color:var(--warn);margin:4px 0 9px;padding-left:19px}
