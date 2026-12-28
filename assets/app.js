@@ -189,7 +189,7 @@ function setRecording(r){
  if(r)startRecordingQC(r);
 }
 function startRecordingQC(r){
- const finish=q=>{if(currentRec()!==r)return;r.peakQC=q;qcWorker?.terminate();qcWorker=null;renderRecordingQC(r);syncMetricExports();};
+ const finish=q=>{if(currentRec()!==r)return;r.peakQC=q;qcWorker?.terminate();qcWorker=null;renderRecordingQC(r);renderRecordingMetrics();syncMetricExports();};
  try{const current=new Worker('assets/qc-worker.js?v='+C.VERSION);qcWorker=current;
  current.onmessage=({data})=>{if(qcWorker===current)finish(data);};
  current.onerror=e=>{if(qcWorker===current)finish({value:null,reason:e.message||'QC worker failed'});};
@@ -495,13 +495,16 @@ function renderRecordingMetrics(){
  }
  const statusText=r=>r.error||r.metrics?.warning?.join('; ')||'';
  if(rows.some(({r})=>statusText(r)))labels.push(['Status','Processing warnings and errors.',(m,r)=>r.skipped?'Unavailable':r.error?'Failed':statusText(r)?'Warning':'OK','status']);
- const makeTable=items=>'<thead><tr><th scope="col" aria-label="Metric"></th>'+rows.map(({w,r})=>'<th scope="col" style="color:'+esc(w.color)+'">'+esc(w.name)+'<small>'+esc(r.metrics?.units?'('+r.metrics.units+')':'')+'</small></th>').join('')+'</tr></thead><tbody>'+items.map(([label,help,value,type])=>'<tr><th scope="row" title="'+esc(help)+'">'+(esc(label))+'</th>'+rows.map(({r})=>{
+ const q=currentRec()?.peakQC,qcHelp='Recording-level Peak QC (0–100). Identical for every workflow; independent of normalization, filtering and other processing choices.';
+ labels.push(['Peak QC',qcHelp,()=>q?fmt(q.value,0):'…','recording-qc']);
+ const makeTable=items=>'<thead><tr><th scope="col" aria-label="Metric"></th>'+rows.map(({w,r})=>'<th scope="col" style="color:'+esc(w.color)+'">'+esc(w.name)+'<small>'+esc(r.metrics?.units?'('+r.metrics.units+')':'')+'</small></th>').join('')+'</tr></thead><tbody>'+items.map(([label,help,value,type])=>'<tr><th scope="row" title="'+esc(help)+'">'+(type==='recording-qc'?'<button type="button" class="qc-info-link" aria-haspopup="dialog" aria-controls="recording-qc-dialog" '+(q?'':'disabled')+'>Peak QC</button>':esc(label))+'</th>'+rows.map(({r})=>{
   const m=r.metrics,v=value(m,r);
   if(type==='status')return '<td class="'+(r.skipped?'':r.error?'metric-error':statusText(r)?'metric-warning':'')+'" title="'+esc(statusText(r)||'OK')+'">'+esc(v)+'</td>';
+  if(type==='recording-qc')return '<td title="'+esc(qcHelp+(q?.reason?' '+q.reason:''))+'"><span class="qc-score">'+esc(v)+'</span></td>';
   return '<td>'+esc(v)+'</td>';
  }).join('')+'</tr>').join('')+'</tbody>';
  expanded.innerHTML=makeTable(labels);
- const compact=labels.filter(([label,help,value,type])=>['Peaks (n / min⁻¹)','Prom. (SD)','Rise / fall (s)','Evoked peak (Z; n)'].includes(label)||type==='status').map(row=>{
+ const compact=labels.filter(([label,help,value,type])=>['Peaks (n / min⁻¹)','Prom. (SD)','Rise / fall (s)','Evoked peak (Z; n)'].includes(label)||type==='status'||type==='recording-qc').map(row=>{
   if(row[0]==='Peaks (n / min⁻¹)')return ['Peaks/min',row[1],m=>fmt(m?.peaks?.rate)];
   if(row[0]==='Prom. (SD)')return ['Prominence (SD)',...row.slice(1)];
   if(row[0]==='Evoked peak (Z; n)')return ['Evoked peak (Z)',row[1],m=>fmt(m?.event[kind]?.peak)];
@@ -511,6 +514,7 @@ function renderRecordingMetrics(){
 }
 $('more-metrics').onclick=()=>$('metrics-dialog').showModal();
 $('metrics-close').onclick=()=>$('metrics-dialog').close();
+for(const id of ['peak-metrics','expanded-metrics'])$(id).addEventListener('click',e=>{if(e.target.closest('.qc-info-link'))showRecordingQC();});
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
  chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'Isosbestic',aux:true}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:traceRightPadding,splitChannels:true,yLabel:'Fluorescence',rightYLabel:'Isosbestic',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:'Load a recording'});
