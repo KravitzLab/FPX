@@ -20,3 +20,13 @@ for(let i=1;i<=10;i++){
  assert.equal(q.original.value,expected[i-1][0]);near(t.value,expected[i-1][1],.06);near(q.peak.value,expected[i-1][2],.06);
 }
 console.log('Three recording scores: synthetic, polarity, missing data, and all ten real examples passed.');
+
+// Same processing, positive-affine normalization only: identical QC.
+const scores=[];
+for(const mode of ['whole','percentile','null']){
+ const w=C.preset('FPViz original');w.steps.find(s=>s.type==='z').params.mode=mode;
+ const out=C.run(r,w),q=P.workflowScore(r,out);assert(Number.isFinite(q.value));scores.push(q.value);assert(q.features.noise>0);
+}
+near(scores[0],scores[1],1e-8);near(scores[0],scores[2],1e-8);
+const other=P.workflowScore(r,C.run(r,C.preset('Pyfiber 2023')));assert(Math.abs(other.value-scores[0])>.01);
+console.log('Workflow QC: normalization invariance and processing sensitivity passed.');
