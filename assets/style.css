@@ -626,3 +626,27 @@ html[data-theme=light]{--slider-track:#b4b8be;--slider-thumb:#747980;--slider-ou
 .workflow-designer-heading h2{margin:0}
 .workflow-designer-heading a{color:var(--muted);font-size:11px;white-space:nowrap}
 .workflow-synthetic-only{font-size:10px;color:var(--muted);white-space:nowrap;margin-left:auto}
+
+
+/* Recording-level technical QC is separate from the workflow scores. */
+#technical-qc,#technical-qc-warning{grid-column:1/-1}
+#technical-qc{display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;text-align:left;background:transparent;border:0;border-radius:5px;padding:5px 2px;margin-top:4px;color:var(--text);font-weight:600;font-size:13px}
+#technical-qc:hover:not(:disabled){background:var(--panel2)}
+#technical-qc small,#technical-qc-title small{font-size:10px;font-weight:400;color:var(--muted);margin-left:3px}
+#technical-qc-value{font-variant-numeric:tabular-nums;color:var(--accent2);font-size:16px;padding-right:3px}
+#technical-qc.tech-unscored #technical-qc-value{color:var(--warn)}
+#technical-qc-warning{color:var(--warn);font-size:11px;margin:0 2px 5px;line-height:1.35;overflow-wrap:anywhere}
+#technical-qc-dialog{width:min(430px,92vw);max-height:85vh;overflow:auto;padding:16px}
+#technical-qc-dialog .splithead{margin-bottom:8px;align-items:center}
+#technical-qc-dialog h2{margin:0;font-size:16px}
+#technical-qc-dialog .splithead button{font-size:20px;line-height:1;border:0;background:transparent;padding:2px 6px}
+.tech-total{display:flex;align-items:baseline;gap:5px;font-size:14px;color:var(--muted);margin:9px 0}
+.tech-total strong{font-size:36px;line-height:1;color:var(--accent2);font-variant-numeric:tabular-nums}
+.tech-factor{display:grid;grid-template-columns:1fr auto;gap:3px 10px;align-items:center;font-size:13px;margin:12px 0}
+.tech-factor strong{font-variant-numeric:tabular-nums;color:var(--text)}
+.tech-factor small{grid-column:1/-1;font-size:11px;color:var(--muted)}
+.tech-bar{height:5px;grid-column:1/-1;background:var(--panel2);border-radius:3px;overflow:hidden}
+.tech-bar i{height:100%;display:block;background:var(--accent);border-radius:3px}
+#technical-qc-detail h3{font-size:13px;margin:12px 0 4px}
+#technical-qc-detail ul{font-size:12px;color:var(--warn);margin:4px 0 9px;padding-left:19px}
+.tech-reason{color:var(--warn)}.tech-integrity-ok{font-size:12px;color:var(--muted)}
