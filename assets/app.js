@@ -79,7 +79,7 @@ function controls(s){const p={...C.defaults[s.type],...s.params};switch(s.type){
  }}
 function renderWorkflows(reopenFilter=null){
  closeWorkflowColorPicker();if($('z-info-popover').matches(':popover-open'))$('z-info-popover').hidePopover();
- $('workflow-list').innerHTML='<div class="workflow-score-head" id="workflow-score-head" hidden><span title="Recording-level technical QC (identical across workflows)">Tech</span><span title="Original workflow-dependent FPViz QC">QC*</span></div>'+workflows.map(w=>'<div class="workflow-chip '+(w.id===active?'active':'')+'"><button type="button" class="workflow-eye" data-visibility="'+esc(w.id)+'" aria-pressed="'+w.selected+'" aria-label="Show '+esc(w.name)+'"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1.5 10s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S1.5 10 1.5 10Z"/><circle cx="10" cy="10" r="2.5"/><path class="eye-slash" d="M3 3l14 14"/></svg></button><button class="workflow-color" type="button" data-color="'+esc(w.id)+'" style="--swatch:'+esc(w.color)+'" aria-label="Change color for '+esc(w.name)+'" title="Change workflow color" aria-haspopup="dialog" aria-expanded="false"></button><button data-edit="'+esc(w.id)+'">'+esc(w.name)+'</button><button type="button" class="workflow-tech qc-score unscored" data-tech-id="'+esc(w.id)+'" aria-haspopup="dialog" hidden></button><button type="button" class="workflow-qc qc-score unscored" data-qc-id="'+esc(w.id)+'" aria-haspopup="dialog" hidden></button></div>').join('');
+ $('workflow-list').innerHTML=workflows.map(w=>'<div class="workflow-chip '+(w.id===active?'active':'')+'"><button type="button" class="workflow-eye" data-visibility="'+esc(w.id)+'" aria-pressed="'+w.selected+'" aria-label="Show '+esc(w.name)+'"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1.5 10s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S1.5 10 1.5 10Z"/><circle cx="10" cy="10" r="2.5"/><path class="eye-slash" d="M3 3l14 14"/></svg></button><button class="workflow-color" type="button" data-color="'+esc(w.id)+'" style="--swatch:'+esc(w.color)+'" aria-label="Change color for '+esc(w.name)+'" title="Change workflow color" aria-haspopup="dialog" aria-expanded="false"></button><button data-edit="'+esc(w.id)+'">'+esc(w.name)+'</button></div>').join('');
  $('workflow-list').querySelectorAll('[data-edit]').forEach(b=>{
   b.title='Click to edit · double-click or F2 to rename';
   b.onclick=()=>{if(active!==b.dataset.edit){active=b.dataset.edit;editNotice='';renderWorkflows();changed()}};
@@ -111,7 +111,7 @@ function renderWorkflows(reopenFilter=null){
   });
 
  });
- $('steps').scrollLeft=scroll;$('delete-workflow').disabled=workflows.length<2;updateWorkflowScores();validate();
+ $('steps').scrollLeft=scroll;$('delete-workflow').disabled=workflows.length<2;validate();
 }
 function syncWorkflowVisibility(){
  for(const b of $('workflow-list').querySelectorAll('[data-visibility]')){
@@ -155,39 +155,6 @@ function setWorkflowColor(id,color){
  for(const current of runWorkflows)if(current.id===id)current.color=w.color;
  saveWorkflows();renderPlots();
 }
-function updateWorkflowScores(){
- const tech=records[0]?.technicalQC,tv=tech?.value,knownTech=Number.isFinite(tv);
- $('workflow-score-head').hidden=!records.length;
- for(const badge of $('workflow-list').querySelectorAll('[data-tech-id]')){
-  const w=workflows.find(w=>w.id===badge.dataset.techId);
-  badge.hidden=!w||!records.length;
-  badge.textContent=knownTech?fmt(tv,0):'—';
-  badge.title='Recording-level technical QC · same across all workflows · click for details';
-  badge.setAttribute('aria-label','Technical QC for '+w?.name+': '+(knownTech?fmt(tv,0)+' out of 100':'Unscored')+'; same for all workflows');
-  badge.onclick=()=>$('technical-qc-dialog').showModal();
- }
- for(const badge of $('workflow-list').querySelectorAll('[data-qc-id]')){
-  const w=workflows.find(w=>w.id===badge.dataset.qcId),prior=runWorkflows.find(v=>v.id===w?.id);
-  const row=results.find(v=>v.workflowId===w?.id&&v.recordId===records[0]?.id);
-  badge.hidden=!w||!records.length;
-  if(badge.hidden)continue;
-  const current=row&&prior&&JSON.stringify(w.steps)===JSON.stringify(prior.steps),q=current?row.metrics?.qc:null;
-  const v=q?.value,known=Number.isFinite(v),cls=known?v>=80?'good':v>=50?'fair':'poor':'unscored';
-  badge.className='workflow-qc qc-score '+cls;badge.textContent=known?fmt(v,0):'—';
-  badge.title=current?(row.error||q?.reason||('FPViz QC* · '+(q?.label||'Unscored')+(q?.caps?.length?' · '+q.caps.map(c=>c.reason+' ≤'+c.limit).join(', '):''))):'QC pending';
-  badge.setAttribute('aria-label','FPViz QC for '+w.name+': '+(known?fmt(v,0)+' out of 100':current?'Unscored':'Pending'));
-  badge.disabled=!current;
-  badge.onclick=()=>showWorkflowQC(w,row);
- }
-}
-function showWorkflowQC(w,row){
- const q=row?.metrics?.qc,known=Number.isFinite(q?.value);
- $('workflow-qc-title').textContent=w.name+' · FPViz QC*';
- const factors=(q?.factors||[]).map(f=>'<div class="tech-factor"><span>'+esc(f.label)+'</span><strong>'+fmt(f.points,1)+' / '+f.weight+'</strong><div class="tech-bar"><i style="width:'+Math.max(0,Math.min(100,(f.points??0)/f.weight*100)).toFixed(2)+'%"></i></div><small>'+ (f.key==='reference_r'?'Pre-regression r = '+fmt(f.value,3):f.key==='low_fraction'||f.key==='peak_dominance'?fmt(f.value*100,1)+'%':fmt(f.value,2)+' SD')+'</small></div>').join('');
- const caps=q?.caps?.length?'<h3>Score caps</h3><ul>'+q.caps.map(c=>'<li>'+esc(c.reason)+' ≤ '+c.limit+'</li>').join('')+'</ul>':'';
- $('workflow-qc-detail').innerHTML='<div class="tech-total"><strong>'+ (known?fmt(q.value,0):'—')+'</strong><span> / 100'+(known&&Number.isFinite(q.base)&&q.base!==q.value?' · '+fmt(q.base,0)+' before caps':'')+'</span></div>'+(q?.reason||row?.error?'<p class="tech-reason">'+esc(q?.reason||row.error)+'</p>':'')+factors+caps;
- $('workflow-qc-dialog').showModal();
-}
 function validate(){let errs=[];for(const w of workflows)try{C.validateWorkflow(w)}catch(e){errs.push(w.name+': '+e.message);}const el=$('workflow-validation');el.textContent=errs.length?errs.join(' · '):[migrationNotice,editNotice].filter(Boolean).join(' · ');el.style.color=errs.length?'var(--danger)':'';el.hidden=!el.textContent;}
 function renameWorkflow(button){
  const w=workflows.find(v=>v.id===button.dataset.edit);if(!w)return;
@@ -216,41 +183,36 @@ function loadStatus(message='',error=false){const el=$('load-status');el.textCon
 let qcWorker=null;
 function setRecording(r){
  qcWorker?.terminate();qcWorker=null;
- if(r){r={...r,id:uid(),selected:true};r.technicalQC=FPXTechnicalQC.score(r);records=[r]}else records=[];
+ if(r){r={...r,id:uid(),selected:true};records=[r]}else records=[];
  pausePlayback();$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
  renderRecords();syncWorkflowVisibility();renderPlots();syncMetricExports();validate();queueComparison();
  if(r)startRecordingQC(r);
 }
 function startRecordingQC(r){
- const finish=q=>{if(currentRec()!==r)return;r.comparisonQC=q;qcWorker?.terminate();qcWorker=null;renderRecordingQC(r);syncMetricExports();};
+ const finish=q=>{if(currentRec()!==r)return;r.peakQC=q;qcWorker?.terminate();qcWorker=null;renderRecordingQC(r);syncMetricExports();};
  try{const current=new Worker('assets/qc-worker.js?v='+C.VERSION);qcWorker=current;
  current.onmessage=({data})=>{if(qcWorker===current)finish(data);};
- current.onerror=e=>{if(qcWorker===current)finish({original:{value:null,reason:e.message||'QC worker failed'},peak:{value:null,reason:e.message||'QC worker failed'}});};
+ current.onerror=e=>{if(qcWorker===current)finish({value:null,reason:e.message||'QC worker failed'});};
  current.postMessage(r);
- }catch(e){finish({original:{value:null,reason:e.message},peak:{value:null,reason:e.message}});}
+ }catch(e){finish({value:null,reason:e.message});}
 }
 function renderRecordingQC(r){
  $('recording-qc').hidden=!r;
- const q=r?.comparisonQC;
- for(const [id,kind] of [['original-qc','original'],['peak-qc','peak']]){
-  $(id).disabled=!q;$(id+'-value').textContent=q?fmt(q[kind]?.value,0):'…';
- }
+ const q=r?.peakQC;
+ $('peak-qc').disabled=!q;$('peak-qc-value').textContent=q?fmt(q.value,0):'…';
+ $('peak-qc-warning').hidden=!q?.reason&&!q?.warnings?.length;
+ $('peak-qc-warning').textContent=q?.reason||q?.warnings?.[0]||'';
 }
-function showRecordingQC(kind){
- const q=currentRec()?.comparisonQC?.[kind];if(!q)return;
- const original=kind==='original';
- $('recording-qc-title').textContent=original?'Original FPViz QC':'Peak QC · Experimental';
- const factors=(original?q.factors:q.components)||[];
- const details=factors.map(c=>{const max=original?c.weight:c.max;return '<div class="tech-factor"><span>'+esc(original?c.label:c.name)+'</span><strong>'+fmt(c.points,1)+' / '+max+'</strong><div class="tech-bar"><i style="width:'+Math.max(0,Math.min(100,100*(c.points??0)/max)).toFixed(2)+'%"></i></div></div>';}).join('');
- const caps=original&&q.caps?.length?'<h3>Score caps</h3><ul>'+q.caps.map(c=>'<li>'+esc(c.reason)+' ≤ '+c.limit+'</li>').join('')+'</ul>':'';
+function showRecordingQC(){
+ const q=currentRec()?.peakQC;if(!q)return;
+ const details=(q.components||[]).map(c=>'<div class="tech-factor"><span>'+esc(c.name)+'</span><strong>'+fmt(c.points,1)+' / '+c.max+'</strong><div class="tech-bar"><i style="width:'+Math.max(0,Math.min(100,100*(c.points??0)/c.max)).toFixed(2)+'%"></i></div></div>').join('');
  const f=q.features;
  const peakDetails=f?'<h3>Peak quality calculation</h3><p class="hint">Positive excursion: '+fmt(f.positive,5)+' · negative: '+fmt(f.negative,5)+' · quiet-pair noise: '+fmt(f.noise,5)+' (raw fluorescence units). Positive excess: '+fmt(f.excess,2)+' × quiet noise. Decay / rise: '+fmt(f.ratio,2)+' ('+f.shapeCount+' timed peaks). '+f.k+' ranked excursions per direction.</p>':'';
- $('recording-qc-detail').innerHTML='<div class="tech-total"><strong>'+fmt(q.value,0)+'</strong><span> / 100'+(original&&Number.isFinite(q.base)&&q.base!==q.value?' · '+fmt(q.base,0)+' before caps':'')+'</span></div>'+(q.reason?'<p class="tech-reason">'+esc(q.reason)+'</p>':'')+details+caps+peakDetails;
- $('recording-qc-explanation').textContent=original?'Original fixed FPViz processing and integrated score, including caps. Unlike QC* in the workflow list, this does not change with the selected workflow.':'Fixed 5 Hz peak analysis: positive rather than symmetric excursions, normalized by quiet-pair noise, with a modest fast-rise/slow-decay bonus. Retains low-frequency power and reference overlap from the original fixed FPViz pipeline. No automatic score caps. A quiet biological recording may score poorly; this is not an exclusion threshold.';
+ $('recording-qc-detail').innerHTML='<div class="tech-total"><strong>'+fmt(q.value,0)+'</strong><span> / 100</span></div>'+(q.reason?'<p class="tech-reason">'+esc(q.reason)+'</p>':'')+details+peakDetails;
+ $('recording-qc-explanation').textContent='Fixed 50/30/20 recording score, independent of workflow choices. Positive excursions over quiet-pair noise, with a modest fast-rise/slow-decay bonus; low-frequency power and reference overlap. No automatic caps. Quiet or negative-going biology may score poorly; this is not an exclusion threshold.';
  $('recording-qc-dialog').showModal();
 }
-$('original-qc').onclick=()=>showRecordingQC('original');
-$('peak-qc').onclick=()=>showRecordingQC('peak');
+$('peak-qc').onclick=showRecordingQC;
 function showLoadControls(open){
  $('load-controls').hidden=!open;const button=$('change-recording');button.setAttribute('aria-expanded',String(open));button.textContent=open?'Hide':'Change';
  document.querySelector('.dataset-panel').classList.toggle('load-collapsed',!open);
@@ -260,20 +222,9 @@ $('repeat-recording').onclick=()=>{const r=currentRec();if(r?.source==='KravitzL
 function renderRecords(){
  const r=currentRec(),el=$('recording-info');el.hidden=!r;document.body.classList.toggle('awaiting-recording',!r);$('change-recording').hidden=!r;showLoadControls(!r);const repeat=$('repeat-recording');repeat.hidden=!r||!['KravitzLab example','synthetic'].includes(r.source);repeat.title=repeat.ariaLabel=r?.source==='synthetic'?'Generate another synthetic recording':'Load next KravitzLab example';
  $('recording-name').textContent=r?.name||'';$('recording-meta').textContent=r?duration(r.source==='synthetic'?r.config.duration:r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz'+(r.timeUnit?' · '+r.timeUnit+' input':'')+' · '+Object.values(r.events).flat().length+' events':'';
- el.title=r?.note||'';renderTechnicalQC(r);renderRecordingQC(r);updateEventTypes();
+ el.title=r?.note||'';renderRecordingQC(r);updateEventTypes();
 }
-function renderTechnicalQC(r){
- const q=r?.technicalQC,button=$('technical-qc'),warning=$('technical-qc-warning');button.hidden=!q;warning.hidden=true;
- if(!q){$('technical-qc-value').textContent='—';$('technical-qc-detail').replaceChildren();return;}
- const value=Number.isFinite(q.value)?fmt(q.value,0):'—';
- $('technical-qc-value').textContent=value;button.setAttribute('aria-label','Experimental technical QC '+(value==='—'?'unscored':value+' out of 100')+'; view details');
- button.classList.toggle('tech-unscored',q.value==null);
- const note=q.reason||q.warnings[0]||'';warning.textContent=note+(q.warnings.length>1&&!q.reason?' · +'+(q.warnings.length-1)+' more':'');warning.hidden=!note;
- const parts=q.components.map(c=>'<div class="tech-factor"><span>'+esc(c.name)+'</span><strong>'+fmt(c.risk*100,0)+'% risk · '+c.max+'% weight'+'</strong><div class="tech-bar"><i style="width:'+Math.max(0,Math.min(100,c.points/c.max*100)).toFixed(2)+'%"></i></div><small>'+(c.name==='Quiet-pair noise'?fmt(c.raw*100,3)+'% signal baseline':c.name==='Reference activity'?fmt(c.raw*100,3)+'% reference baseline':fmt(c.raw*100,1)+'% excess coincidence')+'</small></div>').join('');
- const warnings=q.warnings.length?'<h3>Integrity warnings</h3><ul>'+q.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>' :q.reason?'':'<p class="tech-integrity-ok">No flagged integrity checks.</p>';
- $('technical-qc-detail').innerHTML='<div class="tech-total"><strong>'+esc(value)+'</strong><span> / 100</span></div>'+(q.reason?'<p class="tech-reason">'+esc(q.reason)+'</p>':parts)+warnings+'<p class="hint">Integrity checked on '+esc(q.integrity.source)+'. Exact holds and repeated extrema flag possible faults; they do not establish biological quality.</p>';
-}
-$('technical-qc').onclick=()=>$('technical-qc-dialog').showModal();
+
 $('clear-recordings').onclick=()=>{++loadEpoch;loadStatus();setRecording(null)};
 $('drop').onclick=()=>$('files').click();$('drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('files').click()}};$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')};$('drop').ondragleave=()=>$('drop').classList.remove('drag');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('drag');load([...e.dataTransfer.files])};$('files').onchange=()=>{load([...$('files').files]);$('files').value=''};
 async function load(files){
@@ -311,7 +262,7 @@ function getPlan(){
  return {records:selectedRecords,workflows:selectedWorkflows,cfg,key};
 }
 function stopPending(){clearTimeout(refreshTimer);refreshTimer=null;worker?.terminate();worker=null;activePlan=null;busy=false;resetProgress();}
-function markStale(on){stale=on;for(const id of ['export-metrics','export-session'])if(on)$(id).disabled=true;updateWorkflowScores();}
+function markStale(on){stale=on;for(const id of ['export-metrics','export-session'])if(on)$(id).disabled=true;}
 function queueComparison(force=false,immediate=false){
  let plan;
  try{plan=getPlan();}catch(e){stopPending();markStale(true);status(e.message+' · previous results shown if available.','warn');validate();return;}
@@ -527,7 +478,6 @@ function renderRecordingMetrics(){
  if(!rows.length){t.innerHTML='';expanded.innerHTML='';if($('metrics-dialog').open)$('metrics-dialog').close();return;}
  const pair=(a,b,d=2)=>fmt(a,d)+' / '+fmt(b,d);
  const labels=[
-  ['QC*','FPViz-QC (0–100), adapted to workflow output; integrated-v1 weights and safeguards.',m=>fmt(m?.qc?.value,0),'qc'],
   ['Peaks (n / min⁻¹)','Spontaneous transient count and rate outside event exclusion windows.',m=>fmt(m?.peaks?.count,0)+' / '+fmt(m?.peaks?.rate)],
   ['Prom. (SD)','Median spontaneous peak prominence in whole-trace SD.',m=>fmt(m?.peaks?.prom)],
   ['Rise / fall (s)','Half-height to peak / peak to half-height of the mean spontaneous transient.',m=>pair(m?.peaks?.rise,m?.peaks?.fall)],
@@ -537,7 +487,7 @@ function renderRecordingMetrics(){
   ['Early / late (Z)','Mean event response in the first / last half of trials, in pre-event Z units.',m=>pair(m?.event[kind]?.early,m?.event[kind]?.late)],
   ['Ref r','Correlation between processed output and original reference channel.',m=>fmt(m?.referenceR,3)]
  ];
- if(!rows.some(({r})=>r.metrics?.event[kind]))labels.splice(4,4);
+ if(!rows.some(({r})=>r.metrics?.event[kind]))labels.splice(3,4);
  if(rows.some(({r})=>r.metrics?.recovery)){
   labels.push(['GT trace error','Synthetic ground-truth normalized RMS error.',m=>fmt(m?.recovery?.traceNRMSE)],
    ['GT evoked / spont. error','Median synthetic ground-truth response / spontaneous transient error.',m=>pair(m?.recovery?.evoked?.error,m?.recovery?.spontaneous?.error)],
@@ -545,17 +495,13 @@ function renderRecordingMetrics(){
  }
  const statusText=r=>r.error||r.metrics?.warning?.join('; ')||'';
  if(rows.some(({r})=>statusText(r)))labels.push(['Status','Processing warnings and errors.',(m,r)=>r.skipped?'Unavailable':r.error?'Failed':statusText(r)?'Warning':'OK','status']);
- const makeTable=items=>'<thead><tr><th scope="col" aria-label="Metric"></th>'+rows.map(({w,r})=>'<th scope="col" style="color:'+esc(w.color)+'">'+esc(w.name)+'<small>'+esc(r.metrics?.units?'('+r.metrics.units+')':'')+'</small></th>').join('')+'</tr></thead><tbody>'+items.map(([label,help,value,type])=>'<tr><th scope="row" title="'+esc(help)+'">'+(type==='qc'?'<button type="button" class="qc-info-link" aria-haspopup="dialog" aria-controls="qc-info-dialog" aria-label="What does QC* mean?">QC*</button>':esc(label))+'</th>'+rows.map(({r})=>{
+ const makeTable=items=>'<thead><tr><th scope="col" aria-label="Metric"></th>'+rows.map(({w,r})=>'<th scope="col" style="color:'+esc(w.color)+'">'+esc(w.name)+'<small>'+esc(r.metrics?.units?'('+r.metrics.units+')':'')+'</small></th>').join('')+'</tr></thead><tbody>'+items.map(([label,help,value,type])=>'<tr><th scope="row" title="'+esc(help)+'">'+(esc(label))+'</th>'+rows.map(({r})=>{
   const m=r.metrics,v=value(m,r);
-  if(type==='qc'){
-   const q=m?.qc,cls=Number.isFinite(q?.value)?q.value>=80?'good':q.value>=50?'fair':'poor':'unscored',title=q?.reason||('FPViz QC · '+(q?.label||'Unscored')+(q?.caps?.length?' · '+q.caps.map(c=>c.reason+' ≤'+c.limit).join(', '):''));
-   return '<td title="'+esc(title)+'"><span class="qc-score '+cls+'">'+esc(v)+'</span></td>';
-  }
   if(type==='status')return '<td class="'+(r.skipped?'':r.error?'metric-error':statusText(r)?'metric-warning':'')+'" title="'+esc(statusText(r)||'OK')+'">'+esc(v)+'</td>';
   return '<td>'+esc(v)+'</td>';
  }).join('')+'</tr>').join('')+'</tbody>';
  expanded.innerHTML=makeTable(labels);
- const compact=labels.filter(([label,help,value,type])=>['QC*','Peaks (n / min⁻¹)','Prom. (SD)','Rise / fall (s)','Evoked peak (Z; n)'].includes(label)||type==='status').map(row=>{
+ const compact=labels.filter(([label,help,value,type])=>['Peaks (n / min⁻¹)','Prom. (SD)','Rise / fall (s)','Evoked peak (Z; n)'].includes(label)||type==='status').map(row=>{
   if(row[0]==='Peaks (n / min⁻¹)')return ['Peaks/min',row[1],m=>fmt(m?.peaks?.rate)];
   if(row[0]==='Prom. (SD)')return ['Prominence (SD)',...row.slice(1)];
   if(row[0]==='Evoked peak (Z; n)')return ['Evoked peak (Z)',row[1],m=>fmt(m?.event[kind]?.peak)];
@@ -565,7 +511,6 @@ function renderRecordingMetrics(){
 }
 $('more-metrics').onclick=()=>$('metrics-dialog').showModal();
 $('metrics-close').onclick=()=>$('metrics-dialog').close();
-for(const id of ['peak-metrics','expanded-metrics'])$(id).addEventListener('click',e=>{if(e.target.closest('.qc-info-link'))$('qc-info-dialog').showModal();});
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
  chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'Isosbestic',aux:true}]:[],{lo:0,hi:r?.t.at(-1)||0,markers,rightPadding:traceRightPadding,splitChannels:true,yLabel:'Fluorescence',rightYLabel:'Isosbestic',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:'Load a recording'});
@@ -646,17 +591,17 @@ function updatePeakThreshold(){
 }
 $('peak-threshold').oninput=e=>{setPeakThreshold(+e.target.value);if(!peakThresholdFrame)peakThresholdFrame=requestAnimationFrame(updatePeakThreshold);};
 $('peak-threshold').onchange=()=>{if(peakThresholdFrame){cancelAnimationFrame(peakThresholdFrame);updatePeakThreshold();}};
-function renderPlots(){updateWorkflowScores();renderTraces();renderRaw();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
+function renderPlots(){renderTraces();renderRaw();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
  const list=visibleRuns(valid),kind=$('event-type').value,ev=curves(list,'event',kind);chart('event-chart',ev,{event:true,yLabel:'Mean (Z)',xLabel:'Time (s)',empty:'No aligned events with valid baselines'});renderRecordingMetrics();renderSpontaneous(list);renderEventPeak(list,kind);renderEventAUC(list,kind);
  const pre=runCfg?.pre??3,post=runCfg?.post??5,skipped=list.reduce((n,r)=>n+(r.metrics.event[kind]?.excludedBaseline??0),0);$('event-note').textContent=skipped?skipped+' trial'+(skipped===1?'':'s')+' excluded across visible workflows (invalid pre-event SD).':'';const norm=' Each trial is Z-scored using its own '+pre+' s pre-event baseline.';$('event-chart').title='Mean event-aligned response.'+norm;$('evoked-peak-chart').title='Mean trial peak, 0–'+post+' s after event. First and last five valid events; absolute Δ shown when percentage is unreliable.'+norm;$('evoked-auc-chart').title='Signed area from event onset to '+post+' s. Dots: individual trials; horizontal bar: mean.'+norm;
 }
-function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.peaks.rise,m?.peaks.fall,m?.qc?.value,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late,m?.peaks.count,v?.stability?.first,v?.stability?.last,v?.stability?.delta,v?.stability?.percent,v?.meanAUC];}
-const columns=['Events','Evoked peak (Z)','Evoked effect','Early response (Z)','Late response (Z)','Peaks/min','Prom. SD','Rise (s)','Fall (s)','FPViz QC*','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained','Spontaneous peaks','First 5 mean trial peak (Z)','Last 5 mean trial peak (Z)','Last − first mean trial peak (Z)','Evoked peak change (%)','Mean signed evoked AUC (Z·s)'];
-function syncMetricExports(){['export-metrics','export-session'].forEach(id=>$(id).disabled=stale||!results.length||!currentRec()?.comparisonQC);}
+function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.peaks.rise,m?.peaks.fall,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late,m?.peaks.count,v?.stability?.first,v?.stability?.last,v?.stability?.delta,v?.stability?.percent,v?.meanAUC];}
+const columns=['Events','Evoked peak (Z)','Evoked effect','Early response (Z)','Late response (Z)','Peaks/min','Prom. SD','Rise (s)','Fall (s)','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained','Spontaneous peaks','First 5 mean trial peak (Z)','Last 5 mean trial peak (Z)','Last − first mean trial peak (Z)','Evoked peak change (%)','Mean signed evoked AUC (Z·s)'];
+function syncMetricExports(){['export-metrics','export-session'].forEach(id=>$(id).disabled=stale||!results.length||!currentRec()?.peakQC);}
 const csvVal=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
-function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type','Evoked normalization','Evoked baseline (s)','Evoked excluded baseline trials','Prominence threshold (SD)',...columns,'Original recording QC','Technical recording QC','Peak recording QC','Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,r.metrics?.event[kind]?.normalization,r.metrics?.event[kind]?.baselineSeconds,r.metrics?.event[kind]?.excludedBaseline,runCfg?.prominence,...metrics(r,kind),recordBy(r.recordId)?.comparisonQC?.original?.value,recordBy(r.recordId)?.technicalQC?.value,recordBy(r.recordId)?.comparisonQC?.peak?.value,r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}
+function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type','Evoked normalization','Evoked baseline (s)','Evoked excluded baseline trials','Prominence threshold (SD)',...columns,'Peak recording QC','Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,r.metrics?.event[kind]?.normalization,r.metrics?.event[kind]?.baselineSeconds,r.metrics?.event[kind]?.excludedBaseline,runCfg?.prominence,...metrics(r,kind),recordBy(r.recordId)?.peakQC?.value,r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}
 $('export-metrics').onclick=()=>download('FPX-benchmark.csv',metricsCSV(),'text/csv');
-$('export-session').onclick=()=>download('FPX-comparison.json',JSON.stringify({format:'FPX comparison',version:C.VERSION,workflows:runWorkflows,settings:runCfg,recordings:runRecords.map(r=>({id:r.id,name:r.name,rate:r.rate,source:r.source,config:r.config,n:r.t.length,events:r.events,technicalQC:r.technicalQC,comparisonQC:records.find(v=>v.id===r.id)?.comparisonQC??r.comparisonQC})),results:results.map(r=>({recordId:r.recordId,workflowId:r.workflowId,error:r.error,skipped:r.skipped,metrics:r.metrics?{...r.metrics,event:Object.fromEntries(Object.entries(r.metrics.event).map(([k,v])=>[k,{...v,rel:Array.from(v.rel),curve:v.curve?Array.from(v.curve):null}])),peaks:{...r.metrics.peaks,rel:r.metrics.peaks.rel?Array.from(r.metrics.peaks.rel):null,shape:r.metrics.peaks.shape?Array.from(r.metrics.peaks.shape):null}}:null}))},null,2),'application/json');
+$('export-session').onclick=()=>download('FPX-comparison.json',JSON.stringify({format:'FPX comparison',version:C.VERSION,workflows:runWorkflows,settings:runCfg,recordings:runRecords.map(r=>({id:r.id,name:r.name,rate:r.rate,source:r.source,config:r.config,n:r.t.length,events:r.events,peakQC:records.find(v=>v.id===r.id)?.peakQC??r.peakQC})),results:results.map(r=>({recordId:r.recordId,workflowId:r.workflowId,error:r.error,skipped:r.skipped,metrics:r.metrics?{...r.metrics,event:Object.fromEntries(Object.entries(r.metrics.event).map(([k,v])=>[k,{...v,rel:Array.from(v.rel),curve:v.curve?Array.from(v.curve):null}])),peaks:{...r.metrics.peaks,rel:r.metrics.peaks.rel?Array.from(r.metrics.peaks.rel):null,shape:r.metrics.peaks.shape?Array.from(r.metrics.peaks.shape):null}}:null}))},null,2),'application/json');
 function themeUI(){$('theme-light-switch').checked=document.documentElement.dataset.theme==='light';}
 $('settings-toggle').onclick=()=>{themeUI();FPXAnalytics.refresh();$('settings-drawer').showModal()};
 $('settings-close').onclick=()=>$('settings-drawer').close();
