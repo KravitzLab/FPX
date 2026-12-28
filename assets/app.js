@@ -194,7 +194,7 @@ let loadEpoch=0,nextSample=1+Math.floor(Math.random()*sampleCount);
 const sampleCache=new Map();
 function loadStatus(message='',error=false){const el=$('load-status');el.textContent=message;el.hidden=!message;el.style.color=error?'var(--danger)':'';}
 function setRecording(r){
- if(r){r={...r,id:uid(),selected:true};records=[r]}else records=[];
+ if(r){r={...r,id:uid(),selected:true};r.technicalQC=FPXTechnicalQC.score(r);records=[r]}else records=[];
  pausePlayback();$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
  renderRecords();syncWorkflowVisibility();renderPlots();syncMetricExports();validate();queueComparison();
 }
@@ -207,8 +207,20 @@ $('repeat-recording').onclick=()=>{const r=currentRec();if(r?.source==='KravitzL
 function renderRecords(){
  const r=currentRec(),el=$('recording-info');el.hidden=!r;document.body.classList.toggle('awaiting-recording',!r);$('change-recording').hidden=!r;showLoadControls(!r);const repeat=$('repeat-recording');repeat.hidden=!r||!['KravitzLab example','synthetic'].includes(r.source);repeat.title=repeat.ariaLabel=r?.source==='synthetic'?'Generate another synthetic recording':'Load next KravitzLab example';
  $('recording-name').textContent=r?.name||'';$('recording-meta').textContent=r?duration(r.source==='synthetic'?r.config.duration:r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz'+(r.timeUnit?' · '+r.timeUnit+' input':'')+' · '+Object.values(r.events).flat().length+' events':'';
- el.title=r?.note||'';updateEventTypes();
+ el.title=r?.note||'';renderTechnicalQC(r);updateEventTypes();
 }
+function renderTechnicalQC(r){
+ const q=r?.technicalQC,button=$('technical-qc'),warning=$('technical-qc-warning');button.hidden=!q;warning.hidden=true;
+ if(!q){$('technical-qc-value').textContent='—';$('technical-qc-detail').replaceChildren();return;}
+ const value=Number.isFinite(q.value)?fmt(q.value,0):'—';
+ $('technical-qc-value').textContent=value;button.setAttribute('aria-label','Experimental technical QC '+(value==='—'?'unscored':value+' out of 100')+'; view details');
+ button.classList.toggle('tech-unscored',q.value==null);
+ const note=q.reason||q.warnings[0]||'';warning.textContent=note+(q.warnings.length>1&&!q.reason?' · +'+(q.warnings.length-1)+' more':'');warning.hidden=!note;
+ const parts=q.components.map(c=>'<div class="tech-factor"><span>'+esc(c.name)+'</span><strong>'+fmt(c.points,1)+' / '+c.max+'</strong><div class="tech-bar"><i style="width:'+Math.max(0,Math.min(100,c.points/c.max*100)).toFixed(2)+'%"></i></div><small>'+(c.name==='Quiet-pair noise'?fmt(c.raw*100,3)+'% signal baseline':c.name==='Reference activity'?fmt(c.raw*100,3)+'% reference baseline':fmt(c.raw*100,1)+'% excess coincidence')+'</small></div>').join('');
+ const warnings=q.warnings.length?'<h3>Integrity warnings</h3><ul>'+q.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>' :q.reason?'':'<p class="tech-integrity-ok">No flagged integrity checks.</p>';
+ $('technical-qc-detail').innerHTML='<div class="tech-total"><strong>'+esc(value)+'</strong><span> / 100</span></div>'+(q.reason?'<p class="tech-reason">'+esc(q.reason)+'</p>':parts)+warnings+'<p class="hint">Integrity checked on '+esc(q.integrity.source)+'. Exact holds and repeated extrema flag possible faults; they do not establish biological quality.</p>';
+}
+$('technical-qc').onclick=()=>$('technical-qc-dialog').showModal();
 $('clear-recordings').onclick=()=>{++loadEpoch;loadStatus();setRecording(null)};
 $('drop').onclick=()=>$('files').click();$('drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('files').click()}};$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')};$('drop').ondragleave=()=>$('drop').classList.remove('drag');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('drag');load([...e.dataTransfer.files])};$('files').onchange=()=>{load([...$('files').files]);$('files').value=''};
 async function load(files){
@@ -591,7 +603,7 @@ function syncMetricExports(){['export-metrics','export-session'].forEach(id=>$(i
 const csvVal=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
 function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type','Evoked normalization','Evoked baseline (s)','Evoked excluded baseline trials','Prominence threshold (SD)',...columns,'Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,r.metrics?.event[kind]?.normalization,r.metrics?.event[kind]?.baselineSeconds,r.metrics?.event[kind]?.excludedBaseline,runCfg?.prominence,...metrics(r,kind),r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}
 $('export-metrics').onclick=()=>download('FPX-benchmark.csv',metricsCSV(),'text/csv');
-$('export-session').onclick=()=>download('FPX-comparison.json',JSON.stringify({format:'FPX comparison',version:C.VERSION,workflows:runWorkflows,settings:runCfg,recordings:runRecords.map(r=>({id:r.id,name:r.name,rate:r.rate,source:r.source,config:r.config,n:r.t.length,events:r.events})),results:results.map(r=>({recordId:r.recordId,workflowId:r.workflowId,error:r.error,skipped:r.skipped,metrics:r.metrics?{...r.metrics,event:Object.fromEntries(Object.entries(r.metrics.event).map(([k,v])=>[k,{...v,rel:Array.from(v.rel),curve:v.curve?Array.from(v.curve):null}])),peaks:{...r.metrics.peaks,rel:r.metrics.peaks.rel?Array.from(r.metrics.peaks.rel):null,shape:r.metrics.peaks.shape?Array.from(r.metrics.peaks.shape):null}}:null}))},null,2),'application/json');
+$('export-session').onclick=()=>download('FPX-comparison.json',JSON.stringify({format:'FPX comparison',version:C.VERSION,workflows:runWorkflows,settings:runCfg,recordings:runRecords.map(r=>({id:r.id,name:r.name,rate:r.rate,source:r.source,config:r.config,n:r.t.length,events:r.events,technicalQC:r.technicalQC})),results:results.map(r=>({recordId:r.recordId,workflowId:r.workflowId,error:r.error,skipped:r.skipped,metrics:r.metrics?{...r.metrics,event:Object.fromEntries(Object.entries(r.metrics.event).map(([k,v])=>[k,{...v,rel:Array.from(v.rel),curve:v.curve?Array.from(v.curve):null}])),peaks:{...r.metrics.peaks,rel:r.metrics.peaks.rel?Array.from(r.metrics.peaks.rel):null,shape:r.metrics.peaks.shape?Array.from(r.metrics.peaks.shape):null}}:null}))},null,2),'application/json');
 function themeUI(){$('theme-light-switch').checked=document.documentElement.dataset.theme==='light';}
 $('settings-toggle').onclick=()=>{themeUI();FPXAnalytics.refresh();$('settings-drawer').showModal()};
 $('settings-close').onclick=()=>$('settings-drawer').close();
@@ -599,3 +611,4 @@ $('settings-drawer').onclick=e=>{if(e.target===$('settings-drawer')&&(e.clientX>
 $('theme-light-switch').onchange=e=>{const mode=e.target.checked?'light':'dark';document.documentElement.dataset.theme=mode;try{localStorage.setItem('fpx-theme',mode)}catch{}themeUI();renderPlots()};
 const appHeader=document.querySelector('.app-header');const sizeHeader=()=>document.documentElement.style.setProperty('--header-height',appHeader.getBoundingClientRect().height+'px');sizeHeader();new ResizeObserver(sizeHeader).observe(appHeader);
 let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
+
