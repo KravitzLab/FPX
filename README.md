@@ -14,7 +14,7 @@ FPX makes those choices visible and testable. It is a companion to [FPViz](https
 
 ## Get started
 
-1. **[Open FPX](https://kravitzlab.github.io/FPX/).** Try one of ten real Kravitz Lab recordings, generate a synthetic recording, or drop in your own CSV/TSV or ZIP.
+1. **[Open FPX](https://kravitzlab.github.io/FPX/).** Choose **Rate my trace** for a quick FPViz QC score using standard FPViz processing, with the first five minutes of the processed trace displayed (the score uses the entire retained recording). Or choose **Explore FP Processing** to compare workflows. Both accept your own CSV/TSV or ZIP, real Kravitz Lab examples, and synthetic recordings.
 2. **Compare workflows.** Six presets are enabled for typical recordings; another is available for sufficiently fast synthetic data. Use the eye icons to show or hide traces and the color swatches to identify them.
 3. **Experiment.** Select or duplicate a workflow. Turn processing stages on or off, change methods and filter placement, and watch the analysis update.
 4. **Save what you learn.** Export workflow JSON, metrics CSV or a comparison JSON with event-level results. Import saved workflows to repeat the same comparison.
