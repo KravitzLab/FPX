@@ -95,7 +95,7 @@ The metrics table includes every workflow, even ones hidden from the plots; fail
 | Peak quality | 70 | Positive excursions that exceed negative excursions and quiet-pair noise, with a modest transient-shape contribution. |
 | Residual reference overlap | 30 | Low remaining correlation between the processed signal and reference. |
 
-High-frequency noise, sharp artifacts and strong local signal/reference coupling are separately flagged for review. They do not deduct points or automatically remove data.
+High-frequency noise or at least four independent large, sharp artifact episodes are flagged for review. They do not deduct points or automatically remove data.
 
 **A higher QC score or larger evoked response is not proof of better biological recovery.** Quiet or negative-going biological signals can score poorly. Use FPX to test assumptions and establish an analysis pipeline before evaluating experimental outcomes, not to select the workflow that maximizes a desired effect.
 
