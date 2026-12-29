@@ -1,11 +1,11 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.67';
+const VERSION='0.1.68';
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2,window:.25},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{mode:'percentile',percentile:25,window:15}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
-const presetName=name=>name==='FPViz legacy'?'FPViz original':name;
-const preset=(name)=>({name:presetName(name),steps:presetName(name)==='FPViz original'?[step('bleach',{mode:'subtract'}),step('regress'),step('z'),step('filter')]:name==='Keevers 2025'?[step('filter',{cutoff:3}),step('regress',{method:'irls'}),step('dff'),step('z',{mode:'null'})]:name==='GuPPy 2021'?[step('filter',{mode:'moving',window:.25}),step('regress'),step('dff'),step('z',{mode:'whole'})]:name==='pMAT 2021'?[step('regress'),step('z',{mode:'rolling'})]:name==='PhAT 2023'?[step('bleach'),step('regress',{method:'iqr'}),step('dff')]:name==='Pyfiber 2023'?[step('regress',{method:'dual-z'})]:name==='Simpson 2024'?[step('filter',{cutoff:10,syntheticOnly:true}),step('bleach',{mode:'subtract'}),step('regress'),step('z',{mode:'whole'})]:name==='Direct IRLS'?[step('filter'),step('regress',{method:'irls'}),step('dff'),step('z')]:[step('bleach'),step('filter'),step('regress',{method:name==='Double + IRLS'?'irls':'ols'}),step('dff'),step('z')]});
+const presetName=name=>name==='FPViz legacy'||name==='FPViz original'?'FPViz':name;
+const preset=(name)=>({name:presetName(name),steps:presetName(name)==='FPViz'?[step('bleach',{mode:'subtract'}),step('regress'),step('z'),step('filter')]:name==='Keevers 2025'?[step('filter',{cutoff:3}),step('regress',{method:'irls'}),step('dff'),step('z',{mode:'null'})]:name==='GuPPy 2021'?[step('filter',{mode:'moving',window:.25}),step('regress'),step('dff'),step('z',{mode:'whole'})]:name==='pMAT 2021'?[step('regress'),step('z',{mode:'rolling'})]:name==='PhAT 2023'?[step('bleach'),step('regress',{method:'iqr'}),step('dff')]:name==='Pyfiber 2023'?[step('regress',{method:'dual-z'})]:name==='Simpson 2024'?[step('filter',{cutoff:10,syntheticOnly:true}),step('bleach',{mode:'subtract'}),step('regress'),step('z',{mode:'whole'})]:name==='Direct IRLS'?[step('filter'),step('regress',{method:'irls'}),step('dff'),step('z')]:[step('bleach'),step('filter'),step('regress',{method:name==='Double + IRLS'?'irls':'ols'}),step('dff'),step('z')]});
 const mean=N.mean,med=a=>N.medianInPlace(Float64Array.from(a)),sd=a=>N.sampleSD(a,mean(a));
 const range=(a,b,dt)=>Float64Array.from({length:Math.floor((b-a)/dt+1e-7)+1},(_,i)=>a+i*dt);
 const finite=a=>a.every(Number.isFinite),max=a=>a.reduce((v,x)=>Math.max(v,x),-Infinity);
