@@ -1,7 +1,8 @@
 'use strict';
 const C=FPXCore,I=FPXImport,$=id=>document.getElementById(id),uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2),clone=x=>JSON.parse(JSON.stringify(x)),palette=['#38ad86','#659df0','#c4a6ff','#e8b45e','#ef766f','#7dded1','#cc8be0','#a7ba6a'];
 const make=(name,i)=>({...C.preset(name),steps:C.editorSteps(C.preset(name).steps),id:uid(),selected:true,color:palette[i%palette.length]});
-const presetNames=['FPViz original','Keevers 2025','GuPPy 2021','pMAT 2021','PhAT 2023','Pyfiber 2023','Simpson 2024'],retiredPresetNames=['Double + OLS','Double + IRLS','Direct IRLS'],DEFAULT_PRESET_SET=3;
+const canonicalWorkflowName=name=>name==='FPViz legacy'||name==='FPViz original'?'FPViz':name;
+const presetNames=['FPViz','Keevers 2025','GuPPy 2021','pMAT 2021','PhAT 2023','Pyfiber 2023','Simpson 2024'],retiredPresetNames=['Double + OLS','Double + IRLS','Direct IRLS'],DEFAULT_PRESET_SET=3;
 const publishedSources={'Keevers 2025':'https://doi.org/10.1117/1.NPh.12.2.025003','GuPPy 2021':'https://doi.org/10.1038/s41598-021-03626-9','pMAT 2021':'https://doi.org/10.1016/j.pbb.2020.173093','PhAT 2023':'https://doi.org/10.1002/cpz1.763','Pyfiber 2023':'https://doi.org/10.1038/s41598-023-43565-1','Simpson 2024':'https://doi.org/10.1016/j.neuron.2023.11.016'};
 let migrationNotice='',editNotice='';
 const defaultPeakThreshold=1.5;let peakThreshold=defaultPeakThreshold,peakThresholdFrame=0;
@@ -24,7 +25,7 @@ function migrateWorkflows(items,source){
  if(notes.length)migrationNotice=notes.join(' ');
  return migrated;
 }
-try{const data=JSON.parse(localStorage.getItem('fpx-workflows-v1')||'null');if(data?.workflows?.length){workflows=migrateWorkflows(data.workflows,'Saved').map((w,i)=>({...w,color:colorValue(w.color,palette[i%palette.length]),selected:w.selected!==false,name:w.name==='FPViz legacy'?'FPViz original':w.name,steps:C.editorSteps(w.steps)}));const presetMigration=data.presetSet!==DEFAULT_PRESET_SET;if(presetMigration)workflows=migratePresetSet(workflows);active=workflows.some(w=>w.id===data.active)?data.active:workflows[1]?.id??workflows[0].id;if(migrationNotice||presetMigration)localStorage.setItem('fpx-workflows-v1',JSON.stringify({workflows,active,presetSet:DEFAULT_PRESET_SET}));}}catch{}
+try{const data=JSON.parse(localStorage.getItem('fpx-workflows-v1')||'null');if(data?.workflows?.length){workflows=migrateWorkflows(data.workflows,'Saved').map((w,i)=>({...w,color:colorValue(w.color,palette[i%palette.length]),selected:w.selected!==false,name:canonicalWorkflowName(w.name),steps:C.editorSteps(w.steps)}));const nameMigration=data.workflows.some(w=>canonicalWorkflowName(w.name)!==w.name),presetMigration=data.presetSet!==DEFAULT_PRESET_SET;if(presetMigration)workflows=migratePresetSet(workflows);active=workflows.some(w=>w.id===data.active)?data.active:workflows[1]?.id??workflows[0].id;if(migrationNotice||presetMigration||nameMigration)localStorage.setItem('fpx-workflows-v1',JSON.stringify({workflows,active,presetSet:DEFAULT_PRESET_SET}));}}catch{}
 const wf=()=>workflows.find(w=>w.id===active),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),fmt=(x,d=2)=>Number.isFinite(x)?x.toFixed(d):'—',duration=s=>s>=3600?Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0'):Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 function status(s,type='',detail=s){const el=$('status');el.className='status '+type;el.textContent=s;el.title=detail;el.setAttribute('aria-label',detail);el.dataset.state=type;const bar=$('processing-progress');if(type==='updating')bar.hidden=false;else resetProgress();}
 function resetProgress(){const bar=$('processing-progress');bar.hidden=true;bar.removeAttribute('value');}
@@ -119,7 +120,23 @@ function syncWorkflowVisibility(){
   b.setAttribute('aria-pressed',String(w.selected));b.setAttribute('aria-label',(w.selected?'Hide ':'Show ')+w.name);b.title=(w.selected?'Hide ':'Show ')+w.name+' in plots';const unavailable=records[0]?C.availability(records[0],w):'';b.disabled=!!unavailable;if(unavailable){b.title=unavailable;b.setAttribute('aria-pressed','false');b.setAttribute('aria-label',w.name+' unavailable: '+unavailable);}b.closest('.workflow-chip').classList.toggle('workflow-hidden',!w.selected||!!unavailable);const label=b.closest('.workflow-chip').querySelector('[data-edit]');const syntheticOnly=w.steps.some(s=>s.enabled&&s.params?.syntheticOnly);label.title=unavailable||'Click to edit · double-click or F2 to rename';let tag=b.closest('.workflow-chip').querySelector('.workflow-synthetic-only');if(syntheticOnly&&!tag){tag=document.createElement('span');tag.className='workflow-synthetic-only';tag.textContent='Synthetic only';label.after(tag);}if(!syntheticOnly)tag?.remove();
  }
 }
-function qcClass(q){return q?.value>=80?'good':q?.value>=60?'fair':Number.isFinite(q?.value)?'poor':'unscored';}
+function qcClass(q){return q?.value>=80?'good':q?.value>=50?'fair':Number.isFinite(q?.value)?'poor':'unscored';}
+function qcShield(q,pending=false){
+ const value=pending?'…':fmt(q?.value,0);
+ return '<span class="qc-shield'+(value.length>=3?' qc-shield-wide':'')+'">'+esc(value)+'</span>';
+}
+function syncRecordingQC(rec){
+ const box=$('recording-qc'),button=$('recording-qc-button'),workflow=workflows.find(w=>w.name==='FPViz');
+ box.hidden=!rec;
+ const result=rec&&workflow?results.find(r=>r.recordId===rec.id&&r.workflowId===workflow.id):null,q=result?.metrics?.qc;
+ button.className='qc-score qc-score-large '+qcClass(q);
+ button.innerHTML=qcShield(q,!!rec&&!!workflow&&!result);
+ button.dataset.review=q?.review?.flags?.length?'1':'0';
+ button.disabled=!q;
+ button.title=!workflow?'Restore the FPViz workflow to calculate FPViz QC':q?(stale?'Previous result · ':'')+'FPViz QC · FPViz workflow · click for breakdown':result?.error||'FPViz QC pending';
+ button.setAttribute('aria-label',q?'FPViz QC: '+fmt(q.value,0):button.title);
+ button.onclick=()=>showQC(q,workflow?.name??'FPViz');
+}
 function syncWorkflowQC(){
  const rec=currentRec();
  for(const b of $('workflow-list').querySelectorAll('[data-workflow-qc]')){
@@ -129,11 +146,12 @@ function syncWorkflowQC(){
   b.hidden=!rec||!!unavailable;
   b.disabled=!q;
   b.className='workflow-qc qc-score '+qcClass(q);
-  b.textContent=r?fmt(q?.value,0):'…';
+  b.innerHTML=qcShield(q,!r);
   b.dataset.review=q?.review?.flags?.length?'1':'0';
-  b.title=q?(stale?'Previous result · ':'')+'Peak QC · '+w.name+' · click for breakdown'+(q.review?.flags?.length?' · '+q.review.flags.length+' review flag(s)':'')+(q.reason?' · '+q.reason:''):r?.error||'Peak QC pending';
-  b.setAttribute('aria-label',q?'Peak QC for '+w.name+': '+fmt(q.value,0)+(q.review?.flags?.length?' · suggested review':''):'Peak QC unavailable for '+w.name);
+  b.title=q?(stale?'Previous result · ':'')+'FPViz QC · '+w.name+' · click for breakdown'+(q.review?.flags?.length?' · '+q.review.flags.length+' review flag(s)':'')+(q.reason?' · '+q.reason:''):r?.error||'FPViz QC pending';
+  b.setAttribute('aria-label',q?'FPViz QC for '+w.name+': '+fmt(q.value,0)+(q.review?.flags?.length?' · suggested review':''):'FPViz QC unavailable for '+w.name);
  }
+ syncRecordingQC(rec);
 }
 function toggleWorkflowVisibility(id){
  const w=workflows.find(w=>w.id===id);if(!w)return;
@@ -191,7 +209,7 @@ $('restore-defaults').onclick=()=>{
 };
 function download(name,data,type='text/plain'){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 $('export-workflow').onclick=()=>download('FPX-workflows.json',JSON.stringify({format:'FPX',version:C.VERSION,workflows},null,2),'application/json');
-$('import-workflow').onclick=()=>$('workflow-file').click();$('workflow-file').onchange=async()=>{try{const x=JSON.parse(await $('workflow-file').files[0].text()),arr=Array.isArray(x)?x:x.workflows||[x];if(!arr.length||arr.length>32)throw Error('Import 1–32 workflows');const imported=migrateWorkflows(arr,'Imported').map((w,i)=>({name:w.name==='FPViz legacy'?'FPViz original':w.name.slice(0,60),steps:C.editorSteps(w.steps),id:uid(),selected:w.selected!==false,color:colorValue(w.color,palette[(workflows.length+i)%palette.length])}));workflows.push(...imported);active=imported[0].id;renderWorkflows();changed();status('Imported '+imported.length+' workflows.','ok');}catch(e){status('Workflow import: '+e.message,'error')}finally{$('workflow-file').value='';}};
+$('import-workflow').onclick=()=>$('workflow-file').click();$('workflow-file').onchange=async()=>{try{const x=JSON.parse(await $('workflow-file').files[0].text()),arr=Array.isArray(x)?x:x.workflows||[x];if(!arr.length||arr.length>32)throw Error('Import 1–32 workflows');const imported=migrateWorkflows(arr,'Imported').map((w,i)=>({name:canonicalWorkflowName(w.name).slice(0,60),steps:C.editorSteps(w.steps),id:uid(),selected:w.selected!==false,color:colorValue(w.color,palette[(workflows.length+i)%palette.length])}));workflows.push(...imported);active=imported[0].id;renderWorkflows();changed();status('Imported '+imported.length+' workflows.','ok');}catch(e){status('Workflow import: '+e.message,'error')}finally{$('workflow-file').value='';}};
 const sampleCount=10;
 let loadEpoch=0,nextSample=1+Math.floor(Math.random()*sampleCount);
 const sampleCache=new Map();
@@ -211,7 +229,7 @@ function qcRawSpectrum(review){
 }
 function showQC(q,name){
  if(!q)return;
- $('recording-qc-title').textContent='Peak QC · '+name;
+ $('recording-qc-title').textContent='FPViz QC · '+name;
  const details=(q.components||[]).map(c=>'<div class="tech-factor"><span>'+esc(c.name)+'</span><strong>'+fmt(c.points,1)+' / '+c.max+'</strong><div class="tech-bar"><i style="width:'+Math.max(0,Math.min(100,100*(c.points??0)/c.max)).toFixed(2)+'%"></i></div></div>').join('');
  const f=q.features;
  const peakDetails=f?'<h3>Peak quality calculation</h3><p class="hint">Positive excursion: '+fmt(f.positive,5)+' · negative: '+fmt(f.negative,5)+' · quiet-pair noise: '+fmt(f.noise,5)+' (input-equivalent fluorescence units). Positive excess: '+fmt(f.excess,2)+' × quiet noise. Decay / rise: '+fmt(f.ratio,2)+' ('+f.shapeCount+' timed peaks). '+f.k+' ranked excursions per direction.</p>':'';
@@ -219,8 +237,8 @@ function showQC(q,name){
  const warning=flags.length?'<h3>Suggested review · not scored</h3>'+flags.map(flag=>'<p class="hint" style="color:var(--warn)">⚠ '+esc(flag.label)+' · '+esc(flag.detail)+(Number.isFinite(flag.time)?' · '+Math.floor(flag.time/60)+':'+String(Math.floor(flag.time%60)).padStart(2,'0'):'')+'</p>').join(''):'';
  const spectrum=review&&Number.isFinite(review.highFraction)?'<h3>Raw high-frequency power</h3><p class="hint">'+fmt(100*review.highFraction,1)+'% at or above '+fmt(review.cutoff,2)+' Hz · '+fmt(100*review.highThreshold,1)+'% flags review; no points.</p>'+qcRawSpectrum(review):'';
  const integrity=(q.warnings??[]).map(w=>'<p class="hint">'+esc(w)+'</p>').join('');
- $('recording-qc-detail').innerHTML='<div class="tech-total"><strong>'+fmt(q.value,0)+'</strong><span> / 100</span></div>'+(q.reason?'<p class="tech-reason">'+esc(q.reason)+'</p>':'')+details+peakDetails+spectrum+warning+integrity;
- $('recording-qc-explanation').textContent='Peak QC (70/30) uses positive excursion quality relative to post-processing quiet-pair noise (70 points), and residual reference overlap (30 points). Review flags do not deduct points. Constant positive normalization does not change the score. Quiet or negative-going biology may score poorly; not an exclusion threshold.';
+ $('recording-qc-detail').innerHTML='<div class="tech-total"><span class="qc-score qc-score-large '+qcClass(q)+'">'+qcShield(q)+'</span><span> / 100</span></div>'+(q.reason?'<p class="tech-reason">'+esc(q.reason)+'</p>':'')+details+peakDetails+spectrum+warning+integrity;
+ $('recording-qc-explanation').textContent='FPViz QC (70/30) rewards larger upward peaks, a fast rise and slower fall, and a quiet background (70 points), plus little residual reference overlap (30 points). Review flags do not deduct points. Constant positive normalization does not change the score. Quiet or negative-going biology may score poorly; not an exclusion threshold.';
  $('recording-qc-dialog').showModal();
 }
 function showLoadControls(open){
@@ -506,12 +524,12 @@ function renderRecordingMetrics(){
  }
  const statusText=r=>r.error||r.metrics?.warning?.join('; ')||'';
  if(rows.some(({r})=>statusText(r)))labels.push(['Status','Processing warnings and errors.',(m,r)=>r.skipped?'Unavailable':r.error?'Failed':statusText(r)?'Warning':'OK','status']);
- const qcHelp='Workflow-specific Peak QC (0–100). Click a score for its component breakdown.';
- labels.push(['Peak QC',qcHelp,m=>fmt(m?.qc?.value,0),'workflow-qc']);
+ const qcHelp='Workflow-specific FPViz QC (0–100). Click a score for its component breakdown.';
+ labels.push(['FPViz QC',qcHelp,m=>fmt(m?.qc?.value,0),'workflow-qc']);
  const makeTable=items=>'<thead><tr><th scope="col" aria-label="Metric"></th>'+rows.map(({w,r})=>'<th scope="col" style="color:'+esc(w.color)+'">'+esc(w.name)+'<small>'+esc(r.metrics?.units?'('+r.metrics.units+')':'')+'</small></th>').join('')+'</tr></thead><tbody>'+items.map(([label,help,value,type])=>'<tr><th scope="row" title="'+esc(help)+'">'+esc(label)+'</th>'+rows.map(({r})=>{
   const m=r.metrics,v=value(m,r);
   if(type==='status')return '<td class="'+(r.skipped?'':r.error?'metric-error':statusText(r)?'metric-warning':'')+'" title="'+esc(statusText(r)||'OK')+'">'+esc(v)+'</td>';
-  if(type==='workflow-qc')return '<td title="'+esc(qcHelp+(m?.qc?.reason?' '+m.qc.reason:''))+'">'+(m?.qc?'<button type="button" class="qc-score '+qcClass(m.qc)+'" data-workflow-qc="'+esc(r.workflowId)+'" aria-haspopup="dialog">'+esc(v)+'</button>':esc(v))+'</td>';
+  if(type==='workflow-qc')return '<td title="'+esc(qcHelp+(m?.qc?.reason?' '+m.qc.reason:''))+'">'+(m?.qc?'<button type="button" class="qc-score '+qcClass(m.qc)+'" data-review="'+(m.qc.review?.flags?.length?'1':'0')+'" data-workflow-qc="'+esc(r.workflowId)+'" aria-label="FPViz QC: '+esc(v)+'" aria-haspopup="dialog">'+qcShield(m.qc)+'</button>':esc(v))+'</td>';
   return '<td>'+esc(v)+'</td>';
  }).join('')+'</tr>').join('')+'</tbody>';
  expanded.innerHTML=makeTable(labels);
@@ -614,7 +632,7 @@ function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;
 const columns=['Events','Evoked peak (Z)','Evoked effect','Early response (Z)','Late response (Z)','Peaks/min','Prom. SD','Rise (s)','Fall (s)','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained','Spontaneous peaks','First 5 mean trial peak (Z)','Last 5 mean trial peak (Z)','Last − first mean trial peak (Z)','Evoked peak change (%)','Mean signed evoked AUC (Z·s)'];
 function syncMetricExports(){['export-metrics','export-session'].forEach(id=>$(id).disabled=stale||!results.length);}
 const csvVal=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
-function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type','Evoked normalization','Evoked baseline (s)','Evoked excluded baseline trials','Prominence threshold (SD)',...columns,'Peak QC','Review flags','Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,r.metrics?.event[kind]?.normalization,r.metrics?.event[kind]?.baselineSeconds,r.metrics?.event[kind]?.excludedBaseline,runCfg?.prominence,...metrics(r,kind),r.metrics?.qc?.value,r.metrics?.qc?.review?.flags?.map(f=>f.label+' — '+f.detail).join('; '),r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}
+function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type','Evoked normalization','Evoked baseline (s)','Evoked excluded baseline trials','Prominence threshold (SD)',...columns,'FPViz QC','Review flags','Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,r.metrics?.event[kind]?.normalization,r.metrics?.event[kind]?.baselineSeconds,r.metrics?.event[kind]?.excludedBaseline,runCfg?.prominence,...metrics(r,kind),r.metrics?.qc?.value,r.metrics?.qc?.review?.flags?.map(f=>f.label+' — '+f.detail).join('; '),r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}
 $('export-metrics').onclick=()=>download('FPX-benchmark.csv',metricsCSV(),'text/csv');
 $('export-session').onclick=()=>download('FPX-comparison.json',JSON.stringify({format:'FPX comparison',version:C.VERSION,workflows:runWorkflows,settings:runCfg,recordings:runRecords.map(r=>({id:r.id,name:r.name,rate:r.rate,source:r.source,config:r.config,n:r.t.length,events:r.events})),results:results.map(r=>({recordId:r.recordId,workflowId:r.workflowId,error:r.error,skipped:r.skipped,metrics:r.metrics?{...r.metrics,event:Object.fromEntries(Object.entries(r.metrics.event).map(([k,v])=>[k,{...v,rel:Array.from(v.rel),curve:v.curve?Array.from(v.curve):null}])),peaks:{...r.metrics.peaks,rel:r.metrics.peaks.rel?Array.from(r.metrics.peaks.rel):null,shape:r.metrics.peaks.shape?Array.from(r.metrics.peaks.shape):null}}:null}))},null,2),'application/json');
 function themeUI(){$('theme-light-switch').checked=document.documentElement.dataset.theme==='light';}
