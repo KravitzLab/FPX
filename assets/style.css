@@ -757,3 +757,6 @@ body.awaiting-recording .workspace,body.rating-recording .workspace{display:none
 .landing-choice:nth-child(2) .entry-drop{animation-delay:.45s}
 .entry-drop:hover,.entry-drop:focus,.entry-drop.drag,.awaiting-recording .dataset-panel #drop:hover,.awaiting-recording .dataset-panel #drop:focus,.awaiting-recording .dataset-panel #drop.drag{animation:none}
 @media(prefers-reduced-motion:reduce){.entry-drop,.awaiting-recording .dataset-panel #drop{animation:none}}
+
+.entry-example-label{grid-column:1/-1;color:var(--muted);font-size:12px;margin-top:3px}
+.entry-examples button{justify-content:center}
