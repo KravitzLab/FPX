@@ -123,7 +123,7 @@ function syncWorkflowVisibility(){
 function qcClass(q){return q?.value>=80?'good':q?.value>=50?'fair':Number.isFinite(q?.value)?'poor':'unscored';}
 function qcShield(q,pending=false){
  const value=pending?'…':fmt(q?.value,0);
- return '<span class="qc-shield'+(value.length>=3?' qc-shield-wide':'')+'">'+esc(value)+'</span>';
+ return '<span class="qc-shield'+(value.length>=3?' qc-shield-wide':'')+'" title="Beta: FPViz QC is still being tuned. Scores are experimental."><span class="qc-shield-number">'+esc(value)+'</span><span class="qc-beta">beta</span></span>';
 }
 function syncRecordingQC(rec){
  const box=$('recording-qc'),button=$('recording-qc-button'),workflow=workflows.find(w=>w.name==='FPViz');
