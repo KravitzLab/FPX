@@ -66,7 +66,7 @@ flowchart LR
 
 | Workflow | Processing schematic | Original source |
 | --- | --- | --- |
-| **FPViz original** | Double exponential subtract → OLS → bottom 25% baseline Z → 2 Hz low-pass | [FPViz](https://github.com/KravitzLab/FPViz) |
+| **FPViz** | Double exponential subtract → OLS → bottom 25% baseline Z → 2 Hz low-pass | [FPViz](https://github.com/KravitzLab/FPViz) |
 | **Keevers 2025** | 3 Hz low-pass → robust IRLS → ΔF/F → Null-Z | [Keevers & Jean-Richard-dit-Bressel, 2025](https://doi.org/10.1117/1.NPh.12.2.025003) |
 | **GuPPy 2021** | Moving average → OLS → ΔF/F → whole-session Z | [Sherathiya et al., 2021](https://doi.org/10.1038/s41598-021-03626-9) |
 | **pMAT 2021** | OLS → rolling median subtraction → mean absolute deviation scaling | [Bruno et al., 2021](https://doi.org/10.1016/j.pbb.2020.173093) |
@@ -83,12 +83,12 @@ OLS = ordinary least squares; IRLS = iteratively reweighted least squares; IQR =
 - **Processed traces:** overlay workflows on the same time axis; scroll through the recording and find spontaneous peaks.
 - **Spontaneous activity:** peak rate, prominence, mean transient shape, rise and fall times. Adjust the prominence slider to explore detection sensitivity.
 - **Evoked responses:** compare mean event-aligned traces, signed response AUC for individual events, and the first five versus last five valid responses. Trials are normalized using their own 3-second pre-event baseline for comparability.
-- **Peak QC:** a shared 0–100 score from FPViz, calculated after each workflow. Click a score to see its components and advisory review flags.
+- **FPViz QC:** a shared 0–100 score from FPViz, calculated after each workflow. Click a score to see its components and advisory review flags.
 - **Synthetic ground truth:** tune recording noise, motion, bleaching and biological response size or decline to explore recovery of known signals. Ground-truth recovery metrics require a ΔF/F output.
 
 The metrics table includes every workflow, even ones hidden from the plots; failed workflows show their status.
 
-### Peak QC
+### FPViz QC
 
 | Component | Points | What it rewards |
 | --- | ---: | --- |
