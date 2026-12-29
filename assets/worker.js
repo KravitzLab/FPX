@@ -1,5 +1,5 @@
 'use strict';
-importScripts('numerics.js?v=0.1.67','technical-qc.js?v=0.1.67','fpviz-qc.js?v=0.1.67','peak-qc-shared.js?v=0.1.67','peak-qc.js?v=0.1.67','core.js?v=0.1.67');
+importScripts('numerics.js?v=0.1.68','technical-qc.js?v=0.1.68','fpviz-qc.js?v=0.1.68','peak-qc-shared.js?v=0.1.68','peak-qc.js?v=0.1.68','core.js?v=0.1.68');
 self.onmessage=({data})=>{
  const {records,workflows,cfg}=data,jobs=data.jobs||records.flatMap(r=>workflows.map(w=>({recordId:r.id,workflowId:w.id}))),total=jobs.length;
  const rs=new Map(records.map(r=>[r.id,r])),ws=new Map(workflows.map(w=>[w.id,w]));let n=0,doneUnits=0;
