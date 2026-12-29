@@ -211,13 +211,48 @@ function download(name,data,type='text/plain'){const a=document.createElement('a
 $('export-workflow').onclick=()=>download('FPX-workflows.json',JSON.stringify({format:'FPX',version:C.VERSION,workflows},null,2),'application/json');
 $('import-workflow').onclick=()=>$('workflow-file').click();$('workflow-file').onchange=async()=>{try{const x=JSON.parse(await $('workflow-file').files[0].text()),arr=Array.isArray(x)?x:x.workflows||[x];if(!arr.length||arr.length>32)throw Error('Import 1–32 workflows');const imported=migrateWorkflows(arr,'Imported').map((w,i)=>({name:canonicalWorkflowName(w.name).slice(0,60),steps:C.editorSteps(w.steps),id:uid(),selected:w.selected!==false,color:colorValue(w.color,palette[(workflows.length+i)%palette.length])}));workflows.push(...imported);active=imported[0].id;renderWorkflows();changed();status('Imported '+imported.length+' workflows.','ok');}catch(e){status('Workflow import: '+e.message,'error')}finally{$('workflow-file').value='';}};
 const sampleCount=10;
+let entryMode='explore',fileMode='explore',syntheticMode='explore',rateResult=null;
 let loadEpoch=0,nextSample=1+Math.floor(Math.random()*sampleCount);
 const sampleCache=new Map();
-function loadStatus(message='',error=false){const el=$('load-status');el.textContent=message;el.hidden=!message;el.style.color=error?'var(--danger)':'';}
-function setRecording(r){
+function loadStatus(message='',error=false){for(const id of ['load-status','landing-status']){const el=$(id);el.textContent=message;el.hidden=!message;el.style.color=error?'var(--danger)':'';}}
+function setRecording(r,mode='explore'){
+ entryMode=r?mode:'explore';rateResult=null;
  if(r){r={...r,id:uid(),selected:true};records=[r]}else records=[];
  pausePlayback();$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
- renderRecords();syncWorkflowVisibility();renderPlots();syncMetricExports();validate();queueComparison();
+ renderRecords();syncWorkflowVisibility();renderPlots();syncMetricExports();validate();
+ if(r&&entryMode==='rate'){$('rate-result-heading').focus({preventScroll:true});startRating(r);}else queueComparison();
+}
+function renderRate(){
+ const r=currentRec();if(!r||entryMode!=='rate')return;
+ $('rate-name').textContent=r.name;
+ $('rate-meta').textContent=duration(r.t.at(-1)-r.t[0])+' · '+fmt(r.rate,1)+' Hz';
+ const q=rateResult?.qc,button=$('rate-score-button'),error=rateResult?.error||q?.reason||'';
+ button.className='qc-score qc-score-large '+qcClass(q);button.innerHTML=qcShield(q,!rateResult);button.disabled=!q;
+ button.dataset.review=q?.review?.flags?.length?'1':'0';button.title=q?'FPViz QC for the whole recording · click for breakdown':'FPViz QC pending';
+ button.setAttribute('aria-label',q?'FPViz QC: '+fmt(q.value,0)+' out of 100':rateResult?'FPViz QC unavailable':'Calculating FPViz QC');
+ button.onclick=()=>showQC(q,'FPViz');
+ const review=$('rate-review'),flags=q?.review?.flags??[];review.hidden=!flags.length;review.textContent=flags.map(f=>f.label).join(' · ');
+ const err=$('rate-error');err.hidden=!error;err.textContent=error;
+ const preview=rateResult?.preview;
+ $('rate-preview-title').textContent=r.t.at(-1)-r.t[0]<300?'Processed recording · full trace':'Processed recording · first 5 min';
+ chart('rate-chart',preview?[{x:preview.t,y:preview.y,color:'#38ad86',width:1.15}]:[],{lo:preview?.t?.[0]??0,hi:preview?Math.max(preview.t[0]+1,preview.t.at(-1)):300,yLabel:preview?.units??'Z',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:rateResult?'Processed trace unavailable':'Processing your recording…'});
+}
+function startRating(rec){
+ const started=performance.now();busy=true;status('Rating trace…','updating','Processing with standard FPViz settings.');
+ const fail=message=>{stopPending();rateResult={error:message};renderRate();status('QC unavailable','error',message);};
+ try{
+  const current=new Worker('assets/worker.js?v='+C.VERSION);worker=current;
+  current.onmessage=({data})=>{
+   if(worker!==current||entryMode!=='rate'||currentRec()?.id!==rec.id)return;
+   if(data.type==='progress'){setProcessingProgress(data.doneUnits,data.totalUnits);return;}
+   if(data.type==='rated'){
+    stopPending();rateResult=data;renderRate();FPXAnalytics.analyzed(rec);
+    const elapsed=Math.round(performance.now()-started);status('Updated · '+(elapsed<1000?elapsed+' ms':(elapsed/1000).toFixed(2)+' s'),data.qc?.reason?'warn':'ok');
+   }else if(data.type==='rating-error')fail(data.error);
+  };
+  current.onerror=e=>{if(worker===current)fail(e.message||'Worker failed');};
+  current.postMessage({mode:'rate',record:rec});
+ }catch(e){fail(e.message);}
 }
 function qcRawSpectrum(review){
  const d=review?.spectrum;if(!d?.frequency?.length)return '';
@@ -248,34 +283,49 @@ function showLoadControls(open){
 $('change-recording').onclick=()=>showLoadControls($('load-controls').hidden);
 $('repeat-recording').onclick=()=>{const r=currentRec();if(r?.source==='KravitzLab example')$('sample').click();else if(r?.source==='synthetic')$('synthetic').click();};
 function renderRecords(){
- const r=currentRec(),el=$('recording-info');el.hidden=!r;document.body.classList.toggle('awaiting-recording',!r);$('change-recording').hidden=!r;showLoadControls(!r);const repeat=$('repeat-recording');repeat.hidden=!r||!['KravitzLab example','synthetic'].includes(r.source);repeat.title=repeat.ariaLabel=r?.source==='synthetic'?'Generate another synthetic recording':'Load next KravitzLab example';
+ const r=currentRec(),el=$('recording-info');el.hidden=!r;document.body.classList.toggle('awaiting-recording',!r);document.body.classList.toggle('rating-recording',!!r&&entryMode==='rate');$('landing').hidden=!!r;$('rate-panel').hidden=!r||entryMode!=='rate';$('back-start').hidden=!r;$('change-recording').hidden=!r;showLoadControls(!r);const repeat=$('repeat-recording');repeat.hidden=!r||!['KravitzLab example','synthetic'].includes(r.source);repeat.title=repeat.ariaLabel=r?.source==='synthetic'?'Generate another synthetic recording':'Load next KravitzLab example';
  $('recording-name').textContent=r?.name||'';$('recording-meta').textContent=r?duration(r.source==='synthetic'?r.config.duration:r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz'+(r.timeUnit?' · '+r.timeUnit+' input':'')+' · '+Object.values(r.events).flat().length+' events':'';
  el.title=r?.note||'';updateEventTypes();
 }
 
-$('clear-recordings').onclick=()=>{++loadEpoch;loadStatus();setRecording(null)};
-$('drop').onclick=()=>$('files').click();$('drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('files').click()}};$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')};$('drop').ondragleave=()=>$('drop').classList.remove('drag');$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('drag');load([...e.dataTransfer.files])};$('files').onchange=()=>{load([...$('files').files]);$('files').value=''};
-async function load(files){
+const returnToStart=()=>{++loadEpoch;loadStatus();setRecording(null)};
+$('clear-recordings').onclick=returnToStart;$('back-start').onclick=returnToStart;
+$('rate-explore').onclick=()=>{const r=currentRec();if(r){++loadEpoch;setRecording(r,'explore')}};
+function bindDrop(id,mode){
+ const drop=$(id),browse=()=>{fileMode=mode;$('files').click();};
+ drop.onclick=browse;drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();browse()}};
+ drop.ondragover=e=>{e.preventDefault();drop.classList.add('drag')};drop.ondragleave=()=>drop.classList.remove('drag');
+ drop.ondrop=e=>{e.preventDefault();drop.classList.remove('drag');load([...e.dataTransfer.files],mode)};
+}
+bindDrop('drop','explore');bindDrop('rate-drop','rate');bindDrop('explore-drop','explore');
+$('files').onchange=()=>{load([...$('files').files],fileMode);$('files').value=''};
+async function load(files,mode='explore'){
  if(!files.length)return;const token=++loadEpoch;loadStatus('Reading…');
- try{const a=await I.importSingle(files);if(token!==loadEpoch)return;setRecording(a.record);FPXAnalytics.imported(files[0],currentRec());loadStatus(a.errors.length?'Skipped '+a.errors.length+' non-recording file(s).':'');}
+ try{const a=await I.importSingle(files);if(token!==loadEpoch)return;setRecording(a.record,mode);FPXAnalytics.imported(files[0],currentRec());loadStatus(a.errors.length?'Skipped '+a.errors.length+' non-recording file(s).':'');}
  catch(e){if(token===loadEpoch)loadStatus(e.message,true)}
 }
 async function example(n){
  if(!sampleCache.has(n))sampleCache.set(n,(async()=>{const response=await fetch('samples/mason-'+n+'.gz.b64');if(!response.ok)throw Error('Sample download failed');const s=await response.text(),b=Uint8Array.from(atob(s.trim()),x=>x.charCodeAt(0)),text=await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text(),r=I.parseCSV(text,'KravitzLab example '+n,'s');r.source='KravitzLab example';return r})().catch(e=>{sampleCache.delete(n);throw e}));
  return sampleCache.get(n);
 }
-$('sample').onclick=async()=>{const token=++loadEpoch,n=nextSample;nextSample=n%sampleCount+1;loadStatus('Loading example '+n+'…');try{const r=await example(n);if(token!==loadEpoch)return;setRecording(r);loadStatus()}catch(e){if(token===loadEpoch)loadStatus(e.message,true)}};
+async function loadExample(mode='explore'){const token=++loadEpoch,n=nextSample;nextSample=n%sampleCount+1;loadStatus('Loading example '+n+'…');try{const r=await example(n);if(token!==loadEpoch)return;setRecording(r,mode);loadStatus()}catch(e){if(token===loadEpoch)loadStatus(e.message,true)}}
+$('sample').onclick=()=>loadExample();
+for(const b of document.querySelectorAll('[data-entry-sample]'))b.onclick=()=>loadExample(b.dataset.entrySample);
 $('sample-refresh').onclick=()=>$('sample').click();
 const synFields=[['duration','Duration (s)',3600,60,3600,10],['rate','Sampling (Hz)',30,5,130,1],['seed','Seed',42,1,1000000,1],['bleach','Bleaching amplitude',.65,0,2,.05],['mismatch','Bleaching mismatch',.3,0,1,.05],['motion','Motion amplitude',.035,0,.2,.005],['noise','Detector noise',.003,0,.1,.001],['degrade','Progressive degradation',.3,0,.8,.05],['coupling','Cue-motion coupling',.5,0,2,.1],['biologicalDecline','True biological decline',0,0,.9,.05]];
 let synConfig=Object.fromEntries(synFields.map(([k,l,v])=>[k,v]));
 $('synthetic-fields').innerHTML=synFields.map(([k,l,v,min,max,step])=>'<label>'+l+'<input id="syn-'+k+'" type="number" value="'+v+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>').join('');
-function generateSynthetic(p){try{const r=C.synthetic(p,p.seed);++loadEpoch;synConfig={...p};setRecording(r);loadStatus();return true}catch(e){loadStatus(e.message,true);return false}}
-$('synthetic').onclick=()=>{
+function generateSynthetic(p,mode='explore'){try{const r=C.synthetic(p,p.seed);++loadEpoch;synConfig={...p};setRecording(r,mode);loadStatus();return true}catch(e){loadStatus(e.message,true);return false}}
+function loadSynthetic(mode='explore'){
  let seed;do{seed=1+Math.floor(Math.random()*1000000);}while(seed===synConfig.seed);
- generateSynthetic({...C.randomSyntheticConfig(seed),rate:30});
-};
-$('synthetic-settings').onclick=()=>{for(const [k] of synFields)$('syn-'+k).value=synConfig[k];$('synthetic-error').textContent='';$('synthetic-dialog').showModal()};
-$('generate').onclick=()=>{const p={};for(const [k,l] of synFields){const el=$('syn-'+k);if(!validNumber(el)){ $('synthetic-error').textContent='Invalid '+l;return;}p[k]=el.valueAsNumber;}if(![p.rate,p.seed].every(Number.isInteger)){$('synthetic-error').textContent='Rate and seed must be integers';return;}if(generateSynthetic(p))$('synthetic-dialog').close();else $('synthetic-error').textContent=$('load-status').textContent;};
+ generateSynthetic({...C.randomSyntheticConfig(seed),rate:30},mode);
+}
+$('synthetic').onclick=()=>loadSynthetic();
+for(const b of document.querySelectorAll('[data-entry-synthetic]'))b.onclick=()=>loadSynthetic(b.dataset.entrySynthetic);
+function openSyntheticSettings(mode='explore'){syntheticMode=mode;for(const [k] of synFields)$('syn-'+k).value=synConfig[k];$('synthetic-error').textContent='';$('synthetic-dialog').showModal()}
+$('synthetic-settings').onclick=()=>openSyntheticSettings();
+for(const b of document.querySelectorAll('[data-entry-settings]'))b.onclick=()=>openSyntheticSettings(b.dataset.entrySettings);
+$('generate').onclick=()=>{const p={};for(const [k,l] of synFields){const el=$('syn-'+k);if(!validNumber(el)){ $('synthetic-error').textContent='Invalid '+l;return;}p[k]=el.valueAsNumber;}if(![p.rate,p.seed].every(Number.isInteger)){$('synthetic-error').textContent='Rate and seed must be integers';return;}if(generateSynthetic(p,syntheticMode))$('synthetic-dialog').close();else $('synthetic-error').textContent=$('load-status').textContent;};
 function validNumber(el){const n=el.valueAsNumber;return Number.isFinite(n)&&(!el.min||n>=Number(el.min))&&(!el.max||n<=Number(el.max));}
 const getCfg=()=>({pre:3,post:5,prominence:defaultPeakThreshold,exclude:5});
 let runCfg=null,refreshTimer=null,activePlan=null,committedKey=null,stale=false;
@@ -292,6 +342,7 @@ function getPlan(){
 function stopPending(){clearTimeout(refreshTimer);refreshTimer=null;worker?.terminate();worker=null;activePlan=null;busy=false;resetProgress();}
 function markStale(on){stale=on;syncWorkflowQC();for(const id of ['export-metrics','export-session'])if(on)$(id).disabled=true;}
 function queueComparison(force=false,immediate=false){
+ if(entryMode==='rate')return;
  let plan;
  try{plan=getPlan();}catch(e){stopPending();markStale(true);status(e.message+' · previous results shown if available.','warn');validate();return;}
  if(!plan){stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache=new Map([...cache].filter(([,v])=>workflows.some(w=>w.id===v.workflowId)));markStale(false);renderPlots();syncMetricExports();validate();status(records.length?'Show a workflow to compare.':'Choose an example or drop a recording.');return;}
@@ -624,7 +675,7 @@ function updatePeakThreshold(){
 }
 $('peak-threshold').oninput=e=>{setPeakThreshold(+e.target.value);if(!peakThresholdFrame)peakThresholdFrame=requestAnimationFrame(updatePeakThreshold);};
 $('peak-threshold').onchange=()=>{if(peakThresholdFrame){cancelAnimationFrame(peakThresholdFrame);updatePeakThreshold();}};
-function renderPlots(){renderTraces();renderRaw();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
+function renderPlots(){if(entryMode==='rate'){renderRate();return;}renderTraces();renderRaw();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
  const list=visibleRuns(valid),kind=$('event-type').value,ev=curves(list,'event',kind);chart('event-chart',ev,{event:true,yLabel:'Mean (Z)',xLabel:'Time (s)',empty:'No aligned events with valid baselines'});renderRecordingMetrics();renderSpontaneous(list);renderEventPeak(list,kind);renderEventAUC(list,kind);
  const pre=runCfg?.pre??3,post=runCfg?.post??5,skipped=list.reduce((n,r)=>n+(r.metrics.event[kind]?.excludedBaseline??0),0);$('event-note').textContent=skipped?skipped+' trial'+(skipped===1?'':'s')+' excluded across visible workflows (invalid pre-event SD).':'';const norm=' Each trial is Z-scored using its own '+pre+' s pre-event baseline.';$('event-chart').title='Mean event-aligned response.'+norm;$('evoked-peak-chart').title='Mean trial peak, 0–'+post+' s after event. First and last five valid events; absolute Δ shown when percentage is unreliable.'+norm;$('evoked-auc-chart').title='Signed area from event onset to '+post+' s. Dots: individual trials; horizontal bar: mean.'+norm;
 }
@@ -641,5 +692,5 @@ $('settings-close').onclick=()=>$('settings-drawer').close();
 $('settings-drawer').onclick=e=>{if(e.target===$('settings-drawer')&&(e.clientX>$('settings-drawer').getBoundingClientRect().right))$('settings-drawer').close()};
 $('theme-light-switch').onchange=e=>{const mode=e.target.checked?'light':'dark';document.documentElement.dataset.theme=mode;try{localStorage.setItem('fpx-theme',mode)}catch{}themeUI();renderPlots()};
 const appHeader=document.querySelector('.app-header');const sizeHeader=()=>document.documentElement.style.setProperty('--header-height',appHeader.getBoundingClientRect().height+'px');sizeHeader();new ResizeObserver(sizeHeader).observe(appHeader);
-let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
+let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview,.rate-panel'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
 
