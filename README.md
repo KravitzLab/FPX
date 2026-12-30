@@ -41,6 +41,8 @@ Filters can be inserted before processing or after individual stages. FPX checks
 
 ## Compare published approaches
 
+**Important:** FPX implements selected branches, not numerical replicas of the original packages. The PhAT quartile fit, Pyfiber dual-Z and pMAT spike-count presets include no explicit low-pass filter. GuPPy smooths with a moving average; Keevers uses a 3 Hz low-pass. See [preset-specific differences and limitations](METHODS.md#preset-details).
+
 These schematics show the **actual default processing order in FPX**, from left to right. Each paper-linked preset is an adaptation for side-by-side comparison, not a validated replica of the authors' software.
 
 ```mermaid

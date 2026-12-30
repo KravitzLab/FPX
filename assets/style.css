@@ -793,3 +793,6 @@ html[data-theme=light] .entry-arrow,html[data-theme=light] .guide-arrow{backgrou
 .rate-report-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.rate-report-tools select,.rate-report-tools button,#rate-another{font-size:13px;padding:6px 10px}.rate-report-tools button{white-space:nowrap}
 
 .browse-options{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin-top:5px}.browse-options button{font-size:12px;padding:5px 9px;background:var(--panel2);border:1px solid var(--border);border-radius:5px;color:var(--text)}.browse-options button:hover,.browse-options button:focus-visible{border-color:var(--accent2)}.dataset-panel .browse-options button{font-size:11px;padding:4px 6px}
+
+/* Paper-specific implementation notes, shown before the editable workflow. */
+#published-method-note{font-size:11px;line-height:1.45;margin:0 0 8px;color:var(--muted)}

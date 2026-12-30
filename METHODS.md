@@ -2,7 +2,7 @@
 
 [Launch FPX](https://kravitzlab.github.io/FPX/) · [User guide and workflow overview](README.md)
 
-This describes the implemented comparison methods in FPX v0.1.66. The presets reproduce relevant processing ideas, not the original packages' entire analysis suites. [assets/core.js](assets/core.js) defines the exact defaults and execution order; [assets/import.js](assets/import.js) handles data import.
+This describes the implemented comparison methods in FPX. The presets reproduce relevant processing ideas, not the original packages' entire analysis suites. [assets/core.js](assets/core.js) defines the exact defaults and execution order; [assets/import.js](assets/import.js) handles data import.
 
 ## Data preparation
 
@@ -20,15 +20,17 @@ The longest continuous finite run is resampled to its median interval. Acquisiti
 
 ## Preset details
 
+**Read this first:** these are selected, paper-inspired processing branches, not exact ports. Notably, the PhAT quartile fit, Pyfiber dual-Z, and pMAT spike-count branches have no explicit low-pass filter. GuPPy uses moving-average smoothing and Keevers uses a 3 Hz low-pass. Simpson uses 10 Hz but is only offered on sufficiently fast synthetic recordings in FPX. The notes below identify substitutions and options omitted by FPX.
+
 | Preset and reference | Implementation details and limitations |
 | --- | --- |
 | **FPViz original** · [FPViz source](https://github.com/KravitzLab/FPViz) | Independent biexponential subtraction, OLS, bottom-quarter baseline Z, order-2 2 Hz low-pass. Approximates FPViz's original pipeline; importer and preprocessing differences may prevent exact parity of processed traces. |
-| **Keevers 2025** · [Keevers & Jean-Richard-dit-Bressel, Neurophotonics 12, 025003](https://doi.org/10.1117/1.NPh.12.2.025003) | Order-2 3 Hz low-pass on both channels, Tukey IRLS (c=1.4), predicted-baseline ΔF/F, optional Null-Z enabled for comparison. No independent bleaching fit. Bundled JavaScript filter and fitter differ from the MATLAB implementation. Lower cutoff when Nyquist is insufficient. |
-| **GuPPy 2021** · [Sherathiya et al., Scientific Reports](https://doi.org/10.1038/s41598-021-03626-9) | Forward/backward moving average, 0.25 s for low-rate recordings instead of a fixed 100 samples; OLS; predicted-baseline ΔF/F; whole-session Z (population SD). |
-| **pMAT 2021** · [Bruno et al., Pharmacology Biochemistry and Behavior](https://doi.org/10.1016/j.pbb.2020.173093) | Rolling spike-analysis branch, not the standard pMAT ΔF/F pipeline. OLS residual, median of up to 100 staggered 15 s window-median subtractions, then mean absolute deviation about residual mean (MATLAB mad default). Adapted to actual sampling rather than assuming 1 kHz. |
-| **PhAT 2023** · [Murphy et al., Current Protocols](https://doi.org/10.1002/cpz1.763) | Double-exponential division; median-centered IQR-ratio reference scaling; predicted-baseline ΔF/F (ratio minus one, times 100). Nonpositive or near-zero fitted denominator is rejected. |
-| **Pyfiber 2023** · [Conlisk et al., Scientific Reports](https://doi.org/10.1038/s41598-023-43565-1) | Independently whole-session Z-score both channels, then subtract reference Z from signal Z; no ΔF/F denominator. |
-| **Simpson 2024** · [Simpson et al., Neuron](https://doi.org/10.1016/j.neuron.2023.11.016) | Order-2 10 Hz zero-phase Butterworth; independent double-exponential subtraction; OLS; whole-session Z. The preset requires sampling above 20 Hz and is offered only for sufficiently fast synthetic recordings. FPX neither upsamples lower-rate recordings nor silently substitutes a cutoff. |
+| **Keevers 2025** · [Keevers & Jean-Richard-dit-Bressel, Neurophotonics 12, 025003](https://doi.org/10.1117/1.NPh.12.2.025003) | Order-2 3 Hz low-pass on both channels, Tukey IRLS (c=1.4), predicted-baseline ΔF/F, optional Null-Z enabled for comparison. No independent bleaching fit. The original uses MATLAB lowpass (IIR, steepness 0.95) and robustfit. FPX uses its own Butterworth and IRLS implementations. Null-Z was used for simulation comparisons; it is not a mandatory step in the artifact-corrected ΔF/F method. Choose a lower cutoff manually if Nyquist is insufficient. |
+| **GuPPy 2021** · [Sherathiya et al., Scientific Reports](https://doi.org/10.1038/s41598-021-03626-9) | Forward/backward moving average, 0.25 s for low-rate recordings instead of GuPPy’s default 100 samples (at 1 kHz); the original allows changing this window; OLS; predicted-baseline ΔF/F; whole-session Z (population SD). |
+| **pMAT 2021** · [Bruno et al., Pharmacology Biochemistry and Behavior](https://doi.org/10.1016/j.pbb.2020.173093) | Rolling spike-analysis branch, not the standard pMAT ΔF/F pipeline. OLS residual, median of up to 100 staggered 15 s window-median subtractions, then mean absolute deviation about residual mean (MATLAB mad default). No explicit low-pass in this branch; standard pMAT ΔF/F uses LOWESS smoothing instead. Window offsets and edges are adapted to actual sampling rather than assuming 1 kHz. |
+| **PhAT 2023** · [Murphy et al., Current Protocols](https://doi.org/10.1002/cpz1.763) | No explicit low-pass or final whole-session Z in this branch. Optional double-exponential division and quartile reference fit are selected here; the original also offers OLS and optional R²-based median fallback or bleaching-fit bypass, not implemented by this preset. FPX expresses the original ratio as ΔF/F (ratio minus one, times 100). Nonpositive or near-zero fitted denominator is rejected. |
+| **Pyfiber 2023** · [Conlisk et al., Scientific Reports](https://doi.org/10.1038/s41598-023-43565-1) | Independently whole-session Z-score both channels, then subtract reference Z from signal Z; no explicit low-pass or ΔF/F denominator. The alternative Pyfiber OLS ΔF/F branch is not represented by this preset. |
+| **Simpson 2024** · [Simpson et al., Neuron](https://doi.org/10.1016/j.neuron.2023.11.016) | Order-2 10 Hz zero-phase Butterworth; independent double-exponential subtraction; OLS; whole-session Z. The preset requires sampling above 20 Hz and is offered only for sufficiently fast synthetic recordings. This synthetic-only restriction is an FPX policy, not a limitation of the original method. FPX neither upsamples lower-rate recordings nor silently substitutes a cutoff. |
 
 ## Comparison measurements
 

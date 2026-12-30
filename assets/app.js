@@ -4,6 +4,15 @@ const make=(name,i)=>({...C.preset(name),steps:C.editorSteps(C.preset(name).step
 const canonicalWorkflowName=name=>name==='FPViz legacy'||name==='FPViz original'?'FPViz':name;
 const presetNames=['FPViz','Keevers 2025','GuPPy 2021','pMAT 2021','PhAT 2023','Pyfiber 2023','Simpson 2024'],retiredPresetNames=['Double + OLS','Double + IRLS','Direct IRLS'],DEFAULT_PRESET_SET=3;
 const publishedSources={'Keevers 2025':'https://doi.org/10.1117/1.NPh.12.2.025003','GuPPy 2021':'https://doi.org/10.1038/s41598-021-03626-9','pMAT 2021':'https://doi.org/10.1016/j.pbb.2020.173093','PhAT 2023':'https://doi.org/10.1002/cpz1.763','Pyfiber 2023':'https://doi.org/10.1038/s41598-023-43565-1','Simpson 2024':'https://doi.org/10.1016/j.neuron.2023.11.016'};
+// These describe the stock presets, not necessarily the user's edited workflow.
+const publishedNotes={
+ 'Keevers 2025':'3 Hz low-pass is included. FPX uses a second-order zero-phase Butterworth rather than MATLAB’s lowpass implementation; robust Tukey IRLS approximates robustfit. Null-Z is included for comparison with the simulations, not a required step in the paper’s ΔF/F method. No independent bleaching fit.',
+ 'GuPPy 2021':'Low-pass smoothing is included as a forward/backward moving average. FPX uses a 0.25 s window scaled to the sampling rate rather than GuPPy’s default 100 samples (appropriate at 1 kHz). OLS, fitted-reference ΔF/F and population whole-session Z follow the published approach.',
+ 'pMAT 2021':'No explicit low-pass in this preset: it represents pMAT’s rolling spike-count branch, not the standard LOWESS-smoothed ΔF/F workflow. Raw OLS residuals are centered with staggered 15 s medians and scaled by mean absolute deviation; FPX adapts window offsets to the actual sampling rate.',
+ 'PhAT 2023':'No explicit low-pass in the published normalization routine. This preset selects optional double-exponential division and quartile (IQR) reference fitting; PhAT also offers OLS. FPX reports 100 × (ratio − 1), rather than the original ratio, and does not implement PhAT’s optional R²-based median fallback or bleach-fit bypass. No final whole-session Z.',
+ 'Pyfiber 2023':'No explicit low-pass in this selected branch: each channel is independently whole-session Z-scored, then reference Z is subtracted. Pyfiber also offers fitted-reference ΔF/F; that is not this preset.',
+ 'Simpson 2024':'The published example uses 10 Hz zero-phase second-order Butterworth, independent double-exponential subtraction, OLS and whole-session Z. FPX currently restricts this preset to synthetic recordings above 20 Hz; the paper itself is not synthetic-only. A 10 Hz cutoff is invalid for lower-rate recordings.'
+};
 let migrationNotice='',editNotice='';
 const defaultPeakThreshold=1.5;let peakThreshold=defaultPeakThreshold,peakThresholdFrame=0;
 const colorValue=(value,fallback)=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)?value.toLowerCase():fallback;let legendKey="";
@@ -94,6 +103,9 @@ function renderWorkflows(reopenFilter=null){
  $('workflow-list').querySelectorAll('[data-visibility]').forEach(b=>b.onclick=()=>toggleWorkflowVisibility(b.dataset.visibility));
  $('workflow-list').querySelectorAll('[data-color]').forEach(button=>button.onclick=()=>openWorkflowColorPicker(button));
  syncWorkflowVisibility();syncWorkflowQC();
+ const note=$('published-method-note'),method=Object.hasOwn(publishedNotes,wf().name)?publishedNotes[wf().name]:null;
+ note.hidden=!method;
+ note.textContent=method?'Published preset: '+method:'';
  const steps=wf().steps,scroll=$('steps').scrollLeft;
  $('steps').innerHTML=workflowRows(steps);
  $('steps').querySelectorAll('.step').forEach(tile=>{
