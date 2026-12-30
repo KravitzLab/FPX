@@ -140,21 +140,60 @@ function filePath(f){return (f.path||f.webkitRelativePath||f.name).replace(/\\/g
 function base(path){return path.split('/').at(-1).toLowerCase();}
 function parent(path){return path.slice(0,path.lastIndexOf('/')+1);}
 function isData(path){return /\.(csv|tsv|txt)$/i.test(path)&&!path.includes('__MACOSX/')&&!base(path).startsWith('._');}
-// Browser directory drops use the FileSystemEntry API. Read every batch, not just the first 100.
-async function droppedFiles(transfer){
- const entries=Array.from(transfer.items||[]).filter(i=>i.kind==='file').map(i=>i.webkitGetAsEntry?.()||null);
+// Capture every drop handle synchronously while the browser grants access.
+// Prefer the modern directory-handle API when available; fall back to the
+// FileSystemEntry API (Firefox/Safari) and ordinary File objects independently.
+async function droppedFiles(transfer,onProgress){
  const flat=Array.from(transfer.files||[]);
- if(!entries.length||entries.some(e=>!e))return flat;
- const files=[];
- async function visit(entry){
-  if(entry.isFile){if(!/\.(csv|tsv|txt|zip)$/i.test(entry.name))return;const f=await new Promise((resolve,reject)=>entry.file(resolve,reject));files.push({name:f.name,path:entry.fullPath,size:f.size,lastModified:f.lastModified,text:()=>f.text(),arrayBuffer:()=>f.arrayBuffer(),slice:(start,end)=>f.slice(start,end)});}
-  else if(entry.isDirectory){const reader=entry.createReader();for(;;){const batch=await new Promise((resolve,reject)=>reader.readEntries(resolve,reject));if(!batch.length)break;for(const child of batch)await visit(child);}}
+ const items=Array.from(transfer.items||[]).filter(i=>i.kind==='file');
+ const safe=fn=>{try{return fn();}catch{return null;}};
+ const roots=items.map((item,index)=>({
+  handle:Promise.resolve(safe(()=>item.getAsFileSystemHandle?.())).catch(()=>null),
+  entry:safe(()=>item.getAsEntry?.())||safe(()=>item.webkitGetAsEntry?.()),
+  file:safe(()=>item.getAsFile?.())||flat[index]||null
+ }));
+ const files=[],errors=[],seen=new Set();
+ const eligible=name=>isData(name)||/\.zip$/i.test(name);
+ const add=(f,path)=>{
+  path=(path||filePath(f)).replace(/\\/g,'/').replace(/^\/+/, '');
+  if(!eligible(path)||seen.has(path))return;
+  seen.add(path);files.push({name:f.name,path,size:f.size,lastModified:f.lastModified,text:()=>f.text(),arrayBuffer:()=>f.arrayBuffer(),...(typeof f.slice==='function'?{slice:(start,end)=>f.slice(start,end)}:{})});
+  onProgress?.(files.length);
+ };
+ const warn=(path,e)=>errors.push((path||'Dropped folder')+': '+(e?.message||'Could not read file or folder'));
+ const childPath=(path,name)=>path?path+'/'+name:name;
+ async function visitHandle(handle,path){
+  if(handle.kind==='file'){if(eligible(path))add(await handle.getFile(),path);return;}
+  if(handle.kind!=='directory')return;
+  for await(const child of handle.values()){
+   const next=childPath(path,child.name);
+   try{await visitHandle(child,next);}catch(e){warn(next,e);}
+  }
  }
- for(const entry of entries)await visit(entry);
+ async function visitEntry(entry,path){
+  if(entry.isFile){if(eligible(path))add(await new Promise((resolve,reject)=>entry.file(resolve,reject)),path);return;}
+  if(!entry.isDirectory)return;
+  const reader=entry.createReader();
+  for(;;){const batch=await new Promise((resolve,reject)=>reader.readEntries(resolve,reject));if(!batch.length)break;
+   for(const child of batch){const next=childPath(path,child.name);try{await visitEntry(child,next);}catch(e){warn(next,e);}}
+  }
+ }
+ if(!roots.length){for(const file of flat)add(file,filePath(file));}
+ for(const root of roots){
+  const handle=await root.handle;
+  if(handle){const before=files.length,prevErrors=errors.length;try{await visitHandle(handle,handle.name);if(!root.entry||files.length>before||errors.length===prevErrors)continue;}catch(e){if(!root.entry)warn(handle.name,e);}}
+  if(root.entry){try{await visitEntry(root.entry,root.entry.fullPath?.replace(/^\/+/, '')||root.entry.name);continue;}catch(e){warn(root.entry.name,e);}}
+  if(root.file&&eligible(filePath(root.file)))add(root.file,filePath(root.file));
+  else if(!handle&&!root.entry&&root.file)warn(root.file.name,new Error('Browser did not expose this folder; try dropping a ZIP instead'));
+ }
+ // A browser may provide only a flattened file list, with relative paths.
+ if(!files.length)for(const file of flat)add(file,filePath(file));
+ if(!files.length&&errors.length)throw Error(errors[0]);
+ Object.defineProperty(files,'scanErrors',{value:errors});
  return files;
 }
 async function importFiles(files,unit='auto',onProgress){
- const entries=[],errors=[],records=[],recordFiles=[];
+ const entries=[],errors=[...(files.scanErrors??[])],records=[],recordFiles=[];
  const report=(phase,done,total,offset)=>onProgress?.({phase,done,total,fraction:offset+.5*(total?Math.min(1,done/total):1)});
  const breathe=()=>new Promise(resolve=>setTimeout(resolve,0));
  for(let i=0;i<files.length;i++){
