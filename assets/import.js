@@ -43,10 +43,10 @@ function parseCSV(text,name,unit='auto'){
  const integrity=T.inspect(t,y,x,scale,missingRows);integrity.retainedFraction=(b-a)/t.length;
  return {name,t:grid,y:yy,x:xx,rate,events,integrity,source:'upload',timeUnit:inferred.unit,note:'Uniform grid '+rate.toFixed(2)+' Hz · '+(b-a)+'/'+t.length+' finite rows in longest continuous run · '+(scale===.001?'ms':'s')+' input ('+inferred.reason+')',origin,scale,eventSource:'Fluorescence columns'};
 }
-async function unzip(buf){const dv=new DataView(buf),bytes=new Uint8Array(buf);let e=buf.byteLength-22;while(e>=Math.max(0,buf.byteLength-65557)&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0||dv.getUint32(e,true)!==0x06054b50)throw Error('Invalid ZIP');
+async function unzip(buf,onProgress){const dv=new DataView(buf),bytes=new Uint8Array(buf);let e=buf.byteLength-22;while(e>=Math.max(0,buf.byteLength-65557)&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0||dv.getUint32(e,true)!==0x06054b50)throw Error('Invalid ZIP');
  const count=dv.getUint16(e+10,true),out=[];let at=dv.getUint32(e+16,true),total=0;
- for(let i=0;i<count;i++){if(dv.getUint32(at,true)!==0x02014b50)throw Error('Invalid ZIP directory');const flags=dv.getUint16(at+8,true),method=dv.getUint16(at+10,true),size=dv.getUint32(at+20,true),plain=dv.getUint32(at+24,true),len=dv.getUint16(at+28,true),extra=dv.getUint16(at+30,true),comment=dv.getUint16(at+32,true),off=dv.getUint32(at+42,true),name=new TextDecoder().decode(bytes.subarray(at+46,at+46+len));at+=46+len+extra+comment;if(!/\.(csv|tsv|txt)$/i.test(name)||name.includes('__MACOSX/'))continue;if(flags&1)throw Error('Encrypted ZIP not supported');total+=plain;if(total>300e6)throw Error('ZIP expands beyond 300 MB');const start=off+30+dv.getUint16(off+26,true)+dv.getUint16(off+28,true),data=bytes.subarray(start,start+size);let raw;if(method===0)raw=data;else if(method===8)raw=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();else continue;out.push({name,text:new TextDecoder().decode(raw)});}
- return out;
+ for(let i=0;i<count;i++){if(onProgress){onProgress(i/count);if(i%8===0)await new Promise(resolve=>setTimeout(resolve,0));}if(dv.getUint32(at,true)!==0x02014b50)throw Error('Invalid ZIP directory');const flags=dv.getUint16(at+8,true),method=dv.getUint16(at+10,true),size=dv.getUint32(at+20,true),plain=dv.getUint32(at+24,true),len=dv.getUint16(at+28,true),extra=dv.getUint16(at+30,true),comment=dv.getUint16(at+32,true),off=dv.getUint32(at+42,true),name=new TextDecoder().decode(bytes.subarray(at+46,at+46+len));at+=46+len+extra+comment;if(!/\.(csv|tsv|txt)$/i.test(name)||name.includes('__MACOSX/'))continue;if(flags&1)throw Error('Encrypted ZIP not supported');total+=plain;if(total>300e6)throw Error('ZIP expands beyond 300 MB');const start=off+30+dv.getUint16(off+26,true)+dv.getUint16(off+28,true),data=bytes.subarray(start,start+size);let raw;if(method===0)raw=data;else if(method===8)raw=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();else continue;out.push({name,text:new TextDecoder().decode(raw)});}
+ onProgress?.(1);return out;
 }
 // RWD stores active-low TTL pulses as State 0 (onset), then State 1 (offset).
 // Keep distinct input names if the recording has more than one TTL input.
@@ -107,21 +107,27 @@ async function droppedFiles(transfer){
  for(const entry of entries)await visit(entry);
  return files;
 }
-async function importFiles(files,unit='auto'){
- const entries=[],errors=[];for(const f of files){const path=filePath(f);try{if(/\.zip$/i.test(path))entries.push(...(await unzip(await f.arrayBuffer())).map(e=>({...e,name:path+'/'+e.name,sourceFile:f})));else if(isData(path))entries.push({name:path,text:await f.text(),sourceFile:f});}catch(e){errors.push(path+': '+e.message);}}
- const records=[],recordFiles=[];
+async function importFiles(files,unit='auto',onProgress){
+ const entries=[],errors=[],records=[],recordFiles=[];
+ const report=(phase,done,total,offset)=>onProgress?.({phase,done,total,fraction:offset+.5*(total?Math.min(1,done/total):1)});
+ const breathe=()=>new Promise(resolve=>setTimeout(resolve,0));
+ for(let i=0;i<files.length;i++){
+  const f=files[i],path=filePath(f);report('Reading',i,files.length,0);if(onProgress)await breathe();
+  try{if(/\.zip$/i.test(path))entries.push(...(await unzip(await f.arrayBuffer(),onProgress?fraction=>report('Reading',i+fraction,files.length,0):undefined)).map(e=>({...e,name:path+'/'+e.name,sourceFile:f})));else if(isData(path))entries.push({name:path,text:await f.text(),sourceFile:f});}
+  catch(e){errors.push(path+': '+e.message);}
+  report('Reading',i+1,files.length,0);
+ }
  const siblings=new Map();for(const f of entries){const dir=parent(f.name);if(!siblings.has(dir))siblings.set(dir,new Map());siblings.get(dir).set(base(f.name),f);}
- for(const f of entries){
-  const label=base(f.name),group=siblings.get(parent(f.name));
-  if(label==='events.csv'||label==='fluorescence-unaligned.csv')continue;
-  // RWD's canonical aligned file takes precedence over renamed export copies in the same session.
-  if(/^fluorescence[_-].*\.csv$/i.test(label)&&group.has('fluorescence.csv'))continue;
+ const candidates=entries.filter(f=>{const label=base(f.name),group=siblings.get(parent(f.name));return label!=='events.csv'&&label!=='fluorescence-unaligned.csv'&&!( /^fluorescence[_-].*\.csv$/i.test(label)&&group.has('fluorescence.csv'));});
+ for(let i=0;i<candidates.length;i++){
+  const f=candidates[i],label=base(f.name),group=siblings.get(parent(f.name));report('Parsing',i,candidates.length,.5);if(onProgress)await breathe();
   let rec;try{rec=parseCSV(f.text,f.name.split('/').at(-1),unit);}catch(e){errors.push(f.name+': '+e.message);continue;}
   const ev=group.get('events.csv'),native=group.get('fluorescence-unaligned.csv');
   try{if(ev)attachRWD(rec,ev.text);if(native)attachNativeIntegrity(rec,native.text);}catch(e){errors.push(f.name+': '+e.message);continue;}
   if(label==='fluorescence.csv'&&parent(f.name)){const folders=parent(f.name).split('/').filter(Boolean);rec.name=(folders.at(-2)&&!folders.at(-2).toLowerCase().endsWith('.zip')?folders.at(-2)+' / ':'')+folders.at(-1)+' / '+rec.name;}
   records.push(rec);recordFiles.push(f.sourceFile);
  }
+ report('Parsing',candidates.length,candidates.length,.5);
  return {records,errors,recordFiles};
 }
 async function importSingle(files,unit='auto'){
