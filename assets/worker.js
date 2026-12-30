@@ -1,5 +1,5 @@
 'use strict';
-importScripts('numerics.js?v=0.1.75','technical-qc.js?v=0.1.75','fpviz-qc.js?v=0.1.75','peak-qc-shared.js?v=0.1.75','peak-qc.js?v=0.1.75','core.js?v=0.1.75');
+importScripts('numerics.js?v=0.1.76','technical-qc.js?v=0.1.76','fpviz-qc.js?v=0.1.76','peak-qc-shared.js?v=0.1.76','peak-qc.js?v=0.1.76','core.js?v=0.1.76');
 self.onmessage=({data})=>{
  if(data.mode==='rate'){
   // Run the full standard FPViz pipeline and score before taking any preview.
@@ -7,8 +7,11 @@ self.onmessage=({data})=>{
   let doneUnits=0;const tick=()=>self.postMessage({type:'progress',doneUnits:++doneUnits,totalUnits});
   try{
    const out=FPXCore.run(rec,workflow,tick),qc=FPXPeakQC.workflowScore(rec,out);tick();
-   const limit=rec.t[0]+300;let n=0;while(n<rec.t.length&&rec.t[n]<=limit)n++;
-   self.postMessage({type:'rated',qc,preview:{t:rec.t.slice(0,n),y:out.y.slice(0,n),units:out.units}});
+   // Keep the full processed waveform for panning, not just the first five minutes.
+   // QC is calculated from the original full-precision result above.
+   const stats=FPXCore.traceDisplayStats(out.y),span=stats?stats.hi-stats.lo:0,pad=Math.max(span*.05,Math.abs(stats?.center??0)*.001,1e-9);
+   const bounds=stats?[stats.lo-pad,stats.hi+pad]:null,y=Float32Array.from(out.y);
+   self.postMessage({type:'rated',qc,preview:{y,units:out.units,bounds}},[y.buffer]);
   }catch(e){self.postMessage({type:'rating-error',error:e.message});}
   return;
  }
