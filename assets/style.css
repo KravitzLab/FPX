@@ -785,3 +785,5 @@ html[data-theme=light] .entry-arrow,html[data-theme=light] .guide-arrow{backgrou
 .landing-choice .import-progress{margin:0;width:100%;min-width:0}
 
 .analysis-dashboard .raw-panel .timeline{margin-top:3px;margin-bottom:0;min-width:0}
+
+.rate-report-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.rate-report-tools select,.rate-report-tools button{font-size:13px;padding:6px 10px}.rate-report-tools button{white-space:nowrap}
