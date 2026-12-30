@@ -839,7 +839,7 @@ html[data-theme=light] .entry-arrow,html[data-theme=light] .guide-arrow{backgrou
 
 /* Fit the workflow comparison into a laptop viewport without scaling text,
    hiding analysis tiles, or changing the shared timeline's behavior. */
-@media(min-width:1050px) and (max-height:850px){
+@media(min-width:1050px) and (max-height:1000px){
   body:not(.awaiting-recording):not(.rating-recording) .app-header{min-height:40px;padding:3px 10px}
   .workspace{grid-template-columns:clamp(220px,20vw,270px) minmax(0,1fr);gap:8px}
   .workspace aside{padding:4px 6px 6px 0}
@@ -913,4 +913,11 @@ html[data-theme=light] .entry-arrow,html[data-theme=light] .guide-arrow{backgrou
   .analysis-dashboard .processed-panel .chart-container.large{height:calc(78px + var(--peak-raster-height,0px))}
   .transient-heading{height:32px}
   .analysis-dashboard .evoked-row .chart{height:100px}
+}
+
+@media(min-width:1050px) and (min-height:851px) and (max-height:1000px){
+  .analysis-dashboard .raw-overview{height:clamp(123px,14.5vh,140px)}
+  .analysis-dashboard .processed-panel .chart-container.large{height:calc(clamp(106px,14vh,140px) + var(--peak-raster-height,0px))}
+  .analysis-dashboard .transient-row canvas,.analysis-dashboard .transient-row #peak-chart{height:min(var(--transient-height,232px),max(clamp(165px,19.5vh,205px),calc(40px + var(--kinetic-rows,5)*19px)))}
+  .analysis-dashboard .evoked-row .chart{height:clamp(138px,16.2vh,160px)}
 }
