@@ -468,24 +468,14 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 .workspace aside .workflow-chip .workflow-qc.unscored{background:transparent}
 .analysis-dashboard .processed-panel .transient-plot{position:relative}
 /* Use the existing right axis gutter so raw and processed plot widths stay aligned. */
-.analysis-dashboard .processed-panel .transient-threshold{position:absolute;inset:0 0 0 auto;width:40px;pointer-events:none}
-.transient-threshold{display:flex;flex-direction:column;align-items:center;gap:3px;min-height:0;color:var(--muted)}
-.transient-threshold label,.transient-threshold output{font-size:10px;line-height:1.2;white-space:nowrap;text-align:center}
-.transient-threshold output{font-variant-numeric:tabular-nums;color:var(--text)}
-#peak-threshold{writing-mode:vertical-lr;direction:rtl;position:absolute;top:0;left:10px;min-height:0;min-width:0;width:20px;height:50%;margin:0;padding:0;accent-color:var(--accent);cursor:ns-resize;touch-action:none;pointer-events:auto}
-#peak-threshold:disabled{opacity:.45;cursor:default}
 
-/* The slider's zero is an orientation cue, not an absolute amplitude threshold. */
-.transient-threshold label{position:absolute;bottom:13px;left:0;right:0}
-.transient-threshold output{position:absolute;bottom:0;left:0;right:0}
-#peak-threshold-zero{position:absolute;right:0;top:50%;transform:translateY(-50%);font-size:9px;line-height:1;color:var(--muted)}
 .analysis-dashboard .legend button{display:inline-flex;align-items:center;gap:3px;border:0;border-radius:3px;background:transparent;color:var(--text);font:inherit;padding:1px 3px;min-width:0;white-space:normal;line-height:1.2}
 .analysis-dashboard .legend button:hover{background:var(--panel2)}
 .analysis-dashboard .legend button[aria-pressed="false"]{opacity:.42;text-decoration:line-through;color:var(--muted)}
 
-/* Overlay only the legend, not the data geometry or axis alignment. */
-.analysis-dashboard .processed-panel #legend{position:absolute;top:8px;left:58px;right:43px;z-index:1;margin:0;padding:0 2px;gap:2px 5px;pointer-events:none;min-height:0}
-.analysis-dashboard .processed-panel #legend button{pointer-events:auto;background:color-mix(in srgb,var(--bg) 78%,transparent)}
+/* The legend occupies the shared gutter, never covering the processed signal. */
+.analysis-dashboard .processed-panel #legend{position:absolute;top:8px;left:auto;right:0;width:calc(var(--trace-right-gutter) - 9px);max-height:calc(100% - 12px);overflow-y:auto;scrollbar-width:thin;z-index:1;margin:0;padding:0 3px;gap:2px;flex-direction:column;flex-wrap:nowrap;align-items:stretch;pointer-events:auto;min-height:0}
+.analysis-dashboard .processed-panel #legend button{pointer-events:auto;background:transparent;text-align:left;justify-content:flex-start;flex:none;padding:1px 3px;font-size:11px}.analysis-dashboard .processed-panel #legend i{flex:none}
 .analysis-dashboard .processed-panel #legend button:hover{background:var(--panel2)}
 #evoked-peak-chart{cursor:default}
 
@@ -585,26 +575,18 @@ html[data-theme=light] .brand .fpx-wordmark{color:#101820}
 .workspace aside #steps .step:not(.step-filter) .tile-controls label{cursor:pointer}
 .workspace aside #steps .step:not(.step-filter) .tile-controls input,.workspace aside #steps .step:not(.step-filter) .tile-controls select{cursor:auto}
 
-/* A neutral slider treatment, with the prominence readout following its thumb. */
-:root{--slider-track:#50545a;--slider-thumb:#83878e;--slider-outline:#afb2b7;--trace-right-gutter:78px}
+/* Neutral timeline slider and a shared right-side trace gutter. */
+:root{--slider-track:#50545a;--slider-thumb:#83878e;--slider-outline:#afb2b7;--trace-right-gutter:136px}
 html[data-theme=light]{--slider-track:#b4b8be;--slider-thumb:#747980;--slider-outline:#666a71}
-.analysis-dashboard .processed-panel .transient-threshold{width:var(--trace-right-gutter)}
-.analysis-dashboard .processed-panel #legend,.raw-window-track{right:var(--trace-right-gutter)}
-#peak-threshold,#time-slider{appearance:none;-webkit-appearance:none;background:transparent;border:0;padding:0;accent-color:var(--slider-thumb)}
+.raw-window-track{right:var(--trace-right-gutter)}
+#time-slider{appearance:none;-webkit-appearance:none;background:transparent;border:0;padding:0;accent-color:var(--slider-thumb)}
 #time-slider{height:18px;cursor:pointer}
-#peak-threshold{left:15px;width:20px}
-#peak-threshold::-webkit-slider-runnable-track{width:4px;height:100%;background:var(--slider-track);border-radius:4px}
 #time-slider::-webkit-slider-runnable-track{height:4px;background:var(--slider-track);border-radius:4px}
-#peak-threshold::-webkit-slider-thumb,#time-slider::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:14px;height:14px;background:var(--slider-thumb);border:1px solid var(--slider-outline);border-radius:50%}
-#peak-threshold::-webkit-slider-thumb{margin-left:-5px}
+#time-slider::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:14px;height:14px;background:var(--slider-thumb);border:1px solid var(--slider-outline);border-radius:50%}
 #time-slider::-webkit-slider-thumb{margin-top:-5px}
-#peak-threshold::-moz-range-track{width:4px;height:100%;background:var(--slider-track);border-radius:4px}
 #time-slider::-moz-range-track{height:4px;background:var(--slider-track);border-radius:4px}
-#peak-threshold::-moz-range-thumb,#time-slider::-moz-range-thumb{box-sizing:border-box;width:14px;height:14px;background:var(--slider-thumb);border:1px solid var(--slider-outline);border-radius:50%}
+#time-slider::-moz-range-thumb{box-sizing:border-box;width:14px;height:14px;background:var(--slider-thumb);border:1px solid var(--slider-outline);border-radius:50%}
 #time-slider:disabled{opacity:.45;cursor:default}
-#peak-threshold-max,#peak-threshold-zero{position:absolute;left:0;right:auto;width:16px;text-align:right;transform:translateY(-50%);font-size:9px;line-height:1;color:var(--muted)}
-.transient-threshold #peak-threshold-value{position:absolute;left:36px;right:0;bottom:auto;transform:translateY(-50%);text-align:left;font-size:10px;line-height:1.15;color:var(--muted);white-space:nowrap}
-#peak-threshold-value::before{content:"Prom.";display:block;font-size:9px}
 
 /* Clickable, focusable context for the Z normalization choice. */
 .z-method-field{position:relative;min-width:0}
@@ -802,15 +784,18 @@ html[data-theme=light] .entry-arrow,html[data-theme=light] .guide-arrow{backgrou
 .analysis-dashboard .raw-panel,.analysis-dashboard .processed-panel{grid-column:1/-1;grid-row:auto}
 .analysis-dashboard .transient-row{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1.48fr) minmax(0,1fr);gap:20px;min-width:0;align-items:start}
 .analysis-dashboard .transient-row>.card{min-width:0;margin:0;padding:0;border:0!important}
-.transient-heading{height:38px;display:flex;gap:5px;align-items:flex-start;justify-content:space-between}
+.transient-heading{height:47px;display:flex;gap:5px;align-items:flex-start;justify-content:space-between}
 .transient-heading h2{font-size:14px;line-height:1.25;margin:0;min-width:0}
 .transient-heading #more-metrics{font-size:10px;padding:2px 3px;flex:none;background:transparent;border-color:transparent;color:var(--muted);white-space:nowrap}
-.threshold-control{display:inline-flex;flex:none;align-items:center;gap:3px;color:var(--muted);font-size:10px}
-.threshold-control input[type=number]{width:55px;padding:2px 3px;margin:0;font-size:12px;min-width:0;font-variant-numeric:tabular-nums}
 .analysis-dashboard .transient-row canvas,.analysis-dashboard .transient-row #peak-chart{display:block;width:100%;height:var(--transient-height,232px);min-height:0}
-#threshold-chart{cursor:crosshair;touch-action:pan-y}
+.threshold-heading>div{min-width:0}
+#threshold-instruction{display:block;color:var(--accent2);font-size:11px;font-weight:650;line-height:1.25;margin-top:3px}
+#threshold-selection{flex:none;color:var(--accent2);background:color-mix(in srgb,var(--accent) 14%,var(--bg));border:1px solid var(--accent);border-radius:5px;padding:3px 6px;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+#threshold-chart{cursor:pointer;touch-action:pan-y}
+#threshold-chart[aria-disabled="true"]{cursor:default}
+@media(max-width:720px){:root{--trace-right-gutter:108px}.analysis-dashboard .processed-panel #legend button{font-size:10px;gap:3px}.analysis-dashboard .processed-panel #legend i{width:12px}}
 #threshold-chart:focus-visible{outline:1px solid var(--accent2);outline-offset:2px}
 .transient-caption{font-size:10px;line-height:1.3;margin:4px 0 0;text-align:center}
 .analysis-dashboard{container-type:inline-size}
-@container(max-width:760px){.analysis-dashboard .transient-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}.analysis-dashboard .threshold-panel{grid-column:1/-1}.transient-heading{height:34px}}
+@container(max-width:760px){.analysis-dashboard .transient-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}.analysis-dashboard .threshold-panel{grid-column:1/-1}.transient-heading{height:39px}}
 @container(max-width:460px){.analysis-dashboard .transient-row{grid-template-columns:minmax(0,1fr)}.transient-heading{height:auto;min-height:28px}}
