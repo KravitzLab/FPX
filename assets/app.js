@@ -214,13 +214,12 @@ const sampleCount=10;
 let entryMode='explore',fileMode='explore',syntheticMode='explore';
 let batchRecords=[],batchIndex=0,batchRates=new Map(),batchErrors=[],ratingIndex=-1;
 const rateCards=new Map();
-let rateAuto=!matchMedia('(prefers-reduced-motion: reduce)').matches,rateAutoFrame=0,rateAutoLast=0;
 let loadEpoch=0,nextSample=1+Math.floor(Math.random()*sampleCount);
 const sampleCache=new Map();
 function loadStatus(message='',error=false){for(const id of ['load-status','landing-status']){const el=$(id);el.textContent=message;el.hidden=!message;el.style.color=error?'var(--danger)':'';}}
 function setRecording(r,mode='explore',keepBatch=false){
  if(!keepBatch){rateCards.clear();$('rate-results').replaceChildren();batchRecords=r?[{...r,id:uid(),selected:true}]:[];batchIndex=0;batchRates=new Map();batchErrors=[];ratingIndex=-1;}
- entryMode=r?mode:'explore';if(entryMode!=='rate'&&rateAutoFrame){cancelAnimationFrame(rateAutoFrame);rateAutoFrame=0;rateAutoLast=0;}
+ entryMode=r?mode:'explore';
  if(r){r=batchRecords[batchIndex]||{...r,id:uid(),selected:true};records=[r]}else records=[];
  pausePlayback();resetRawView();if($('window').selectedOptions[0]?.dataset.custom)setWindowValue($('window'),60);$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
  renderRecords();syncWorkflowVisibility();renderPlots();syncMetricExports();validate();
@@ -239,7 +238,7 @@ function renderRate(){
     '<div class="rate-card-heading"><div><h3>'+esc(rec.name)+'</h3><p class="hint">'+esc(duration(rec.t.at(-1)-rec.t[0])+' · '+fmt(rec.rate,1)+' Hz')+'</p></div><button type="button" class="rate-explore-button">Explore this recording</button></div>'+
     '<div class="rate-trace"><canvas id="rate-chart-'+index+'" class="rate-chart" aria-label="'+(rec.t.at(-1)-rec.t[0]<300?'Full processed recording':'First five minutes of processed recording')+'"></canvas></div>'+
     '<div class="rate-score"><h3>FPViz QC</h3><button type="button" class="qc-score qc-score-large unscored" aria-haspopup="dialog"></button><p class="rate-review" hidden></p><p class="rate-error" hidden></p></div>';
-   const node={card,chart:card.querySelector('canvas'),button:card.querySelector('.qc-score'),review:card.querySelector('.rate-review'),error:card.querySelector('.rate-error'),lastPhase:null,lastResult:null,lastSize:null,start:rec.t[0],drag:null,frame:0,direction:1,holdUntil:0};
+   const node={card,chart:card.querySelector('canvas'),button:card.querySelector('.qc-score'),review:card.querySelector('.rate-review'),error:card.querySelector('.rate-error'),lastPhase:null,lastResult:null,lastSize:null,start:rec.t[0],drag:null,frame:0};
    card.querySelector('.rate-explore-button').onclick=()=>{++loadEpoch;batchIndex=index;setRecording(rec,'explore',true);};
    rateCards.set(rec.id,node);list.append(card);bindRatePan(rec,node);
   });
@@ -261,7 +260,6 @@ function renderRate(){
    drawRateCard(rec,node,result,phase);node.lastSize=size;
   }
  });
- updateRateMotion();
 }
 function rateWindow(rec,start){
  const first=rec.t[0],last=rec.t.at(-1),span=Math.min(300,last-first),lo=Math.max(first,Math.min(last-span,start));return {lo,hi:Math.max(lo+1,Math.min(last,lo+span)),span};
@@ -274,40 +272,12 @@ function drawRateCard(rec,node,result=batchRates.get(rec.id),phase=node.lastPhas
  node.chart.setAttribute('aria-label',(canPan?'Processed trace, drag to scroll, ':'Processed trace, ')+duration(window.lo)+' to '+duration(window.hi));
  chart(node.chart.id,preview?[{x:rec.t,y:preview.y,color:'#38ad86',width:1.15}]:[],{lo:window.lo,hi:window.hi,yBounds:preview?.bounds??undefined,yLabel:preview?.units??'Z',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:result?'Processed trace unavailable':phase==='rating'?'Processing recording…':'Waiting for processing…'});
 }
-// Reflect the preview at either endpoint without a jump or an extra pause.
-function advanceRateWindow(rec,start,direction,distance){
- const first=rec.t[0],length=Math.max(0,rec.t.at(-1)-first-300);if(!length)return {start:first,direction:1};
- const offset=Math.max(0,Math.min(length,start-first)),phase=(direction>0?offset:2*length-offset)+Math.max(0,distance),p=phase%(2*length);
- return p<length?{start:first+p,direction:1}:{start:first+2*length-p,direction:-1};
-}
-function updateRateMotion(){
- const button=$('rate-motion-toggle'),eligible=entryMode==='rate'&&batchRecords.some(r=>r.t.at(-1)-r.t[0]>300&&batchRates.get(r.id)?.preview);
- button.hidden=!eligible;button.textContent=rateAuto?'Ⅱ 20×':'▶ 20×';button.setAttribute('aria-pressed',String(rateAuto));button.title=rateAuto?'Pause automatic preview scrolling':'Play automatic preview scrolling at 20×';
- if(eligible&&rateAuto&&!rateAutoFrame){rateAutoLast=0;rateAutoFrame=requestAnimationFrame(rateMotionTick);}
- if((!eligible||!rateAuto)&&rateAutoFrame){cancelAnimationFrame(rateAutoFrame);rateAutoFrame=0;rateAutoLast=0;}
-}
-function rateMotionTick(now){
- rateAutoFrame=0;if(entryMode!=='rate'||!rateAuto)return;
- if(!rateAutoLast)rateAutoLast=now;
- const elapsed=now-rateAutoLast;
- if(elapsed>=60){
-  rateAutoLast=now;const distance=Math.min(elapsed,250)*.02;
-  if(!document.hidden)for(const rec of batchRecords){
-   const node=rateCards.get(rec.id);if(!node||!batchRates.get(rec.id)?.preview||rec.t.at(-1)-rec.t[0]<=300||node.drag||now<node.holdUntil)continue;
-   const rect=node.chart.getBoundingClientRect();if(rect.bottom<=0||rect.top>=innerHeight)continue;
-   const next=advanceRateWindow(rec,node.start,node.direction,distance);node.start=next.start;node.direction=next.direction;drawRateCard(rec,node);
-  }
- }
- rateAutoFrame=requestAnimationFrame(rateMotionTick);
-}
-$('rate-motion-toggle').onclick=()=>{rateAuto=!rateAuto;updateRateMotion();};
 function bindRatePan(rec,node){
  const c=node.chart,canPan=()=>!!batchRates.get(rec.id)?.preview&&rec.t.at(-1)-rec.t[0]>300;
- const hold=()=>{node.holdUntil=performance.now()+4500;};
- const move=start=>{hold();const next=rateWindow(rec,start).lo;if(next>node.start)node.direction=1;else if(next<node.start)node.direction=-1;node.start=next;if(!node.frame)node.frame=requestAnimationFrame(()=>{node.frame=0;if(entryMode==='rate'&&rateCards.get(rec.id)===node)drawRateCard(rec,node);});};
- c.onpointerdown=e=>{if(!canPan()||e.button!==0||e.isPrimary===false)return;hold();node.drag={id:e.pointerId,x:e.clientX,start:node.start,width:Math.max(1,c.getBoundingClientRect().width-72)};c.setPointerCapture(e.pointerId);c.classList.add('panning');};
+ const move=start=>{node.start=rateWindow(rec,start).lo;if(!node.frame)node.frame=requestAnimationFrame(()=>{node.frame=0;if(entryMode==='rate'&&rateCards.get(rec.id)===node)drawRateCard(rec,node);});};
+ c.onpointerdown=e=>{if(!canPan()||e.button!==0||e.isPrimary===false)return;node.drag={id:e.pointerId,x:e.clientX,start:node.start,width:Math.max(1,c.getBoundingClientRect().width-72)};c.setPointerCapture(e.pointerId);c.classList.add('panning');};
  c.onpointermove=e=>{const d=node.drag;if(!d||d.id!==e.pointerId)return;move(d.start-(e.clientX-d.x)*300/d.width);};
- const end=e=>{if(node.drag?.id!==e.pointerId)return;hold();node.drag=null;c.classList.remove('panning');if(c.hasPointerCapture(e.pointerId))c.releasePointerCapture(e.pointerId);};
+ const end=e=>{if(node.drag?.id!==e.pointerId)return;node.drag=null;c.classList.remove('panning');if(c.hasPointerCapture(e.pointerId))c.releasePointerCapture(e.pointerId);};
  c.onpointerup=end;c.onpointercancel=end;c.onlostpointercapture=()=>{node.drag=null;c.classList.remove('panning');};
  c.addEventListener('wheel',e=>{
   if(!canPan()||e.ctrlKey||e.metaKey||node.drag)return;
