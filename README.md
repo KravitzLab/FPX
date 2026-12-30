@@ -23,6 +23,8 @@ Your experimental recording data stays in your browser.
 
 ## How it works
 
+Use the time-window dropdowns next to Raw recordings and Processed recordings, or drag a box over either plot to zoom to the selected interval.
+
 **One raw recording → multiple processing workflows → comparable traces, spontaneous transients, event responses and QC scores.**
 
 The Workflow Designer exposes four processing stages, with independently configurable filters before or between them:
