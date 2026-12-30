@@ -317,6 +317,9 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  ctx.setProcessedView(1790,60);same(1740,60);ctx.setProcessedView(0,'all');same(0,1800);
  ctx.setProcessedView(900,60);ctx.panView('raw',1000);same(1000,60);ctx.panView('processed',1100);same(1100,60);
  drag('raw-chart',158,458);same(1110,30);
+ const swipe=(id,x1,x2)=>{const c=$(id),event=x=>({button:0,isPrimary:true,pointerId:2,pointerType:'touch',clientX:x,clientY:80,preventDefault(){}});c.onpointerdown(event(x1));c.onpointermove(event(x2));c.onpointerup(event(x2));};
+ ctx.setProcessedView(600,60);swipe('trace-chart',458,158);same(630,60);swipe('raw-chart',158,458);same(600,60);
+ const scroll=id=>$(id).wheel({deltaX:300,deltaY:0,deltaMode:0,preventDefault(){}});scroll('trace-chart');same(630,60);scroll('raw-chart');same(660,60);
  const doubleClick=id=>$(id).ondblclick({preventDefault(){}});
  doubleClick('trace-chart');same(0,1800);ctx.setRawView(900,300);doubleClick('raw-chart');same(0,1800);
  const html=fs.readFileSync(__dirname+'/../index.html','utf8');
@@ -325,6 +328,18 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  assert(rawDraws>0&&processedDraws>0);console.log('Always synchronized zoom, shared control, double-click resets, drag selections, timeline position and edge clamping passed.');
 }
 
+
+// Transient Y limits stay fixed across workflow toggles and threshold changes.
+{
+ const vm=require('node:vm'),source=fs.readFileSync(__dirname+'/../assets/app.js','utf8'),ctx={};
+ vm.runInNewContext(source.slice(source.indexOf('let spontaneousScale=null;'),source.indexOf('function renderSpontaneous(')),ctx);
+ const s=(y)=>[{x:[-1,0,2],y}];
+ assert.equal(JSON.stringify(ctx.fixedSpontaneousBounds('r',s([-.5,1.2,0]))),'[-1,3]');
+ assert.equal(JSON.stringify(ctx.fixedSpontaneousBounds('r',s([-4,8,0]))),'[-1,3]');
+ assert.equal(JSON.stringify(ctx.fixedSpontaneousBounds('r',[])),'[-1,3]');
+ assert.equal(JSON.stringify(ctx.fixedSpontaneousBounds('next',s([-2,5,0]))),'[-2.25,5.25]');
+ console.log('Fixed mean spontaneous transient Y-axis across workflow and threshold changes passed.');
+}
 
 // Batch rating progress includes the current worker's real processing stages.
 {
