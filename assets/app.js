@@ -217,7 +217,9 @@ const rateCards=new Map();
 let loadEpoch=0,nextSample=1+Math.floor(Math.random()*sampleCount);
 const sampleCache=new Map();
 function loadStatus(message='',error=false){for(const id of ['landing-read-progress','sidebar-read-progress'])$(id).hidden=true;for(const id of ['load-status','landing-status']){const el=$(id);el.textContent=message;el.hidden=!message;el.style.color=error?'var(--danger)':'';}}
-function showReadProgress(info){
+function showReadProgress(info,mode='explore'){
+ const landing=$('landing-read-progress'),card=$(mode==='rate'?'rate-drop':'explore-drop').closest('.landing-choice');
+ if(landing.parentElement!==card)card.append(landing);
  for(const id of ['load-status','landing-status'])$(id).hidden=true;
  for(const id of ['landing-read-progress','sidebar-read-progress']){
   const wrap=$(id),bar=wrap.querySelector('progress'),label=wrap.querySelector('span');wrap.hidden=false;bar.max=1;
@@ -313,7 +315,7 @@ function updateRateProgress(){
  wrap.hidden=entryMode!=='rate'||total<2||completed>=total;
  if(entryMode!=='rate'||total<2)return;
  bar.max=total;bar.value=Math.min(total,completed+Math.max(0,Math.min(1,rateStageFraction)));
- $('rate-progress-count').textContent=completed+' / '+total;
+ $('rate-progress-count').textContent=completed>=total?'All '+total+' recordings rated':'Rating '+Math.min(total,completed+1)+' of '+total+'…';
  bar.setAttribute('aria-valuetext',completed+' of '+total+' recordings processed');
 }
 function rateNext(){
@@ -367,7 +369,7 @@ function showLoadControls(open){
 $('change-recording').onclick=()=>showLoadControls($('load-controls').hidden);
 $('repeat-recording').onclick=()=>{const r=currentRec();if(r?.source==='KravitzLab example')$('sample').click();else if(r?.source==='synthetic')$('synthetic').click();};
 function renderRecords(){
- const r=currentRec(),el=$('recording-info');el.hidden=!r;document.body.classList.toggle('awaiting-recording',!r);document.body.classList.toggle('rating-recording',!!r&&entryMode==='rate');$('landing').hidden=!!r;$('rate-panel').hidden=!r||entryMode!=='rate';$('change-recording').hidden=!r;showLoadControls(!r);const repeat=$('repeat-recording');repeat.hidden=!r||!['KravitzLab example','synthetic'].includes(r.source);repeat.title=repeat.ariaLabel=r?.source==='synthetic'?'Generate another synthetic recording':'Load next KravitzLab example';
+ const r=currentRec(),el=$('recording-info');el.hidden=!r;document.body.classList.toggle('awaiting-recording',!r);document.body.classList.toggle('rating-recording',!!r&&entryMode==='rate');document.body.classList.toggle('rating-batch',!!r&&entryMode==='rate'&&batchRecords.length>1);$('landing').hidden=!!r;$('rate-panel').hidden=!r||entryMode!=='rate';$('change-recording').hidden=!r;showLoadControls(!r);const repeat=$('repeat-recording');repeat.hidden=!r||!['KravitzLab example','synthetic'].includes(r.source);repeat.title=repeat.ariaLabel=r?.source==='synthetic'?'Generate another synthetic recording':'Load next KravitzLab example';
  $('recording-name').textContent=r?.name||'';$('recording-meta').textContent=r?duration(r.source==='synthetic'?r.config.duration:r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz'+(r.timeUnit?' · '+r.timeUnit+' input':'')+' · '+Object.values(r.events).flat().length+' events'+(r.eventSource==='Events.csv'?' · Events.csv':''):'';
  el.title=r?.note||'';renderBatchNavigation();updateEventTypes();
 }
@@ -378,13 +380,13 @@ function bindDrop(id,mode){
  const drop=$(id),browse=()=>{fileMode=mode;$('files').click();};
  drop.onclick=browse;drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();browse()}};
  drop.ondragover=e=>{e.preventDefault();drop.classList.add('drag')};drop.ondragleave=()=>drop.classList.remove('drag');
- drop.ondrop=async e=>{e.preventDefault();drop.classList.remove('drag');const token=++loadEpoch;showReadProgress();try{const files=await I.droppedFiles(e.dataTransfer);if(token!==loadEpoch)return;if(files.length)load(files,mode);else loadStatus('No CSV or ZIP files found.',true);}catch(err){if(token===loadEpoch)loadStatus(err.message||'Could not read folder.',true)}};
+ drop.ondrop=async e=>{e.preventDefault();drop.classList.remove('drag');const token=++loadEpoch;showReadProgress(undefined,mode);try{const files=await I.droppedFiles(e.dataTransfer);if(token!==loadEpoch)return;if(files.length)load(files,mode);else loadStatus('No CSV or ZIP files found.',true);}catch(err){if(token===loadEpoch)loadStatus(err.message||'Could not read folder.',true)}};
 }
 bindDrop('drop','explore');bindDrop('rate-drop','rate');bindDrop('explore-drop','explore');
 $('files').onchange=()=>{load([...$('files').files],fileMode);$('files').value=''};
 async function load(files,mode='explore'){
- if(!files.length)return;const token=++loadEpoch;showReadProgress({fraction:0,phase:'Reading',done:0,total:files.length});
- try{const a=await I.importFiles(files,'auto',info=>{if(token===loadEpoch)showReadProgress(info);});if(token!==loadEpoch)return;if(!a.records.length)throw Error(a.errors[0]||'No valid recording found.');
+ if(!files.length)return;const token=++loadEpoch;showReadProgress({fraction:0,phase:'Reading',done:0,total:files.length},mode);
+ try{const a=await I.importFiles(files,'auto',info=>{if(token===loadEpoch)showReadProgress(info,mode);});if(token!==loadEpoch)return;if(!a.records.length)throw Error(a.errors[0]||'No valid recording found.');
  batchRecords=a.records.map(r=>({...r,id:uid(),selected:true}));batchIndex=0;batchRates=new Map();batchErrors=a.errors;ratingIndex=-1;
  batchRecords.forEach((r,i)=>FPXAnalytics.imported(a.recordFiles[i]||files[0],r));
  setRecording(batchRecords[0],mode,true);loadStatus(a.errors.length?'Skipped '+a.errors.length+' unreadable or non-recording file(s).':'');}
