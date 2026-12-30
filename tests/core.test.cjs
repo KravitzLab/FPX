@@ -323,7 +323,13 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  $('time-slider').value=1100;ctx.syncRawToProcessed();assert.equal(ctx.getRawView().lo,1100);
  drag('raw-chart',158,458);assert.equal(ctx.getProcessedView().lo,1110);assert.equal(ctx.getProcessedView().span,30);assert.equal(ctx.getRawView().span,30);
  $('sync-zoom').checked=false;ctx.setProcessedView(1500,60);assert.equal(ctx.getRawView().lo,1110);assert.equal(ctx.getRawView().span,30);
- assert(rawDraws>0&&processedDraws>0);console.log('Independent and synchronized raw/processed zoom, drag selection, timeline panning, overlap, and edge-clamping checks passed.');
+ const doubleClick=id=>$(id).ondblclick({preventDefault(){}});
+ doubleClick('trace-chart');assert.equal(ctx.getProcessedView().span,1800);assert.equal(ctx.getRawView().span,30);
+ ctx.setProcessedView(1500,60);doubleClick('raw-chart');assert.equal(ctx.getRawView().span,1800);assert.equal(ctx.getProcessedView().span,60);
+ $('sync-zoom').checked=true;ctx.setProcessedView(300,60);doubleClick('raw-chart');assert.equal(ctx.getRawView().span,1800);assert.equal(ctx.getProcessedView().span,1800);
+ ctx.setRawView(900,300);doubleClick('trace-chart');assert.equal(ctx.getRawView().lo,0);assert.equal(ctx.getProcessedView().span,1800);assert.equal(ctx.getRawView().span,1800);
+ assert.match(fs.readFileSync(__dirname+'/../index.html','utf8'),/<input id="sync-zoom" type="checkbox" checked>/);assert(source.includes("$('sync-zoom').checked=true;setWindowValue"));
+ assert(rawDraws>0&&processedDraws>0);console.log('Independent and synchronized raw/processed zoom, default sync, double-click resets, drag selection, timeline panning, overlap, and edge-clamping checks passed.');
 }
 
 
