@@ -971,20 +971,6 @@ function metricsCSV(){const kind=$('event-type').value;return [['Recording','Wor
 $('export-metrics').onclick=()=>download('FPX-benchmark.csv',metricsCSV(),'text/csv');
 $('export-session').onclick=()=>download('FPX-comparison.json',JSON.stringify({format:'FPX comparison',version:C.VERSION,workflows:runWorkflows,settings:runCfg,recordings:runRecords.map(r=>({id:r.id,name:r.name,rate:r.rate,source:r.source,config:r.config,n:r.t.length,events:r.events})),results:results.map(r=>({recordId:r.recordId,workflowId:r.workflowId,error:r.error,skipped:r.skipped,metrics:r.metrics?{...r.metrics,event:Object.fromEntries(Object.entries(r.metrics.event).map(([k,v])=>[k,{...v,rel:Array.from(v.rel),curve:v.curve?Array.from(v.curve):null}])),peaks:{...r.metrics.peaks,rel:r.metrics.peaks.rel?Array.from(r.metrics.peaks.rel):null,shape:r.metrics.peaks.shape?Array.from(r.metrics.peaks.shape):null}}:null}))},null,2),'application/json');
 function themeUI(){$('theme-light-switch').checked=document.documentElement.dataset.theme==='light';}
-// Prepare a public issue without exposing credentials or automatically
-// sending recording data. GitHub handles authentication and final submission.
-const feedbackDialog=$('feedback-dialog'),feedbackForm=$('feedback-form');
-$('feedback-open').onclick=()=>{$('feedback-status').textContent='';feedbackDialog.showModal();};
-$('feedback-close').onclick=$('feedback-cancel').onclick=()=>feedbackDialog.close();
-for(const id of ['feedback-title','feedback-message'])$(id).oninput=()=>{$(id).setCustomValidity('');$('feedback-status').textContent='';};
-feedbackForm.onsubmit=e=>{
- const title=$('feedback-title'),message=$('feedback-message');
- for(const field of [title,message])if(!field.value.trim()){e.preventDefault();field.setCustomValidity('Please enter '+(field===title?'a title.':'feedback.'));field.reportValidity();return;}
- const body=message.value.trim()+'\n\n---\nFPX version: '+C.VERSION;
- const params=new URLSearchParams({title:title.value.trim(),body});if(params.toString().length>7500){e.preventDefault();$('feedback-status').textContent='Feedback is too long for the GitHub link. Please shorten it.';return;}
- title.value=title.value.trim();$('feedback-body').value=body;
- $('feedback-status').textContent='Review and submit your issue in the GitHub tab.';
-};
 $('settings-toggle').onclick=()=>{themeUI();FPXAnalytics.refresh();$('settings-drawer').showModal()};
 $('settings-close').onclick=()=>$('settings-drawer').close();
 $('settings-drawer').onclick=e=>{if(e.target===$('settings-drawer')&&(e.clientX>$('settings-drawer').getBoundingClientRect().right))$('settings-drawer').close()};
