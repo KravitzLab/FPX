@@ -140,13 +140,15 @@ function filePath(f){return (f.path||f.webkitRelativePath||f.name).replace(/\\/g
 function base(path){return path.split('/').at(-1).toLowerCase();}
 function parent(path){return path.slice(0,path.lastIndexOf('/')+1);}
 function isData(path){return /\.(csv|tsv|txt)$/i.test(path)&&!path.includes('__MACOSX/')&&!base(path).startsWith('._');}
-// Directory walking copied from FPViz. Keep FPX's additional TSV/TXT support.
+// Use FPViz's FileSystemEntry traversal; acquire File objects in small batches.
 const folderInput = name => /\.(csv|zip|tsv|txt)$/i.test(name) && !name.startsWith('.');
-async function collectEntries(roots) {
-  const entries=[];
-  let skipped=0;
+async function collectEntries(roots,onProgress) {
+  const selected=[],entries=[];
+  let skipped=0,folders=0;
+  const scanProgress=()=>onProgress?.({phase:'Scanning',found:selected.length,folders});
   async function walk(entry) {
     if (entry.isDirectory) {
+      folders++;scanProgress();
       const reader=entry.createReader();
       for (;;) {
         const batch=await new Promise((resolve,reject)=>reader.readEntries(resolve,reject));
@@ -154,11 +156,22 @@ async function collectEntries(roots) {
         for (const child of batch) await walk(child);
       }
     } else if (folderInput(entry.name)) {
-      const file=await new Promise((resolve,reject)=>entry.file(resolve,reject));
-      entries.push({file,path:entry.fullPath.replace(/^\//,'')});
+      selected.push(entry);scanProgress();
     } else skipped++;
   }
   for (const root of roots) await walk(root);
+  // Browser-provided entry objects remain valid after directory traversal.
+  // Open at most eight File objects together, preserving source order.
+  const total=selected.length,batchSize=8;
+  const opening=done=>onProgress?.({phase:'Opening',done,total,fraction:total?done/total:1});
+  opening(0);
+  for (let i=0;i<total;i+=batchSize) {
+    const batch=await Promise.all(selected.slice(i,i+batchSize).map(async entry=>{
+      const file=await new Promise((resolve,reject)=>entry.file(resolve,reject));
+      return {file,path:entry.fullPath.replace(/^\//,'')};
+    }));
+    entries.push(...batch);opening(entries.length);
+  }
   return {entries,skipped};
 }
 // Adapt FPViz's {file,path} pairs to the FPX importer's file-like interface.

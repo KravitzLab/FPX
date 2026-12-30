@@ -224,8 +224,8 @@ function showReadProgress(info,mode='explore'){
  for(const id of ['load-status','landing-status'])$(id).hidden=true;
  for(const id of ['landing-read-progress','sidebar-read-progress']){
   const wrap=$(id),bar=wrap.querySelector('progress'),label=wrap.querySelector('span');wrap.hidden=false;bar.max=1;
-  if(Number.isFinite(info?.fraction)){bar.value=Math.max(0,Math.min(1,info.fraction));label.textContent=Math.round(bar.value*100)+'%';bar.setAttribute('aria-valuetext',info.phase+' '+Math.floor(info.done)+' of '+info.total);}
-  else{bar.removeAttribute('value');label.textContent=info?.found?info.found+' files found':'Scanning folder…';bar.setAttribute('aria-valuetext',label.textContent||'Finding recording files');}
+  if(Number.isFinite(info?.fraction)){bar.value=Math.max(0,Math.min(1,info.fraction));label.textContent=info.phase==='Opening'?'Opening '+info.done+'/'+info.total+' files':info.phase+' · '+Math.round(bar.value*100)+'%';bar.setAttribute('aria-valuetext',info.phase+' '+Math.floor(info.done)+' of '+info.total);}
+  else{bar.removeAttribute('value');label.textContent=info?.phase==='Scanning'?'Scanning… '+info.found+' files · '+info.folders+' folders':'Scanning folder…';bar.setAttribute('aria-valuetext',label.textContent||'Finding recording files');}
  }
 }
 function setRecording(r,mode='explore',keepBatch=false){
@@ -414,8 +414,14 @@ function bindDrop(id,mode){
    else loadStatus('No recording files or folder entries exposed by this drop.',true);
    return;
   }
-  showReadProgress(undefined,mode);
-  I.collectEntries(roots)
+  showReadProgress({phase:'Scanning',found:0,folders:0},mode);
+  let lastScanPaint=0,lastScanPhase='';
+  I.collectEntries(roots,info=>{
+   const now=Date.now();
+   if(token===loadEpoch&&(info.phase!==lastScanPhase||now-lastScanPaint>=100||info.phase==='Opening'&&info.done===info.total)){
+    lastScanPhase=info.phase;lastScanPaint=now;showReadProgress(info,mode);
+   }
+  })
     .then(({entries,skipped})=>{
      if(token!==loadEpoch)return;
      if(entries.length)load(I.folderFiles(entries),mode);
