@@ -588,7 +588,7 @@ function chart(id,series,opt={}){
  function limits(arr){let min=Infinity,max=-Infinity;for(const a of arr)for(let i=bound(a.x,lo),end=bound(a.x,hi,true);i<end;i++)if(Number.isFinite(a.y[i])){min=Math.min(min,a.y[i]);max=Math.max(max,a.y[i]);}
   if(!Number.isFinite(min))return null;if(opt.zeroLine){min=Math.min(min,0);max=Math.max(max,0)}const pad=(max-min||Math.max(Math.abs(max)*.01,1e-9))*(split?.025:.08);return [min-pad,max+pad];}
  const bounds=opt.yBounds??limits(primary.length?primary:aux),rawBounds=dual?limits(aux):bounds;if(!bounds||!rawBounds||right<=left){delete c._plot;return;}
- const yAxis=opt.yAxis??C.niceAxis(...bounds,split?2:Math.max(3,Math.min(6,Math.floor((bottom-top)/29))),!split);
+ const yAxis=opt.yAxis??C.niceAxis(...bounds,split?2:Math.max(3,Math.min(6,Math.floor((bottom-top)/29))),opt.expandY??!split);
  const rawAxis=dual?C.niceAxis(...rawBounds,split?2:3,!split):yAxis;
  const xUnit=opt.xUnit??1,xAxis=C.niceAxis(lo/xUnit,hi/xUnit,opt.xTicks??Math.max(3,Math.min(6,Math.floor((right-left)/80))));
  const lim=[yAxis.lo,yAxis.hi],rawLim=[rawAxis.lo,rawAxis.hi];
@@ -689,17 +689,17 @@ function getProcessedView(){return viewRange(currentRec()?.t.at(-1)||0,$('time-s
 function getRawView(){return getProcessedView();}
 function setRawView(start,span){setProcessedView(start,span);}
 function setProcessedView(start,span){pausePlayback();setWindowValue($('window'),span);const v=viewRange(currentRec()?.t.at(-1)||0,start,$('window').value),slider=$('time-slider');slider.max=Math.max(0,v.total-v.span);slider.value=v.lo;renderTraces();}
-function renderTraces(){
+function renderTraces(skipRaw=false){
  const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id),v=getProcessedView(),{lo,hi,span:win,total:maxT}=v,slider=$('time-slider');
  slider.max=Math.max(0,maxT-win);slider.value=lo;slider.disabled=!r||win>=maxT;$('play').disabled=slider.disabled;$('window').disabled=!r;$('trace-chart').tabIndex=r?0:-1;$('trace-chart').setAttribute('aria-disabled',String(!r));if($('play').disabled&&playing)pausePlayback();$('time-label').textContent=r?duration(lo)+' – '+duration(hi):'';
  const cachedIds=new Set([...cache.values()].filter(a=>a.recordId===r?.id&&!a.error).map(a=>a.workflowId));const legend=r?workflows.filter(w=>cachedIds.has(w.id)||valid.some(a=>a.workflowId===w.id)):[];
- renderRaw();
+ if(!skipRaw)renderRaw();
  const kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
  renderLegend(legend);const visible=visibleRuns(valid);
  const units=new Set(visible.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,alpha:workflowTraceAlpha,peaks:a.metrics.peaks.indices}));
- chart('trace-chart',processed,{lo,hi,...fixedTraceScale(processed),markers,showPeaks:true,rightPadding:traceRightPadding(),yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
- $('trace-chart').title='Drag a box to zoom in time. Swipe or scroll to pan. Double-click to show the full recording. Fixed Y scale from the full recording (0.1st–99.9th percentiles, with padding); extreme values may be clipped visually only.'+(mixed?' Mixed workflow units are standardized for display only.':'')+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
+ chart('trace-chart',processed,{lo,hi,...(win<maxT?{expandY:false}:fixedTraceScale(processed)),markers,showPeaks:true,rightPadding:traceRightPadding(),yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
+ $('trace-chart').title='Drag a box to zoom in time. Swipe or scroll to pan. Double-click to show the full recording. Y axis auto-scales to all visible traces when zoomed or panned. Full recording uses the 0.1st–99.9th percentiles with padding; extreme values may be clipped visually only.'+(mixed?' Mixed workflow units are standardized for display only.':'')+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
 }
 function renderEventPeak(list,kind){
  const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).filter(({run})=>run?.metrics.event[kind]?.trials?.length).map(({w,run})=>({w,units:'Z',summary:run.metrics.event[kind].stability??C.eventStability(run.metrics.event[kind].trials)}));
@@ -817,9 +817,11 @@ function plotKey(e,mode){
  e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?v.total-v.span:v.lo+(e.key==='ArrowLeft'?-1:1)*v.span*(e.shiftKey?1:.1);panView(mode,next);
 }
 rawCanvas.onkeydown=e=>plotKey(e,'raw');processedCanvas.onkeydown=e=>plotKey(e,'processed');
+// Shifted logarithmic coordinate preserves 0 while expanding sub-1 SD.
+const thresholdX=t=>Math.log1p(t/.1),thresholdFromX=x=>.1*Math.expm1(x);
 function setPeakThreshold(value){
  if(!Number.isFinite(value))return;
- peakThreshold=Math.max(0,Math.min(10,Math.round(value*4)/4));$('threshold-selection').textContent=peakThreshold+' SD';$('threshold-chart').setAttribute('aria-valuenow',String(peakThreshold));
+ peakThreshold=C.transientThresholds.reduce((best,t)=>Math.abs(t-value)<Math.abs(best-value)?t:best,0);$('threshold-selection').textContent=peakThreshold+' SD';$('threshold-chart').setAttribute('aria-valuenow',String(peakThreshold));
 }
 function refreshTransientResults(){
  if(!runCfg)return;
@@ -827,7 +829,7 @@ function refreshTransientResults(){
  results=peakThreshold===defaultPeakThreshold?baseResults.slice():baseResults.map(row=>{
   if(row.error||!row.metrics)return row;
   const rec=runRecords.find(r=>r.id===row.recordId);
-  return {...row,metrics:{...row.metrics,peaks:{...C.transientMetrics(rec,row.out.y,peakThreshold,exclude),sweep:row.metrics.peaks.sweep}}};
+  return {...row,metrics:{...row.metrics,peaks:{...C.transientMetrics(rec,row.out.y,peakThreshold,exclude,false,row.out.transientPrepared??(row.out.transientPrepared=C.prepareTransientMetrics(rec,row.out.y,exclude))),sweep:row.metrics.peaks.sweep}}};
  });
  runCfg={...runCfg,prominence:peakThreshold};
 }
@@ -849,11 +851,11 @@ function renderSpontaneous(list){
  const valid=rows.filter(r=>r.p.sweep?.some(v=>Number.isFinite(v.rate)));
  $('threshold-chart').setAttribute('aria-disabled',String(!valid.length));$('threshold-chart').tabIndex=valid.length?0:-1;
  const rowHeight=Math.max(220,130+rows.length*14);document.querySelector('.transient-row').style.setProperty('--transient-height',rowHeight+'px');
- const lo=0,hi=10;
- const thresholdSeries=valid.map(({w,p})=>({x:p.sweep.map(v=>v.threshold),y:p.sweep.map(v=>v.rate??NaN),color:w.color,width:1.6,alpha:.85}));
- const rateMax=Math.max(1,...valid.flatMap(({p})=>p.sweep.filter(v=>v.threshold>=lo&&v.threshold<=hi&&Number.isFinite(v.rate)).map(v=>v.rate)));
- chart('threshold-chart',thresholdSeries,{lo,hi,yBounds:[0,rateMax*1.08],leftPadding:45,yLabel:'Peaks/min',xLabel:'Prominence threshold (SD)',xValues:[0,2,4,6,8,10],empty:'No valid peak rates',overlay:({ctx,X,Y,top,bottom,color})=>{
-  const x=X(peakThreshold);ctx.strokeStyle=color('--accent2');ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
+ const lo=0,hi=thresholdX(10);
+ const thresholdSeries=valid.map(({w,p})=>({x:p.sweep.map(v=>thresholdX(v.threshold)),y:p.sweep.map(v=>v.rate??NaN),color:w.color,width:1.6,alpha:.85}));
+ const rateMax=Math.max(1,...valid.flatMap(({p})=>p.sweep.filter(v=>Number.isFinite(v.rate)).map(v=>v.rate)));
+ chart('threshold-chart',thresholdSeries,{lo,hi,yBounds:[0,rateMax*1.08],leftPadding:45,yLabel:'Peaks/min',xLabel:'Prominence (SD · log-like)',categories:[0,.1,.25,.5,1,2,5,10].map(t=>({x:thresholdX(t),label:String(t)})),empty:'No valid peak rates',overlay:({ctx,X,Y,top,bottom,color})=>{
+  const x=X(thresholdX(peakThreshold));ctx.strokeStyle=color('--accent2');ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
   ctx.fillStyle=color('--accent2');ctx.beginPath();ctx.moveTo(x-6,top);ctx.lineTo(x+6,top);ctx.lineTo(x,top+9);ctx.closePath();ctx.fill();
   for(const {w,p} of valid){if(!Number.isFinite(p.rate))continue;ctx.fillStyle=w.color;ctx.strokeStyle=color('--bg');ctx.lineWidth=1;ctx.beginPath();ctx.arc(x,Y(p.rate),3.5,0,Math.PI*2);ctx.fill();ctx.stroke();}
  }});
@@ -884,11 +886,30 @@ function renderSpontaneous(list){
 }
 function updatePeakThreshold(){
  peakThresholdFrame=0;if(!runCfg||runCfg.prominence===peakThreshold)return;
- refreshTransientResults();renderTraces();renderRecordingMetrics();renderSpontaneous(visibleRuns(ok().filter(a=>a.recordId===currentRec()?.id)));
+ refreshTransientResults();renderTraces(true);renderRecordingMetrics();renderSpontaneous(visibleRuns(ok().filter(a=>a.recordId===currentRec()?.id)));
 }
-function choosePeakThreshold(value){setPeakThreshold(value);if(!peakThresholdFrame)peakThresholdFrame=requestAnimationFrame(updatePeakThreshold);}
-$('threshold-chart').onclick=e=>{const c=$('threshold-chart'),p=c._plot;if(!p||c.getAttribute('aria-disabled')==='true')return;const x=e.clientX-c.getBoundingClientRect().left;if(x>=p.left&&x<=p.right)choosePeakThreshold(p.lo+(x-p.left)/(p.right-p.left)*(p.hi-p.lo));};
-$('threshold-chart').onkeydown=e=>{if($('threshold-chart').getAttribute('aria-disabled')==='true'||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return;e.preventDefault();choosePeakThreshold(e.key==='Home'?0:e.key==='End'?10:peakThreshold+(['ArrowLeft','ArrowDown'].includes(e.key)?-.25:.25));};
+function choosePeakThreshold(value){setPeakThreshold(value);if(runCfg?.prominence!==peakThreshold&&!peakThresholdFrame)peakThresholdFrame=requestAnimationFrame(updatePeakThreshold);}
+const thresholdCanvas=$('threshold-chart');let thresholdPointer=null;
+function thresholdAtPointer(e,clamp=false){
+ const p=thresholdCanvas._plot;if(!p||thresholdCanvas.getAttribute('aria-disabled')==='true')return null;
+ const x=e.clientX-thresholdCanvas.getBoundingClientRect().left;
+ if(!clamp&&(x<p.left||x>p.right))return null;
+ return thresholdFromX(p.lo+Math.max(0,Math.min(1,(x-p.left)/(p.right-p.left)))*(p.hi-p.lo));
+}
+thresholdCanvas.onpointerdown=e=>{
+ if(!e.isPrimary||e.button!==0)return;
+ const v=thresholdAtPointer(e);if(v===null)return;
+ e.preventDefault();thresholdPointer=e.pointerId;thresholdCanvas.setPointerCapture(e.pointerId);thresholdCanvas.focus({preventScroll:true});thresholdCanvas.classList.add('dragging');choosePeakThreshold(v);
+};
+thresholdCanvas.onpointermove=e=>{if(thresholdPointer!==e.pointerId)return;const v=thresholdAtPointer(e,true);if(v!==null)choosePeakThreshold(v);};
+function endThresholdDrag(e,commit){if(thresholdPointer!==e.pointerId)return;
+ if(commit){const v=thresholdAtPointer(e,true);if(v!==null)choosePeakThreshold(v);}
+ thresholdPointer=null;thresholdCanvas.classList.remove('dragging');if(thresholdCanvas.hasPointerCapture(e.pointerId))thresholdCanvas.releasePointerCapture(e.pointerId);
+}
+thresholdCanvas.onpointerup=e=>endThresholdDrag(e,true);
+thresholdCanvas.onpointercancel=e=>endThresholdDrag(e,false);
+thresholdCanvas.onlostpointercapture=e=>endThresholdDrag(e,false);
+thresholdCanvas.onkeydown=e=>{if(thresholdCanvas.getAttribute('aria-disabled')==='true'||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return;e.preventDefault();const grid=C.transientThresholds,i=grid.indexOf(peakThreshold),next=e.key==='Home'?0:e.key==='End'?grid.length-1:i+(['ArrowLeft','ArrowDown'].includes(e.key)?-1:1);choosePeakThreshold(grid[Math.max(0,Math.min(grid.length-1,next))]);};
 function renderPlots(){if(entryMode==='rate'){renderRate();return;}renderTraces();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
  const list=visibleRuns(valid),kind=$('event-type').value,ev=curves(list,'event',kind);chart('event-chart',ev,{event:true,yLabel:'Mean (Z)',xLabel:'Time (s)',empty:'No aligned events with valid baselines'});renderRecordingMetrics();renderSpontaneous(list);renderEventPeak(list,kind);renderEventAUC(list,kind);
  const pre=runCfg?.pre??3,post=runCfg?.post??5,skipped=list.reduce((n,r)=>n+(r.metrics.event[kind]?.excludedBaseline??0),0);$('event-note').textContent=skipped?skipped+' trial'+(skipped===1?'':'s')+' excluded across visible workflows (invalid pre-event SD).':'';const norm=' Each trial is Z-scored using its own '+pre+' s pre-event baseline.';$('event-chart').title='Mean event-aligned response.'+norm;$('evoked-peak-chart').title='Mean trial peak, 0–'+post+' s after event. First and last five valid events; absolute Δ shown when percentage is unreliable.'+norm;$('evoked-auc-chart').title='Signed area from event onset to '+post+' s. Dots: individual trials; horizontal bar: mean.'+norm;
