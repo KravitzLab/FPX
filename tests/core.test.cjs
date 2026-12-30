@@ -115,9 +115,27 @@ console.log('Core, import, sample and pipeline tests passed.');
 (async()=>{
  const file={name:'test.csv',text:async()=>csv};
  const one=await I.importSingle([file]);assert.equal(one.record.name,'test.csv');
- await assert.rejects(I.importSingle([file,file]),/one recording file/);
+ await assert.rejects(I.importSingle([file,file]),/Multiple recordings/);
+ const multi=await I.importFiles([file,{...file,name:'second.csv'}]);assert.equal(multi.records.length,2);assert.deepEqual(multi.records.map(r=>r.name),['test.csv','second.csv']);
  await assert.rejects(I.importSingle([{name:'bad.csv',text:async()=> 'bad'}]),/detect|valid/);
- console.log('Single recording import checks passed.');
+ // Two RWD sessions with the same filenames must keep their events separate.
+ const aligned='TimeStamp,Events,CH1-410,CH1-470\n'+Array.from({length:300},(_,i)=>[i*100,i===50?'Input1*2*0':i===51?'Input1*2*1':'',80+i/100,100+Math.sin(i/10)].join(',')).join('\n');
+ const mk=(name,relative,text)=>({name,webkitRelativePath:relative,text:async()=>text});
+ const recording=await I.importFiles([
+ mk('Fluorescence.csv','A/session/Fluorescence.csv',aligned),
+ mk('Events.csv','A/session/Events.csv','TimeStamp,Name,State\n10025,Input1,0\n10125,Input1,1'),
+ mk('Fluorescence_copy.csv','A/session/Fluorescence_copy.csv',aligned),
+ mk('Fluorescence.csv','B/session/Fluorescence.csv',aligned),
+ mk('Events.csv','B/session/Events.csv','TimeStamp,Name,State\n20050,Input1,0\n20550,Input1,1'),
+ mk('Fluorescence.csv','C/session/Fluorescence.csv',aligned),
+ mk('Events.csv','C/session/Events.csv','invalid')
+ ]);
+ assert.equal(recording.records.length,2);assert.equal(recording.errors.length,1);
+ assert.equal(recording.records[0].eventSource,'Events.csv');assert(Math.abs(recording.records[0].events.pulse100[0]-10.025)<1e-9);
+ assert(Math.abs(recording.records[1].events.pulse500[0]-20.05)<1e-9);assert(!recording.records[1].events.pulse100);
+ const fallback=await I.importSingle([mk('Fluorescence.csv','D/session/Fluorescence.csv',aligned)]);
+ assert.equal(fallback.record.eventSource,'Fluorescence columns');assert.equal(fallback.record.events.pulse100[0],5);
+ console.log('Single and batch recording import, RWD companion isolation, fallback and partial-failure checks passed.');
 })().catch(e=>{console.error(e);process.exitCode=1});
 
 // Mean transient half-height kinetics: asymmetric, interpolated, and missing crossings.
@@ -171,7 +189,7 @@ console.log('Automatic recording time unit inference passed.');
 }
 console.log('Random synthetic configuration and exact seed reproducibility passed.');
 
-assert.equal(C.preset('FPViz legacy').name,'FPViz original');
+assert.equal(C.preset('FPViz legacy').name,'FPViz');
 assert.deepEqual(C.preset('FPViz legacy'),C.preset('FPViz original'));
 
 // Rounded graph ticks preserve the exact time window and contain all y data.
