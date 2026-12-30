@@ -578,7 +578,7 @@ const traceRightPadding=()=>parseFloat(getComputedStyle(document.documentElement
 // One thin row per visible workflow, above (not over) the signal.
 const peakRasterHeight=n=>n?6*n+7:0;
 function chart(id,series,opt={}){
- const c=$(id),rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(180,rect.width),h=Math.max(100,rect.height);
+ const c=$(id),rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(180,rect.width),h=Math.max(90,rect.height);
  c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
  const css=getComputedStyle(document.documentElement),color=k=>css.getPropertyValue(k).trim();
  ctx.fillStyle=color('--bg');ctx.fillRect(0,0,w,h);ctx.font='10px system-ui';ctx.fillStyle=color('--muted');
@@ -587,11 +587,11 @@ function chart(id,series,opt={}){
  const lo=opt.lo??Math.min(...s.map(a=>a.x[0])),hi=opt.hi??Math.max(...s.map(a=>a.x.at(-1)));
  const primary=s.filter(a=>!a.aux),aux=s.filter(a=>a.aux),dual=primary.length>0&&aux.length>0,split=dual&&opt.splitChannels;
  const raster=opt.showPeaks?peakRasterHeight(primary.length):0;
- const left=opt.leftPadding??58,right=w-(opt.rightPadding??(dual?43:14)),top=8+raster,bottom=h-32;
+ const left=opt.leftPadding??58,right=w-(opt.rightPadding??(dual?43:14)),top=8+raster,bottom=h-(h<125?27:32);
  function limits(arr){let min=Infinity,max=-Infinity;for(const a of arr)for(let i=bound(a.x,lo),end=bound(a.x,hi,true);i<end;i++)if(Number.isFinite(a.y[i])){min=Math.min(min,a.y[i]);max=Math.max(max,a.y[i]);}
   if(!Number.isFinite(min))return null;if(opt.zeroLine){min=Math.min(min,0);max=Math.max(max,0)}const pad=(max-min||Math.max(Math.abs(max)*.01,1e-9))*(split?.025:.08);return [min-pad,max+pad];}
  const bounds=opt.yBounds??limits(primary.length?primary:aux),rawBounds=dual?limits(aux):bounds;if(!bounds||!rawBounds||right<=left){delete c._plot;return;}
- const yAxis=opt.yAxis??C.niceAxis(...bounds,split?2:Math.max(3,Math.min(6,Math.floor((bottom-top)/29))),opt.expandY??!split);
+ const yAxis=opt.yAxis??C.niceAxis(...bounds,split?2:Math.max(2,Math.min(6,Math.floor((bottom-top)/29))),opt.expandY??!split);
  const rawAxis=dual?C.niceAxis(...rawBounds,split?2:3,!split):yAxis;
  const xUnit=opt.xUnit??1,xAxis=C.niceAxis(lo/xUnit,hi/xUnit,opt.xTicks??Math.max(3,Math.min(6,Math.floor((right-left)/80))));
  const lim=[yAxis.lo,yAxis.hi],rawLim=[rawAxis.lo,rawAxis.hi];
@@ -899,7 +899,7 @@ function renderSpontaneous(list){
  const rows=runWorkflows.flatMap(w=>list.filter(r=>r.workflowId===w.id).map(r=>({w,p:r.metrics.peaks})));
  const valid=rows.filter(r=>r.p.sweep?.some(v=>Number.isFinite(v.rate)));
  $('threshold-chart').setAttribute('aria-disabled',String(!valid.length));$('threshold-chart').tabIndex=valid.length?0:-1;
- const rowHeight=Math.max(220,130+rows.length*14);document.querySelector('.transient-row').style.setProperty('--transient-height',rowHeight+'px');
+ const rowHeight=Math.max(220,130+rows.length*14);const transientRow=document.querySelector('.transient-row');transientRow.style.setProperty('--transient-height',rowHeight+'px');transientRow.style.setProperty('--kinetic-rows',String(rows.length));
  const lo=0,hi=thresholdX(10);
  const thresholdSeries=valid.map(({w,p})=>({x:p.sweep.map(v=>thresholdX(v.threshold)),y:p.sweep.map(v=>v.rate??NaN),color:w.color,width:1.6,alpha:.85}));
  const rateMax=Math.max(1,...valid.flatMap(({p})=>p.sweep.filter(v=>Number.isFinite(v.rate)).map(v=>v.rate)));
@@ -912,10 +912,10 @@ function renderSpontaneous(list){
  chart('peak-chart',series,{lo:-1,hi:2,yAxis:axis,yBounds:[axis.lo,axis.hi],event:true,yLabel:'Mean (SD)',xLabel:'Time from peak (s)',xValues:[-1,0,1,2],empty:'No detected transients',overlay:({ctx,X,left,right,top,bottom,color})=>{
   const kinetics=rows.filter(({p})=>Number.isFinite(p.peakTime)&&(Number.isFinite(p.rise)||Number.isFinite(p.fall)));
   const slot=Math.min(14,(bottom-top)*.39/Math.max(1,kinetics.length));
-  ctx.font='10px system-ui';ctx.textBaseline='middle';
+  const barHalf=Math.min(4,Math.max(1.5,slot*.36));ctx.font=Math.min(10,Math.max(7,slot-.5))+'px system-ui';ctx.textBaseline='middle';
   kinetics.forEach(({w,p},i)=>{
    const y=top+slot*(i+.5),x=X(p.peakTime),a=Number.isFinite(p.rise)?X(p.peakTime-p.rise):x,b=Number.isFinite(p.fall)?X(p.peakTime+p.fall):x;
-   ctx.fillStyle=w.color;ctx.globalAlpha=.55;ctx.fillRect(Math.min(a,x),y-4,Math.max(0,x-a),8);ctx.globalAlpha=.27;ctx.fillRect(x,y-4,Math.max(0,b-x),8);ctx.globalAlpha=.92;ctx.fillRect(x-.65,y-4,1.3,8);
+   ctx.fillStyle=w.color;ctx.globalAlpha=.55;ctx.fillRect(Math.min(a,x),y-barHalf,Math.max(0,x-a),barHalf*2);ctx.globalAlpha=.27;ctx.fillRect(x,y-barHalf,Math.max(0,b-x),barHalf*2);ctx.globalAlpha=.92;ctx.fillRect(x-.65,y-barHalf,1.3,barHalf*2);
    ctx.globalAlpha=1;ctx.fillStyle=w.color;ctx.textAlign='left';let label=briefName(w);const room=Math.max(0,a-left-8);while(label.length>2&&ctx.measureText(label).width>room)label=label.endsWith('…')?label.slice(0,-2)+'…':label.slice(0,-1)+'…';if(ctx.measureText(label).width<=room)ctx.fillText(label,left+2,y);else{label=briefName(w);const roomRight=right-b-5;while(label.length>2&&ctx.measureText(label).width>roomRight)label=label.endsWith('…')?label.slice(0,-2)+'…':label.slice(0,-1)+'…';if(ctx.measureText(label).width<=roomRight)ctx.fillText(label,b+4,y);}
   });
  }});
@@ -976,5 +976,5 @@ $('settings-close').onclick=()=>$('settings-drawer').close();
 $('settings-drawer').onclick=e=>{if(e.target===$('settings-drawer')&&(e.clientX>$('settings-drawer').getBoundingClientRect().right))$('settings-drawer').close()};
 $('theme-light-switch').onchange=e=>{const mode=e.target.checked?'light':'dark';document.documentElement.dataset.theme=mode;try{localStorage.setItem('fpx-theme',mode)}catch{}themeUI();renderPlots()};
 const appHeader=document.querySelector('.app-header');const sizeHeader=()=>document.documentElement.style.setProperty('--header-height',appHeader.getBoundingClientRect().height+'px');sizeHeader();new ResizeObserver(sizeHeader).observe(appHeader);
-let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview,.rate-panel,.correlation-view'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
+let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview,.rate-panel,.correlation-view,.transient-row,.evoked-row'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
 
