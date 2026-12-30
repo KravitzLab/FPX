@@ -622,7 +622,11 @@ html[data-theme=light]{--slider-track:#b4b8be;--slider-thumb:#747980;--slider-ou
 .workspace aside #workflow-editor{margin-top:16px}
 .workflow-designer-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
 .workflow-designer-heading h2{margin:0}
-.workflow-designer-heading a{color:var(--muted);font-size:11px;white-space:nowrap}
+.workspace aside .workflow-chip .workflow-paper{flex:0 0 49px;text-align:left;white-space:nowrap;font-size:11px;color:var(--muted);text-decoration:none;border-radius:2px}
+.workspace aside .workflow-chip a.workflow-paper:hover,.workspace aside .workflow-chip a.workflow-paper:focus-visible{color:var(--accent2);text-decoration:underline}
+.workspace aside .workflow-chip a.workflow-paper:focus-visible{outline:1px solid var(--accent2);outline-offset:2px}
+.workspace aside .workflow-chip .workflow-status{flex:0 0 54px;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:2px;min-width:0}
+@media(max-width:720px){.workspace aside .workflow-chip .workflow-paper{flex-basis:45px}.workspace aside .workflow-chip .workflow-status{flex-basis:39px}}
 .workflow-synthetic-only{font-size:10px;color:var(--muted);white-space:nowrap;margin-left:auto}
 
 
