@@ -211,22 +211,25 @@ function download(name,data,type='text/plain'){const a=document.createElement('a
 $('export-workflow').onclick=()=>download('FPX-workflows.json',JSON.stringify({format:'FPX',version:C.VERSION,workflows},null,2),'application/json');
 $('import-workflow').onclick=()=>$('workflow-file').click();$('workflow-file').onchange=async()=>{try{const x=JSON.parse(await $('workflow-file').files[0].text()),arr=Array.isArray(x)?x:x.workflows||[x];if(!arr.length||arr.length>32)throw Error('Import 1–32 workflows');const imported=migrateWorkflows(arr,'Imported').map((w,i)=>({name:canonicalWorkflowName(w.name).slice(0,60),steps:C.editorSteps(w.steps),id:uid(),selected:w.selected!==false,color:colorValue(w.color,palette[(workflows.length+i)%palette.length])}));workflows.push(...imported);active=imported[0].id;renderWorkflows();changed();status('Imported '+imported.length+' workflows.','ok');}catch(e){status('Workflow import: '+e.message,'error')}finally{$('workflow-file').value='';}};
 const sampleCount=10;
-let entryMode='explore',fileMode='explore',syntheticMode='explore',rateResult=null;
+let entryMode='explore',fileMode='explore',syntheticMode='explore';
+let batchRecords=[],batchIndex=0,batchRates=new Map(),batchErrors=[],ratingIndex=-1;
 let loadEpoch=0,nextSample=1+Math.floor(Math.random()*sampleCount);
 const sampleCache=new Map();
 function loadStatus(message='',error=false){for(const id of ['load-status','landing-status']){const el=$(id);el.textContent=message;el.hidden=!message;el.style.color=error?'var(--danger)':'';}}
-function setRecording(r,mode='explore'){
- entryMode=r?mode:'explore';rateResult=null;
- if(r){r={...r,id:uid(),selected:true};records=[r]}else records=[];
+function setRecording(r,mode='explore',keepBatch=false){
+ if(!keepBatch){batchRecords=r?[{...r,id:uid(),selected:true}]:[];batchIndex=0;batchRates=new Map();batchErrors=[];ratingIndex=-1;}
+ entryMode=r?mode:'explore';
+ if(r){r=batchRecords[batchIndex]||{...r,id:uid(),selected:true};records=[r]}else records=[];
  pausePlayback();$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
  renderRecords();syncWorkflowVisibility();renderPlots();syncMetricExports();validate();
- if(r&&entryMode==='rate'){$('rate-result-heading').focus({preventScroll:true});startRating(r);}else queueComparison();
+ if(r&&entryMode==='rate'){$('rate-result-heading').focus({preventScroll:true});rateNext();}else queueComparison();
 }
 function renderRate(){
+ renderBatchList();
  const r=currentRec();if(!r||entryMode!=='rate')return;
  $('rate-name').textContent=r.name;
  $('rate-meta').textContent=duration(r.t.at(-1)-r.t[0])+' · '+fmt(r.rate,1)+' Hz';
- const q=rateResult?.qc,button=$('rate-score-button'),error=rateResult?.error||q?.reason||'';
+ const rateResult=batchRates.get(r.id),q=rateResult?.qc,button=$('rate-score-button'),error=rateResult?.error||q?.reason||'';
  button.className='qc-score qc-score-large '+qcClass(q);button.innerHTML=qcShield(q,!rateResult);button.disabled=!q;
  button.dataset.review=q?.review?.flags?.length?'1':'0';button.title=q?'FPViz QC for the whole recording · click for breakdown':'FPViz QC pending';
  button.setAttribute('aria-label',q?'FPViz QC: '+fmt(q.value,0)+' out of 100':rateResult?'FPViz QC unavailable':'Calculating FPViz QC');
@@ -237,18 +240,55 @@ function renderRate(){
  $('rate-preview-title').textContent=r.t.at(-1)-r.t[0]<300?'Processed recording · full trace':'Processed recording · first 5 min';
  chart('rate-chart',preview?[{x:preview.t,y:preview.y,color:'#38ad86',width:1.15}]:[],{lo:preview?.t?.[0]??0,hi:preview?Math.max(preview.t[0]+1,preview.t.at(-1)):300,yLabel:preview?.units??'Z',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:rateResult?'Processed trace unavailable':'Processing your recording…'});
 }
+function renderBatchNavigation(){
+ const many=batchRecords.length>1;
+ for(const prefix of ['rate','explore']){
+  const nav=$(prefix+'-batch-nav');nav.hidden=!many;
+  $(prefix+'-batch-count').textContent=(batchIndex+1)+' / '+batchRecords.length+' recordings';
+  $(prefix+'-batch-prev').disabled=batchIndex<=0;
+  $(prefix+'-batch-next').disabled=batchIndex>=batchRecords.length-1;
+ }
+}
+function selectBatch(index){
+ if(index<0||index>=batchRecords.length||index===batchIndex)return;
+ batchIndex=index;
+ if(entryMode==='rate'){records=[batchRecords[index]];renderRecords();renderRate();}
+ else setRecording(batchRecords[index],'explore',true);
+}
+for(const prefix of ['rate','explore']){
+ $(prefix+'-batch-prev').onclick=()=>selectBatch(batchIndex-1);
+ $(prefix+'-batch-next').onclick=()=>selectBatch(batchIndex+1);
+}
+function renderBatchList(){
+ const many=batchRecords.length>1,wrap=$('rate-batch'),list=$('rate-batch-list');
+ wrap.hidden=!many;
+ $('rate-import-status').hidden=!batchErrors.length;
+ $('rate-import-status').textContent=batchErrors.length?'Skipped '+batchErrors.length+' unreadable or non-recording file(s).':'';
+ if(!many)return;
+ $('rate-batch-summary').textContent=batchRates.size+' of '+batchRecords.length+' rated';
+ list.innerHTML=batchRecords.map((rec,i)=>{
+  const result=batchRates.get(rec.id),q=result?.qc,sub=result?.error?'QC unavailable':q?.reason?'QC unavailable':result?'Rated':i===ratingIndex?'Rating…':'Waiting';
+  return '<button type="button" class="batch-rate-row'+(i===batchIndex?' selected':'')+'" data-rate-index="'+i+'" aria-pressed="'+(i===batchIndex)+'"><span class="batch-rate-name"><strong>'+esc(rec.name)+'</strong><small>'+esc(sub)+'</small></span><span class="qc-score '+qcClass(q)+'">'+qcShield(q,!result)+'</span></button>';
+ }).join('');
+ for(const button of list.querySelectorAll('[data-rate-index]'))button.onclick=()=>selectBatch(+button.dataset.rateIndex);
+}
+function rateNext(){
+ if(entryMode!=='rate')return;
+ const index=batchRecords.findIndex(rec=>!batchRates.has(rec.id));
+ if(index<0){ratingIndex=-1;renderRate();const failed=[...batchRates.values()].filter(r=>r.error||r.qc?.reason).length;status('Rated '+batchRecords.length+' recording'+(batchRecords.length===1?'':'s')+(failed?' · '+failed+' QC unavailable':''),failed?'warn':'ok');return;}
+ ratingIndex=index;renderRate();startRating(batchRecords[index]);
+}
 function startRating(rec){
- const started=performance.now();busy=true;status('Rating trace…','updating','Processing with standard FPViz settings.');
- const fail=message=>{stopPending();rateResult={error:message};renderRate();status('QC unavailable','error',message);};
+ const started=performance.now();busy=true;status('Rating '+(ratingIndex+1)+' of '+batchRecords.length+'…','updating','Processing with standard FPViz settings.');
+ const settle=(result)=>{stopPending();batchRates.set(rec.id,result);if(!result.error)FPXAnalytics.analyzed(rec);renderRate();if(batchRecords.length>1)rateNext();else if(result.error)status('QC unavailable','error',result.error);else{const elapsed=Math.round(performance.now()-started);status('Updated · '+(elapsed<1000?elapsed+' ms':(elapsed/1000).toFixed(2)+' s'),result.qc?.reason?'warn':'ok');}};
+ const fail=message=>settle({error:message});
  try{
   const current=new Worker('assets/worker.js?v='+C.VERSION);worker=current;
   current.onmessage=({data})=>{
-   if(worker!==current||entryMode!=='rate'||currentRec()?.id!==rec.id)return;
+   if(worker!==current||entryMode!=='rate')return;
    if(data.type==='progress'){setProcessingProgress(data.doneUnits,data.totalUnits);return;}
-   if(data.type==='rated'){
-    stopPending();rateResult=data;renderRate();FPXAnalytics.analyzed(rec);
-    const elapsed=Math.round(performance.now()-started);status('Updated · '+(elapsed<1000?elapsed+' ms':(elapsed/1000).toFixed(2)+' s'),data.qc?.reason?'warn':'ok');
-   }else if(data.type==='rating-error')fail(data.error);
+   if(data.type==='rated')settle(data);
+   else if(data.type==='rating-error')fail(data.error);
   };
   current.onerror=e=>{if(worker===current)fail(e.message||'Worker failed');};
   current.postMessage({mode:'rate',record:rec});
@@ -285,12 +325,12 @@ $('repeat-recording').onclick=()=>{const r=currentRec();if(r?.source==='KravitzL
 function renderRecords(){
  const r=currentRec(),el=$('recording-info');el.hidden=!r;document.body.classList.toggle('awaiting-recording',!r);document.body.classList.toggle('rating-recording',!!r&&entryMode==='rate');$('landing').hidden=!!r;$('rate-panel').hidden=!r||entryMode!=='rate';$('back-start').hidden=!r;$('change-recording').hidden=!r;showLoadControls(!r);const repeat=$('repeat-recording');repeat.hidden=!r||!['KravitzLab example','synthetic'].includes(r.source);repeat.title=repeat.ariaLabel=r?.source==='synthetic'?'Generate another synthetic recording':'Load next KravitzLab example';
  $('recording-name').textContent=r?.name||'';$('recording-meta').textContent=r?duration(r.source==='synthetic'?r.config.duration:r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz'+(r.timeUnit?' · '+r.timeUnit+' input':'')+' · '+Object.values(r.events).flat().length+' events'+(r.eventSource==='Events.csv'?' · Events.csv':''):'';
- el.title=r?.note||'';updateEventTypes();
+ el.title=r?.note||'';renderBatchNavigation();updateEventTypes();
 }
 
 const returnToStart=()=>{++loadEpoch;loadStatus();setRecording(null)};
 $('clear-recordings').onclick=returnToStart;$('back-start').onclick=returnToStart;
-$('rate-explore').onclick=()=>{const r=currentRec();if(r){++loadEpoch;setRecording(r,'explore')}};
+$('rate-explore').onclick=()=>{const r=currentRec();if(r){++loadEpoch;setRecording(r,'explore',true)}};
 function bindDrop(id,mode){
  const drop=$(id),browse=()=>{fileMode=mode;$('files').click();};
  drop.onclick=browse;drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();browse()}};
@@ -303,7 +343,10 @@ $('folder-files').onchange=()=>{load([...$('folder-files').files],fileMode);$('f
 for(const button of document.querySelectorAll('[data-folder-mode]'))button.onclick=()=>{fileMode=button.dataset.folderMode;$('folder-files').click();};
 async function load(files,mode='explore'){
  if(!files.length)return;const token=++loadEpoch;loadStatus('Reading…');
- try{const a=await I.importSingle(files);if(token!==loadEpoch)return;setRecording(a.record,mode);FPXAnalytics.imported(a.file||files[0],currentRec());loadStatus(a.errors.length?'Skipped '+a.errors.length+' non-recording file(s).':'');}
+ try{const a=await I.importFiles(files);if(token!==loadEpoch)return;if(!a.records.length)throw Error(a.errors[0]||'No valid recording found.');
+ batchRecords=a.records.map(r=>({...r,id:uid(),selected:true}));batchIndex=0;batchRates=new Map();batchErrors=a.errors;ratingIndex=-1;
+ batchRecords.forEach((r,i)=>FPXAnalytics.imported(a.recordFiles[i]||files[0],r));
+ setRecording(batchRecords[0],mode,true);loadStatus(a.errors.length?'Skipped '+a.errors.length+' unreadable or non-recording file(s).':'');}
  catch(e){if(token===loadEpoch)loadStatus(e.message,true)}
 }
 async function example(n){
