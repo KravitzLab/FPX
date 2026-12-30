@@ -803,7 +803,7 @@ html[data-theme=light] .entry-arrow,html[data-theme=light] .guide-arrow{backgrou
 /* Compact paired trace panels, with identical plot widths and a separate legend. */
 .analysis-dashboard{row-gap:15px}
 .analysis-dashboard .raw-overview{height:clamp(104px,13vh,136px)}
-.analysis-dashboard .processed-panel .chart-container.large{height:clamp(120px,15vh,154px)}
+.analysis-dashboard .processed-panel .chart-container.large{height:calc(clamp(120px,15vh,154px) + var(--peak-raster-height,0px))}
 .analysis-dashboard .raw-panel,.analysis-dashboard .processed-panel{margin-bottom:0;padding-bottom:0}
 #threshold-chart:not([aria-disabled="true"]){cursor:ew-resize;touch-action:none}
 #threshold-chart.dragging{cursor:grabbing}
