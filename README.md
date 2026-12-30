@@ -85,7 +85,7 @@ OLS = ordinary least squares; IRLS = iteratively reweighted least squares; IQR =
 ## What can you compare?
 
 - **Processed traces:** overlay workflows on the same time axis; scroll through the recording and find spontaneous peaks.
-- **Spontaneous activity:** peak rate, prominence, mean transient shape, rise and fall times. Adjust the prominence slider to explore detection sensitivity.
+- **Spontaneous activity:** peak rate, prominence, mean transient shape, rise and fall times. Click the peak-rate-versus-prominence curve (or enter a threshold from 0–10 SD) to compare detection sensitivity. Color-matched bars on the mean transient show the half-height rise and fall intervals; median individual peak prominences with interquartile ranges share the waveform’s vertical SD scale. The raw and processed views remain synchronized, with drag-to-zoom, swipe/scroll panning, and animated playback. The More metrics dialog retains the numerical table and exports.
 - **Evoked responses:** compare mean event-aligned traces, signed response AUC for individual events, and the first five versus last five valid responses. Trials are normalized using their own 3-second pre-event baseline for comparability.
 - **FPViz QC:** a shared 0–100 score from FPViz, calculated after each workflow. Click a score to see its components and advisory review flags.
 - **Synthetic ground truth:** tune recording noise, motion, bleaching and biological response size or decline to explore recovery of known signals. Ground-truth recovery metrics require a ΔF/F output.
