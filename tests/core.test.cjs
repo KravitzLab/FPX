@@ -306,7 +306,7 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  for(const id of ['window','raw-window-size']){const el=$(id);for(const value of ['all','5','10','15','30','60','300','900','1800'])el.append({value,dataset:{}});}
  $('window').value='60';$('raw-window-size').value='all';
  const rec={id:'r',t:[0,1800]},frames=[];let rawDraws=0,processedDraws=0;
- const ctx={currentRec:()=>rec,$,document:{createElement:()=>({dataset:{}})},pausePlayback(){},renderRaw(){rawDraws++;ctx.updateRawWindow()},renderTraces(){processedDraws++;ctx.updateRawWindow()},traceRightPadding:78,requestAnimationFrame:fn=>frames.push(fn),cancelAnimationFrame(){}};
+ const ctx={currentRec:()=>rec,$,document:{createElement:()=>({dataset:{}})},pausePlayback(){},renderRaw(){rawDraws++;ctx.updateRawWindow()},renderTraces(){processedDraws++;ctx.syncRawToProcessed();ctx.updateRawWindow()},traceRightPadding:78,requestAnimationFrame:fn=>frames.push(fn),cancelAnimationFrame(){}};
  vm.runInNewContext(code,ctx);assert.equal(ctx.getRawView().span,1800);assert.equal(ctx.getProcessedView().span,60);
  ctx.setRawView(500,300);assert.equal(ctx.getRawView().lo,500);assert.equal(ctx.getRawView().hi,800);assert.equal(ctx.getProcessedView().lo,0);
  ctx.setProcessedView(550,60);assert.equal(ctx.getProcessedView().lo,550);assert.equal(ctx.getRawView().lo,500);assert.equal($('raw-window').style.left,100*50/300+'%');assert.equal($('raw-window').style.width,'20%');
@@ -316,5 +316,12 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  assert.equal($('raw-zoom-box').hidden,true);assert.equal($('processed-zoom-box').hidden,true);
  ctx.setProcessedView(1790,60);assert.equal(ctx.getProcessedView().lo,1740);assert.equal($('raw-window').hidden,true);
  ctx.setProcessedView(0,'all');assert.equal(ctx.getProcessedView().span,1800);ctx.resetRawView();assert.equal(ctx.getRawView().span,1800);
- assert(rawDraws>0&&processedDraws>0);console.log('Independent raw and processed zoom, drag selection, overlap, and edge-clamping checks passed.');
+ ctx.setProcessedView(300,60);$('sync-zoom').checked=true;ctx.syncRawToProcessed();assert.equal(ctx.getRawView().lo,300);assert.equal(ctx.getRawView().span,60);assert.equal($('raw-window').hidden,true);
+ ctx.setRawView(600,300);assert.equal(ctx.getProcessedView().lo,600);assert.equal(ctx.getRawView().span,300);
+ ctx.setProcessedView(900,60);assert.equal(ctx.getRawView().lo,900);assert.equal(ctx.getRawView().span,60);
+ ctx.panView('raw',1000);assert.equal(ctx.getProcessedView().lo,1000);assert.equal(ctx.getRawView().lo,1000);
+ $('time-slider').value=1100;ctx.syncRawToProcessed();assert.equal(ctx.getRawView().lo,1100);
+ drag('raw-chart',158,458);assert.equal(ctx.getProcessedView().lo,1110);assert.equal(ctx.getProcessedView().span,30);assert.equal(ctx.getRawView().span,30);
+ $('sync-zoom').checked=false;ctx.setProcessedView(1500,60);assert.equal(ctx.getRawView().lo,1110);assert.equal(ctx.getRawView().span,30);
+ assert(rawDraws>0&&processedDraws>0);console.log('Independent and synchronized raw/processed zoom, drag selection, timeline panning, overlap, and edge-clamping checks passed.');
 }
