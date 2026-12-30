@@ -108,8 +108,8 @@ async function droppedFiles(transfer){
  return files;
 }
 async function importFiles(files,unit='auto'){
- const entries=[];for(const f of files){const path=filePath(f);if(/\.zip$/i.test(path))entries.push(...(await unzip(await f.arrayBuffer())).map(e=>({...e,name:path+'/'+e.name,sourceFile:f})));else if(isData(path))entries.push({name:path,text:await f.text(),sourceFile:f});}
- const records=[],errors=[],recordFiles=[];
+ const entries=[],errors=[];for(const f of files){const path=filePath(f);try{if(/\.zip$/i.test(path))entries.push(...(await unzip(await f.arrayBuffer())).map(e=>({...e,name:path+'/'+e.name,sourceFile:f})));else if(isData(path))entries.push({name:path,text:await f.text(),sourceFile:f});}catch(e){errors.push(path+': '+e.message);}}
+ const records=[],recordFiles=[];
  const siblings=new Map();for(const f of entries){const dir=parent(f.name);if(!siblings.has(dir))siblings.set(dir,new Map());siblings.get(dir).set(base(f.name),f);}
  for(const f of entries){
   const label=base(f.name),group=siblings.get(parent(f.name));
@@ -118,8 +118,7 @@ async function importFiles(files,unit='auto'){
   if(/^fluorescence[_-].*\.csv$/i.test(label)&&group.has('fluorescence.csv'))continue;
   let rec;try{rec=parseCSV(f.text,f.name.split('/').at(-1),unit);}catch(e){errors.push(f.name+': '+e.message);continue;}
   const ev=group.get('events.csv'),native=group.get('fluorescence-unaligned.csv');
-  if(ev)attachRWD(rec,ev.text);
-  if(native)attachNativeIntegrity(rec,native.text);
+  try{if(ev)attachRWD(rec,ev.text);if(native)attachNativeIntegrity(rec,native.text);}catch(e){errors.push(f.name+': '+e.message);continue;}
   if(label==='fluorescence.csv'&&parent(f.name)){const folders=parent(f.name).split('/').filter(Boolean);rec.name=(folders.at(-2)&&!folders.at(-2).toLowerCase().endsWith('.zip')?folders.at(-2)+' / ':'')+folders.at(-1)+' / '+rec.name;}
   records.push(rec);recordFiles.push(f.sourceFile);
  }
