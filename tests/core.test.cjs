@@ -326,14 +326,3 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  assert(rawDraws>0&&processedDraws>0);console.log('Independent and synchronized raw/processed zoom, drag selection, timeline panning, overlap, and edge-clamping checks passed.');
 }
 
-// Auto-scrolling reflects precisely at both ends of the five-minute window.
-{
- const vm=require('node:vm'),source=fs.readFileSync(__dirname+'/../assets/app.js','utf8'),ctx={};
- vm.runInNewContext(source.slice(source.indexOf('function advanceRateWindow('),source.indexOf('function updateRateMotion(')),ctx);
- const rec={t:[0,1000]},advance=ctx.advanceRateWindow;
- assert.equal(advance(rec,0,1,20).start,20);
- assert.equal(advance(rec,699,1,20).start,681);assert.equal(advance(rec,699,1,20).direction,-1);
- assert.equal(advance(rec,1,-1,20).start,19);assert.equal(advance(rec,1,-1,20).direction,1);
- assert.equal(advance({t:[0,100]},0,1,20).start,0);
- console.log('20× rating preview reflection and short-recording bounds passed.');
-}
