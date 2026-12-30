@@ -231,7 +231,7 @@ function setRecording(r,mode='explore',keepBatch=false){
  if(!keepBatch){rateCards.clear();$('rate-results').replaceChildren();batchRecords=r?[{...r,id:uid(),selected:true}]:[];batchIndex=0;batchRates=new Map();batchErrors=[];ratingIndex=-1;}
  entryMode=r?mode:'explore';rateStageFraction=0;
  if(r){r=batchRecords[batchIndex]||{...r,id:uid(),selected:true};records=[r]}else records=[];
- pausePlayback();if($('window').selectedOptions[0]?.dataset.custom)setWindowValue($('window'),60);$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
+ pausePlayback();spontaneousScale=null;if($('window').selectedOptions[0]?.dataset.custom)setWindowValue($('window'),60);$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
  renderRecords();syncWorkflowVisibility();renderPlots();syncMetricExports();validate();
  if(r&&entryMode==='rate'){$('rate-result-heading').focus({preventScroll:true});rateNext();}else queueComparison();
 }
@@ -631,7 +631,7 @@ function renderTraces(){
  const units=new Set(visible.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,alpha:workflowTraceAlpha,peaks:a.metrics.peaks.indices}));
  chart('trace-chart',processed,{lo,hi,...fixedTraceScale(processed),markers,showPeaks:true,rightPadding:traceRightPadding,yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
- $('trace-chart').title='Drag a box to zoom in time. Double-click to show the full recording. Fixed Y scale from the full recording (0.1st–99.9th percentiles, with padding); extreme values may be clipped visually only.'+(mixed?' Mixed workflow units are standardized for display only.':'')+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
+ $('trace-chart').title='Drag a box to zoom in time. Swipe or scroll to pan. Double-click to show the full recording. Fixed Y scale from the full recording (0.1st–99.9th percentiles, with padding); extreme values may be clipped visually only.'+(mixed?' Mixed workflow units are standardized for display only.':'')+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
 }
 function renderEventPeak(list,kind){
  const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).filter(({run})=>run?.metrics.event[kind]?.trials?.length).map(({w,run})=>({w,units:'Z',summary:run.metrics.event[kind].stability??C.eventStability(run.metrics.event[kind].trials)}));
@@ -719,14 +719,15 @@ function bindPlotZoom(canvas,box,mode){
  canvas.onpointerdown=e=>{
   const rec=currentRec(),view=current(),rect=canvas.getBoundingClientRect(),width=Math.max(1,rect.width-58-traceRightPadding);
   if(!rec||!view.span||e.button!==0||!e.isPrimary||e.clientX<rect.left+58||e.clientX>rect.left+58+width||e.clientY<rect.top+8||e.clientY>rect.bottom-32)return;
-  pausePlayback();drag={id:e.pointerId,recordId:rec.id,view,rect,width,x:e.clientX};canvas.setPointerCapture(e.pointerId);
+  pausePlayback();drag={id:e.pointerId,recordId:rec.id,view,rect,width,x:e.clientX,touch:e.pointerType==='touch'};canvas.setPointerCapture(e.pointerId);
   if(e.pointerType==='mouse'){e.preventDefault();canvas.focus({preventScroll:true});}
  };
- canvas.onpointermove=e=>{if(drag?.id===e.pointerId&&Math.abs(e.clientX-drag.x)>=4)draw(drag,e.clientX);};
+ canvas.onpointermove=e=>{const d=drag;if(d?.id!==e.pointerId||Math.abs(e.clientX-d.x)<4)return;if(d.touch){if(d.view.span<d.view.total)panView(mode,d.view.lo-(e.clientX-d.x)*d.view.span/d.width,true);}else draw(d,e.clientX);};
  const finish=(e,commit)=>{
   if(drag?.id!==e.pointerId)return;const d=drag;drag=null;box.hidden=true;
   if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
   if(!commit||currentRec()?.id!==d.recordId)return;
+  if(d.touch){if(d.view.span<d.view.total&&Math.abs(e.clientX-d.x)>=4)panView(mode,d.view.lo-(e.clientX-d.x)*d.view.span/d.width);return;}
   if(Math.abs(xFor(d,e.clientX)-xFor(d,d.x))<5){if(mode==='raw'){const v=getProcessedView();if(v.span<v.total)setProcessedView(timeFor(d,e.clientX)-v.span/2,$('window').value);}return;}
   const x1=timeFor(d,d.x),x2=timeFor(d,e.clientX),lo=Math.min(x1,x2),span=Math.max(Math.min(1,d.view.total),Math.abs(x2-x1));
   if(mode==='raw')setRawView(lo,span);else setProcessedView(lo,span);
@@ -741,10 +742,10 @@ function panView(mode,position,coalesce=false){
  const draw=()=>{panFrame=0;renderTraces();};
  if(!coalesce){if(panFrame)cancelAnimationFrame(panFrame);draw();}else if(!panFrame)panFrame=requestAnimationFrame(draw);
 }
-rawCanvas.addEventListener('wheel',e=>{
+for(const [canvas,mode] of [[rawCanvas,'raw'],[processedCanvas,'processed']])canvas.addEventListener('wheel',e=>{
  if(!currentRec()||e.ctrlKey||e.metaKey)return;
- const raw=getRawView(),mode=raw.span<raw.total?'raw':'processed',v=mode==='raw'?raw:getProcessedView();if(v.span>=v.total)return;
- const rect=rawCanvas.getBoundingClientRect(),width=Math.max(1,rect.width-58-traceRightPadding),horizontal=Math.abs(e.deltaX)>Math.abs(e.deltaY)||e.shiftKey,d=e.deltaMode===1?16:e.deltaMode===2?rect.height:1;
+ const v=getProcessedView();if(v.span>=v.total)return;
+ const rect=canvas.getBoundingClientRect(),width=Math.max(1,rect.width-58-traceRightPadding),horizontal=Math.abs(e.deltaX)>Math.abs(e.deltaY)||e.shiftKey,d=e.deltaMode===1?16:e.deltaMode===2?rect.height:1;
  const delta=horizontal?(e.deltaX||e.deltaY)*d*v.span/width:e.deltaY*d*v.span/200,next=viewRange(v.total,v.lo+delta,v.span).lo;
  if(next===v.lo)return;e.preventDefault();panView(mode,next,true);
 },{passive:false});
@@ -768,9 +769,18 @@ function refreshTransientResults(){
  });
  runCfg={...runCfg,prominence:peakThreshold};
 }
+let spontaneousScale=null;
+function fixedSpontaneousBounds(recordId,series){
+ if(!recordId)return undefined;
+ if(spontaneousScale?.recordId!==recordId)spontaneousScale=null;
+ if(!spontaneousScale&&series.length){let lo=-1,hi=3;for(const a of series)for(let i=0;i<a.x.length;i++)if(a.x[i]>=-1&&a.x[i]<=2&&Number.isFinite(a.y[i])){lo=Math.min(lo,a.y[i]-.25);hi=Math.max(hi,a.y[i]+.25);}spontaneousScale={recordId,bounds:[lo,hi]};}
+ return spontaneousScale?.bounds;
+}
 function renderSpontaneous(list){
  $('peak-threshold').disabled=!list.length;
- chart('peak-chart',curves(list,'peak'),{lo:-1,hi:2,event:true,yLabel:'Mean (SD)',xLabel:'Time (s)'});
+ const series=curves(list,'peak'),all=curves(ok().filter(a=>a.recordId===currentRec()?.id),'peak');
+ chart('peak-chart',series,{lo:-1,hi:2,yBounds:fixedSpontaneousBounds(currentRec()?.id,all),event:true,yLabel:'Mean (SD)',xLabel:'Time (s)'});
+ $('peak-chart').title='Fixed Y scale for this recording, so workflow and prominence changes can be compared. Extreme amplitudes may be clipped visually.';
 }
 function updatePeakThreshold(){
  peakThresholdFrame=0;if(!runCfg||runCfg.prominence===peakThreshold)return;
