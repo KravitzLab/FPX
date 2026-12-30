@@ -575,6 +575,8 @@ $('event-type').onchange=renderPlots;$('window').onchange=()=>setProcessedView(N
 function bound(x,v,upper=false){let a=0,b=x.length;while(a<b){const m=(a+b)>>1;if(x[m]<v||(upper&&x[m]===v))a=m+1;else b=m;}return a;}
 // One shared gutter controls both trace plots and their hit testing.
 const traceRightPadding=()=>parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--trace-right-gutter'))||136;
+// One thin row per visible workflow, above (not over) the signal.
+const peakRasterHeight=n=>n?6*n+7:0;
 function chart(id,series,opt={}){
  const c=$(id),rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(180,rect.width),h=Math.max(100,rect.height);
  c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
@@ -584,7 +586,8 @@ function chart(id,series,opt={}){
  if(!s.length){delete c._plot;if(id==='trace-chart'){delete c.dataset.yMin;delete c.dataset.yMax;}ctx.textAlign='center';ctx.fillText(opt.empty||'Results update automatically',w/2,h/2);return;}
  const lo=opt.lo??Math.min(...s.map(a=>a.x[0])),hi=opt.hi??Math.max(...s.map(a=>a.x.at(-1)));
  const primary=s.filter(a=>!a.aux),aux=s.filter(a=>a.aux),dual=primary.length>0&&aux.length>0,split=dual&&opt.splitChannels;
- const left=opt.leftPadding??58,right=w-(opt.rightPadding??(dual?43:14)),top=8,bottom=h-32;
+ const raster=opt.showPeaks?peakRasterHeight(primary.length):0;
+ const left=opt.leftPadding??58,right=w-(opt.rightPadding??(dual?43:14)),top=8+raster,bottom=h-32;
  function limits(arr){let min=Infinity,max=-Infinity;for(const a of arr)for(let i=bound(a.x,lo),end=bound(a.x,hi,true);i<end;i++)if(Number.isFinite(a.y[i])){min=Math.min(min,a.y[i]);max=Math.max(max,a.y[i]);}
   if(!Number.isFinite(min))return null;if(opt.zeroLine){min=Math.min(min,0);max=Math.max(max,0)}const pad=(max-min||Math.max(Math.abs(max)*.01,1e-9))*(split?.025:.08);return [min-pad,max+pad];}
  const bounds=opt.yBounds??limits(primary.length?primary:aux),rawBounds=dual?limits(aux):bounds;if(!bounds||!rawBounds||right<=left){delete c._plot;return;}
@@ -620,14 +623,26 @@ function chart(id,series,opt={}){
  // Raw channels are faint and use their own AU axis; they never determine the processed scale.
  for(const a of [...aux,...primary]){ctx.globalAlpha=a.alpha??1;ctx.strokeStyle=a.color;ctx.lineWidth=a.width||1.25;ctx.beginPath();let started=false;const first=bound(a.x,lo),count=bound(a.x,hi,true),step=a.points?1:Math.max(1,Math.floor((count-first)/Math.max(1,(right-left)*2)));for(let i=first;i<count;i+=step){if(a.x[i]<lo||a.x[i]>hi||!Number.isFinite(a.y[i]))continue;let minv=a.y[i],maxv=a.y[i],mi=i,ma=i;for(let j=i+1;j<Math.min(count,i+step)&&a.x[j]<=hi;j++){if(a.y[j]<minv){minv=a.y[j];mi=j}if(a.y[j]>maxv){maxv=a.y[j];ma=j}}for(const j of mi===ma?[mi]:[mi,ma].sort((a,b)=>a-b)){const xx=X(a.x[j]),yy=Y(a.y[j],a.aux?rawLim:lim);if(started)ctx.lineTo(xx,yy);else{ctx.moveTo(xx,yy);started=true;}}}if(!a.scatterOnly)ctx.stroke();if(a.points){ctx.fillStyle=a.color;ctx.globalAlpha=a.pointAlpha??1;ctx.beginPath();for(let i=first;i<count;i++){if(!Number.isFinite(a.y[i]))continue;const xx=X(a.x[i]),yy=Y(a.y[i]);if(opt.hitPoints)opt.hitPoints.push({x:xx,y:yy,time:a.eventTimes?.[i]??a.x[i]*60});ctx.moveTo(xx+2.5,yy);ctx.arc(xx,yy,2.5,0,2*Math.PI);}ctx.fill();}if(a.meanMarker){const x=X(a.meanMarker.x),y=Y(a.meanMarker.y),half=Math.min(15,(right-left)/Math.max(primary.length,1)*.25);ctx.globalAlpha=1;ctx.lineCap='round';ctx.strokeStyle=color('--bg');ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(x-half,y);ctx.lineTo(x+half,y);ctx.stroke();ctx.strokeStyle=a.color;ctx.lineWidth=3;ctx.stroke();ctx.lineCap='butt';}}
  if(opt.overlay){ctx.globalAlpha=1;opt.overlay({ctx,X,Y,left,right,top,bottom,color});}
- // Mark the same spontaneous peak indices used in the metrics, in each
- // workflow's displayed coordinates. Merge only truly overlapping pixels.
- if(opt.showPeaks){const seen=new Set();ctx.strokeStyle=color('--danger');ctx.lineWidth=1.2;ctx.globalAlpha=.9;
-  for(const a of primary){const indices=a.peaks||[],first=bound(a.x,lo),end=bound(a.x,hi,true);
-   for(let j=bound(indices,first);j<indices.length&&indices[j]<end;j++){const i=indices[j];if(!Number.isFinite(a.y[i]))continue;const x=X(a.x[i]),y=Y(a.y[i]),key=Math.round(x/2)+':'+Math.round(y/2);if(seen.has(key))continue;seen.add(key);ctx.beginPath();ctx.arc(x,y,3.5,0,Math.PI*2);ctx.stroke();}
-  }
- }
  ctx.restore();
+ // Raster uses exactly the detected peak indices used for the metrics.
+ // At overview zoom, several peaks may occupy the same screen pixel; draw
+ // one tick per pixel per workflow, never merge between workflows.
+ if(raster){
+  ctx.save();ctx.font='10px system-ui';ctx.textBaseline='middle';ctx.textAlign='right';ctx.fillStyle=color('--muted');
+  ctx.fillText('Peaks',left-5,8+(raster-7)/2);
+  ctx.beginPath();ctx.rect(left,8,right-left,raster-5);ctx.clip();
+  primary.forEach((a,row)=>{
+   const indices=a.peaks||[],first=bound(a.x,lo),end=bound(a.x,hi,true),y=8+row*6;
+   ctx.strokeStyle=a.color;ctx.globalAlpha=.85;ctx.lineWidth=1;ctx.beginPath();let prev=-Infinity;
+   for(let j=bound(indices,first);j<indices.length&&indices[j]<end;j++){
+    const i=indices[j];if(!Number.isFinite(a.x[i]))continue;
+    const pixel=Math.min(Math.floor(right)-1,Math.max(Math.ceil(left),Math.floor(X(a.x[i]))));if(pixel===prev)continue;prev=pixel;
+    ctx.moveTo(pixel+.5,y);ctx.lineTo(pixel+.5,y+4);
+   }
+   ctx.stroke();
+  });
+  ctx.restore();
+ }
  if(opt.endLabels){
   const labels=primary.filter(a=>a.endLabel).map(a=>({a,anchor:Y(a.y.at(-1)),y:Y(a.y.at(-1))})).sort((a,b)=>a.y-b.y);
   const min=top+5,max=bottom-5,gap=Math.min(13,(max-min)/Math.max(1,labels.length-1));
@@ -695,11 +710,15 @@ function renderTraces(skipRaw=false){
  const cachedIds=new Set([...cache.values()].filter(a=>a.recordId===r?.id&&!a.error).map(a=>a.workflowId));const legend=r?workflows.filter(w=>cachedIds.has(w.id)||valid.some(a=>a.workflowId===w.id)):[];
  if(!skipRaw)renderRaw();
  const kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
- renderLegend(legend);const visible=visibleRuns(valid);
+ renderLegend(legend);
+ // Keep raster ordering consistent with the visible legend even after reordering workflows.
+ const order=new Map(legend.map((w,i)=>[w.id,i]));
+ const visible=visibleRuns(valid).slice().sort((a,b)=>(order.get(a.workflowId)??0)-(order.get(b.workflowId)??0));
+ $('trace-chart').parentElement.style.setProperty('--peak-raster-height',peakRasterHeight(visible.length)+'px');
  const units=new Set(visible.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,alpha:workflowTraceAlpha,peaks:a.metrics.peaks.indices}));
  chart('trace-chart',processed,{lo,hi,...(win<maxT?{expandY:false}:fixedTraceScale(processed)),markers,showPeaks:true,rightPadding:traceRightPadding(),yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
- $('trace-chart').title='Drag a box to zoom in time. Swipe or scroll to pan. Double-click to show the full recording. Y axis auto-scales to all visible traces when zoomed or panned. Full recording uses the 0.1st–99.9th percentiles with padding; extreme values may be clipped visually only.'+(mixed?' Mixed workflow units are standardized for display only.':'')+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
+ $('trace-chart').title='Drag a box to zoom in time. Swipe or scroll to pan. Double-click to show the full recording. Colored ticks above the signal mark detected spontaneous transients, one row per visible method in legend order. Overlapping ticks may merge at overview zoom. Y axis auto-scales to all visible traces when zoomed or panned. Full recording uses the 0.1st–99.9th percentiles with padding; extreme values may be clipped visually only.'+(mixed?' Mixed workflow units are standardized for display only.':'')+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
 }
 function renderEventPeak(list,kind){
  const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).filter(({run})=>run?.metrics.event[kind]?.trials?.length).map(({w,run})=>({w,units:'Z',summary:run.metrics.event[kind].stability??C.eventStability(run.metrics.event[kind].trials)}));
