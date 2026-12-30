@@ -356,3 +356,27 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  ctx.batchRecords=[{id:'a'}];ctx.updateRateProgress();assert.equal($('rate-progress-wrap').hidden,true);
  console.log('Batch rating progress, stage updates, errors and single-recording visibility passed.');
 }
+
+// The FPX rating report uses the exact FPViz renderer with a data adapter.
+(async()=>{
+ const vm=require('node:vm'),adapter=require('../assets/rate-report.js');
+ const rec={name:'Session 2/Fluorescence.csv',id:'r',rate:10,t:Array.from({length:701},(_,i)=>i),y:Array.from({length:701},(_,i)=>Math.sin(i)),x:Array.from({length:701},(_,i)=>Math.cos(i)),events:{pulse100:[350]}};
+ const result={qc:{value:86.8,components:[{key:'peak_quality',points:60.4,max:70},{key:'reference_overlap',points:26.4,max:30}],review:{flags:[{key:'sharp_artifact',label:'Possible sharp artifacts',detail:'Four episodes',time:350,periods:[{start:349,end:351}]}]}},preview:{y:Float32Array.from(rec.y)}};
+ const records=[rec,{...rec,id:'b',name:'Session 10'},{...rec,id:'c',name:'Session 1'}],ratings=new Map([['r',result],['b',{qc:{value:95,review:{flags:[]}}}],['c',{error:'Unavailable'}]]);
+ assert.deepEqual(adapter.order(records,ratings,'high').map(r=>r.id),['b','r','c']);
+ assert.deepEqual(adapter.order(records,ratings,'low').map(r=>r.id),['r','b','c']);
+ assert.deepEqual(adapter.order(records,ratings,'name').map(r=>r.id),['c','r','b']);
+ assert.deepEqual(adapter.order(records,ratings,'flags').map(r=>r.id),['r','b','c']);assert.deepEqual(records.map(r=>r.id),['r','b','c']);
+ const row=adapter.row(rec,result,0,275);assert.equal(row.qcPan[0],275);assert.equal(row.data.norm[0].series[0].x[0],275);assert.equal(row.data.norm[0].series[0].x.at(-1),575);
+ assert.equal(row.data.quality[0].score.value,87);assert.equal(row.data.quality[0].score.factors[0].weight,70);assert.equal(row.data.quality[0].reviewViews[0].raw[0].x[0],344);
+ assert.deepEqual(row.data.eventPreview,[{times:[350]}]);
+ const canvas={width:0,height:0,toBlob(cb){cb(new Blob([Uint8Array.of(255,216,255,217)],{type:'image/jpeg'}))}};
+ const context=new Proxy({canvas,measureText:s=>({width:String(s).length*4})},{get:(o,k)=>k in o?o[k]:()=>{}});
+ canvas.getContext=()=>context;const sandbox={Blob,document:{createElement:()=>canvas}};
+ vm.createContext(sandbox);for(const file of ['qc-report.js','rate-report.js'])vm.runInContext(fs.readFileSync(__dirname+'/../assets/'+file,'utf8'),sandbox);
+ const build=vm.runInContext('FPVizReport.build',sandbox);
+ const rows=[row,...Array.from({length:10},(_,i)=>adapter.row({...rec,id:'u'+i},i===0?{error:'Unavailable'}:{...result,qc:{...result.qc,review:{flags:[]}}},i+1,0))];
+ const progress=[];const pdf=await build(rows,'Highest QC',rows.length,(i,n)=>progress.push([i,n]));
+ assert.equal(pdf.type,'application/pdf');const text=await pdf.text();assert(text.startsWith('%PDF-1.4'));assert(text.includes('/Count 3'));assert.equal((text.match(/\/Subtype \/Link/g)||[]).length,2);assert.deepEqual(progress,[[1,3],[2,3],[3,3]]);
+ console.log('FPViz-compatible PDF, sorting, displayed windows, multi-page layout and review navigation passed.');
+})().catch(error=>{console.error(error);process.exitCode=1});
