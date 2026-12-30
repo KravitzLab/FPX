@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.2.0';
+const VERSION='0.2.1';
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2,window:.25},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{mode:'percentile',percentile:25,window:15}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
 const presetName=name=>name==='FPViz legacy'||name==='FPViz original'?'FPViz':name;
