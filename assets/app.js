@@ -225,7 +225,7 @@ function showReadProgress(info,mode='explore'){
  for(const id of ['landing-read-progress','sidebar-read-progress']){
   const wrap=$(id),bar=wrap.querySelector('progress'),label=wrap.querySelector('span');wrap.hidden=false;bar.max=1;
   if(Number.isFinite(info?.fraction)){bar.value=Math.max(0,Math.min(1,info.fraction));label.textContent=Math.round(bar.value*100)+'%';bar.setAttribute('aria-valuetext',info.phase+' '+Math.floor(info.done)+' of '+info.total);}
-  else{bar.removeAttribute('value');label.textContent='';bar.setAttribute('aria-valuetext','Finding recording files');}
+  else{bar.removeAttribute('value');label.textContent=info?.found?info.found+' files found':'';bar.setAttribute('aria-valuetext',label.textContent||'Finding recording files');}
  }
 }
 function setRecording(r,mode='explore',keepBatch=false){
@@ -394,7 +394,7 @@ function bindDrop(id,mode){
  const drop=$(id),browse=()=>{fileMode=mode;$('files').click();};
  drop.onclick=browse;drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();browse()}};
  drop.ondragover=e=>{e.preventDefault();drop.classList.add('drag')};drop.ondragleave=()=>drop.classList.remove('drag');
- drop.ondrop=async e=>{e.preventDefault();drop.classList.remove('drag');const token=++loadEpoch;showReadProgress(undefined,mode);try{const files=await I.droppedFiles(e.dataTransfer);if(token!==loadEpoch)return;if(files.length)load(files,mode);else loadStatus('No CSV or ZIP files found.',true);}catch(err){if(token===loadEpoch)loadStatus(err.message||'Could not read folder.',true)}};
+ drop.ondrop=async e=>{e.preventDefault();drop.classList.remove('drag');const token=++loadEpoch;showReadProgress(undefined,mode);try{const files=await I.droppedFiles(e.dataTransfer,found=>{if(token===loadEpoch)showReadProgress({found},mode);});if(token!==loadEpoch)return;if(files.length)load(files,mode);else loadStatus('No CSV or ZIP files found.',true);}catch(err){if(token===loadEpoch)loadStatus(err.message||'Could not read folder.',true)}};
 }
 bindDrop('drop','explore');bindDrop('rate-drop','rate');bindDrop('explore-drop','explore');
 $('files').onchange=()=>{load([...$('files').files],fileMode);$('files').value=''};
