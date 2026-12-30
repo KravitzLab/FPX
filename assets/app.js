@@ -393,7 +393,7 @@ $('clear-recordings').onclick=returnToStart;$('home-brand').onclick=()=>{if(curr
 function bindDrop(id,mode){
  const drop=$(id),browse=kind=>{fileMode=mode;$(kind==='folder'?'folders':'files').click();};
  drop.onclick=e=>{const button=e.target.closest('[data-browse]');browse(button?.dataset.browse||'files');};
- const drag=e=>{e.preventDefault();if(e.dataTransfer)e.dataTransfer.dropEffect='copy';drop.classList.add('drag');};
+ const drag=e=>{e.preventDefault();drop.classList.add('drag');};
  drop.ondragenter=drag;drop.ondragover=drag;drop.ondragleave=e=>{if(!drop.contains(e.relatedTarget))drop.classList.remove('drag');};
  drop.ondrop=async e=>{e.preventDefault();e.stopPropagation();drop.classList.remove('drag');const token=++loadEpoch;
   // Start capturing browser-granted file handles before changing the UI or awaiting anything.

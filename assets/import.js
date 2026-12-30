@@ -140,20 +140,21 @@ function filePath(f){return (f.path||f.webkitRelativePath||f.name).replace(/\\/g
 function base(path){return path.split('/').at(-1).toLowerCase();}
 function parent(path){return path.slice(0,path.lastIndexOf('/')+1);}
 function isData(path){return /\.(csv|tsv|txt)$/i.test(path)&&!path.includes('__MACOSX/')&&!base(path).startsWith('._');}
-// Capture every drop handle synchronously while the browser grants access.
-// Prefer the widely supported FileSystemEntry API; use modern handles as
-// a fallback. Capture both before returning from the drop event.
+// Use the same synchronous FileSystemEntry capture as FEDViz and FPViz.
+// Only request a modern filesystem handle when no legacy entry is exposed.
 async function droppedFiles(transfer,onProgress){
- const flat=Array.from(transfer.files||[]);
  const items=Array.from(transfer.items||[]).filter(i=>i.kind==='file');
  const safe=fn=>{try{return fn();}catch{return null;}};
- const roots=items.map((item,index)=>({
-  handle:Promise.resolve(safe(()=>item.getAsFileSystemHandle?.())).catch(()=>null),
-  entry:safe(()=>item.getAsEntry?.())||safe(()=>item.webkitGetAsEntry?.()),
-  file:safe(()=>item.getAsFile?.())||flat[index]||null
- }));
+ const roots=items.map(item=>{
+  const entry=safe(()=>item.webkitGetAsEntry?.())||safe(()=>item.getAsEntry?.());
+  const file=entry?.isDirectory?null:safe(()=>item.getAsFile?.());
+  const handle=!entry?Promise.resolve(safe(()=>item.getAsFileSystemHandle?.())).catch(()=>null):null;
+  return {entry,file,handle};
+ });
+ const flat=Array.from(transfer.files||[]);
  const files=[],errors=[],seen=new Set();
- const eligible=name=>isData(name)||/\.zip$/i.test(name);
+ const hidden=path=>path.split('/').some(part=>part==='__MACOSX'||part.startsWith('.'));
+ const eligible=name=>!hidden(name)&&(isData(name)||/\.zip$/i.test(name));
  const add=(f,path)=>{
   path=(path||filePath(f)).replace(/\\/g,'/').replace(/^\/+/, '');
   if(!eligible(path)||seen.has(path))return;
@@ -163,6 +164,7 @@ async function droppedFiles(transfer,onProgress){
  const warn=(path,e)=>errors.push((path||'Dropped folder')+': '+(e?.message||'Could not read file or folder'));
  const childPath=(path,name)=>path?path+'/'+name:name;
  async function visitHandle(handle,path){
+  if(hidden(path))return;
   if(handle.kind==='file'){if(eligible(path))add(await handle.getFile(),path);return;}
   if(handle.kind!=='directory')return;
   for await(const child of handle.values()){
@@ -171,26 +173,28 @@ async function droppedFiles(transfer,onProgress){
   }
  }
  async function visitEntry(entry,path){
-  if(entry.isFile){if(eligible(path))add(await new Promise((resolve,reject)=>entry.file(resolve,reject)),path);return;}
-  if(!entry.isDirectory)return;
-  const reader=entry.createReader();
-  for(;;){const batch=await new Promise((resolve,reject)=>reader.readEntries(resolve,reject));if(!batch.length)break;
-   for(const child of batch){const next=childPath(path,child.name);try{await visitEntry(child,next);}catch(e){warn(next,e);}}
-  }
+  if(hidden(path))return;
+  if(entry.isDirectory){
+   const reader=entry.createReader();
+   for(;;){const batch=await new Promise((resolve,reject)=>reader.readEntries(resolve,reject));if(!batch.length)break;
+    for(const child of batch){const next=childPath(path,child.name);try{await visitEntry(child,next);}catch(e){warn(next,e);}}
+   }
+  }else if(eligible(path))add(await new Promise((resolve,reject)=>entry.file(resolve,reject)),path);
  }
- if(!roots.length){for(const file of flat)add(file,filePath(file));}
  for(const root of roots){
-  // Some browsers expose both APIs but deny or stall the modern handle.
-  // Do not await it if the legacy directory traversal already worked.
-  const prevErrors=errors.length;
-  if(root.entry){try{await visitEntry(root.entry,root.entry.fullPath?.replace(/^\/+/, '')||root.entry.name);if(errors.length===prevErrors)continue;}catch(e){warn(root.entry.name,e);}}
-  const handle=await root.handle;
+  if(root.entry){
+   try{await visitEntry(root.entry,root.entry.name);}catch(e){warn(root.entry.name,e);if(root.file)add(root.file,filePath(root.file));}
+   continue;
+  }
+  // A plain recording or ZIP needs no filesystem handle. For a modern-only
+  // folder, bound the handle request so a denied/stalled drop cannot hang.
+  if(root.file&&eligible(filePath(root.file))){add(root.file,filePath(root.file));continue;}
+  let timer;
+  const handle=await Promise.race([root.handle,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),5000);})]).finally(()=>clearTimeout(timer));
   if(handle){try{await visitHandle(handle,handle.name);continue;}catch(e){warn(handle.name,e);}}
-  if(root.file&&eligible(filePath(root.file)))add(root.file,filePath(root.file));
-  else if(!handle&&!root.entry&&root.file)warn(root.file.name,new Error('Browser did not expose this folder'));
+  if(root.file)warn(root.file.name,new Error('Browser did not expose this folder'));
  }
- // Some browsers expose folder contents only in the flattened file list.
- // Merge these even when other dropped roots were successfully traversed.
+ // Some browsers expose folder contents only in a flattened FileList.
  for(const file of flat){if(!roots.length||file.webkitRelativePath||file.path||!files.some(f=>f.name===file.name&&f.size===file.size))add(file,filePath(file));}
  if(!files.length&&errors.length)throw Error(errors[0]);
  if(!files.length&&(items.length||flat.length))throw Error('No CSV or ZIP files accessible from this drop');
@@ -228,3 +232,4 @@ async function importSingle(files,unit='auto'){
 }
 const api={inferTimeUnit,parseCSV,unzip,zipEntries,importFiles,importSingle,attachRWD,droppedFiles};root.FPXImport=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);
+

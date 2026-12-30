@@ -143,7 +143,7 @@ console.log('Core, import, sample and pipeline tests passed.');
  const modern=modernDir('Modern',[modernDir('Session C',[modernFile('Fluorescence.csv',aligned),modernFile('Events.csv','TimeStamp,Name,State\n20050,Input1,0\n20550,Input1,1')])]);
  let captured=0;const found=[];
  const dropped=await I.droppedFiles({items:[{kind:'file',getAsFileSystemHandle(){captured++;return Promise.reject(Error('Unsupported'));},webkitGetAsEntry:()=>legacy},{kind:'file',getAsFileSystemHandle(){captured++;return Promise.resolve(modern);},webkitGetAsEntry:()=>null},{kind:'file',getAsFile:()=>ff('standalone.csv',csv)}],files:[]},n=>found.push(n));
- assert.equal(captured,2);assert.equal(dropped.length,6);assert.equal(dropped.scanErrors.length,1);assert.deepEqual(found,[1,2,3,4,5,6]);
+ assert.equal(captured,1);assert.equal(dropped.length,6);assert.equal(dropped.scanErrors.length,1);assert.deepEqual(found,[1,2,3,4,5,6]);
  assert(dropped.some(f=>f.path==='Legacy/Session A/Events.csv'));assert(dropped.some(f=>f.path==='Modern/Session C/Fluorescence.csv'));
  const droppedBatch=await I.importFiles(dropped);assert.equal(droppedBatch.records.length,4);assert.equal(droppedBatch.errors.length,1);assert.equal(droppedBatch.records[0].eventSource,'Events.csv');assert.equal(droppedBatch.records[2].eventSource,'Events.csv');
  const flat=await I.droppedFiles({items:[],files:[{...ff('Fluorescence.csv',aligned),webkitRelativePath:'Folder/Session/Fluorescence.csv'}]});assert.equal(flat[0].path,'Folder/Session/Fluorescence.csv');
