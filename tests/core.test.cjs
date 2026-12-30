@@ -116,7 +116,7 @@ console.log('Core, import, sample and pipeline tests passed.');
  const file={name:'test.csv',text:async()=>csv};
  const one=await I.importSingle([file]);assert.equal(one.record.name,'test.csv');
  await assert.rejects(I.importSingle([file,file]),/Multiple recordings/);
- const multi=await I.importFiles([file,{...file,name:'second.csv'}]);assert.equal(multi.records.length,2);assert.deepEqual(multi.records.map(r=>r.name),['test.csv','second.csv']);
+ const importProgress=[];const multi=await I.importFiles([file,{...file,name:'second.csv'}],'auto',p=>importProgress.push(p));assert.equal(importProgress[0].fraction,0);assert.equal(importProgress.at(-1).fraction,1);assert(importProgress.every((p,i)=>i===0||p.fraction>=importProgress[i-1].fraction));assert(importProgress.some(p=>p.phase==='Parsing'&&p.fraction>.5));assert.equal(multi.records.length,2);assert.deepEqual(multi.records.map(r=>r.name),['test.csv','second.csv']);
  await assert.rejects(I.importSingle([{name:'bad.csv',text:async()=> 'bad'}]),/detect|valid/);
  // Two RWD sessions with the same filenames must keep their events separate.
  const aligned='TimeStamp,Events,CH1-410,CH1-470\n'+Array.from({length:300},(_,i)=>[i*100,i===50?'Input1*2*0':i===51?'Input1*2*1':'',80+i/100,100+Math.sin(i/10)].join(',')).join('\n');
@@ -338,7 +338,7 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  workers[0].onmessage({data:{type:'rated',qc:{value:90}}});assert.equal($('rate-batch-progress').value,1);assert.equal($('rate-progress-count').textContent,'1 / 3');
  workers[1].onmessage({data:{type:'rating-error',error:'test'}});assert.equal($('rate-batch-progress').value,2);
  workers[2].onmessage({data:{type:'progress',doneUnits:3,totalUnits:4}});assert.equal($('rate-batch-progress').value,2.75);
- workers[2].onmessage({data:{type:'rated',qc:{value:80}}});assert.equal($('rate-batch-progress').value,3);assert.equal($('rate-progress-count').textContent,'3 / 3');
+ workers[2].onmessage({data:{type:'rated',qc:{value:80}}});assert.equal($('rate-batch-progress').value,3);assert.equal($('rate-progress-count').textContent,'3 / 3');assert.equal($('rate-progress-wrap').hidden,true);
  ctx.batchRecords=[{id:'a'}];ctx.updateRateProgress();assert.equal($('rate-progress-wrap').hidden,true);
  console.log('Batch rating progress, stage updates, errors and single-recording visibility passed.');
 }
