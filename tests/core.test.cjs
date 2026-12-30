@@ -284,3 +284,14 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  console.log('Seven synthetic workflows and 59 real-recording workflows passed; one PhAT fit correctly rejected an unsafe denominator, with Simpson correctly unavailable on real recordings.');
 }
 
+
+// Quick rating must retain the full processed trace for independent 5-minute panning.
+{
+ const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path'),sent=[];
+ const rec={t:Float64Array.from({length:501},(_,i)=>i)},out={y:Float64Array.from({length:501},(_,i)=>Math.sin(i)),units:'Z'};
+ const self={postMessage:(m,transfer)=>sent.push({m,transfer})};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets/worker.js'),'utf8'),{self,importScripts(){},Float32Array,FPXCore:{preset:()=>({steps:[]}),run:r=>{assert.equal(r,rec);return out},traceDisplayStats:y=>{assert.equal(y,out.y);return {lo:-1,hi:1,center:0}}},FPXPeakQC:{workflowScore:(r,o)=>{assert.equal(r,rec);assert.equal(o,out);return {value:87}}}});
+ self.onmessage({data:{mode:'rate',record:rec}});
+ const rated=sent.find(x=>x.m.type==='rated');assert(rated);assert.equal(rated.m.qc.value,87);assert.equal(rated.m.preview.y.length,501);assert(Math.abs(rated.m.preview.y[500]-out.y[500])<1e-6);assert.equal(rated.m.preview.units,'Z');assert(rated.m.preview.bounds[0]<-1&&rated.m.preview.bounds[1]>1);assert.equal(rated.transfer[0],rated.m.preview.y.buffer);
+ console.log('Full-recording quick rating preview and fixed display range passed.');
+}
