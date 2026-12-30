@@ -335,10 +335,10 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  vm.runInNewContext(source.slice(source.indexOf('function updateRateProgress('),source.indexOf('function qcRawSpectrum(')),ctx);
  ctx.rateNext();assert.equal($('rate-progress-wrap').hidden,false);assert.equal($('rate-batch-progress').max,3);assert.equal($('rate-batch-progress').value,0);
  workers[0].onmessage({data:{type:'progress',doneUnits:2,totalUnits:4}});assert.equal($('rate-batch-progress').value,.5);
- workers[0].onmessage({data:{type:'rated',qc:{value:90}}});assert.equal($('rate-batch-progress').value,1);assert.equal($('rate-progress-count').textContent,'1 / 3');
+ workers[0].onmessage({data:{type:'rated',qc:{value:90}}});assert.equal($('rate-batch-progress').value,1);assert.equal($('rate-progress-count').textContent,'Rating 2 of 3…');
  workers[1].onmessage({data:{type:'rating-error',error:'test'}});assert.equal($('rate-batch-progress').value,2);
  workers[2].onmessage({data:{type:'progress',doneUnits:3,totalUnits:4}});assert.equal($('rate-batch-progress').value,2.75);
- workers[2].onmessage({data:{type:'rated',qc:{value:80}}});assert.equal($('rate-batch-progress').value,3);assert.equal($('rate-progress-count').textContent,'3 / 3');assert.equal($('rate-progress-wrap').hidden,true);
+ workers[2].onmessage({data:{type:'rated',qc:{value:80}}});assert.equal($('rate-batch-progress').value,3);assert.equal($('rate-progress-count').textContent,'All 3 recordings rated');assert.equal($('rate-progress-wrap').hidden,true);
  ctx.batchRecords=[{id:'a'}];ctx.updateRateProgress();assert.equal($('rate-progress-wrap').hidden,true);
  console.log('Batch rating progress, stage updates, errors and single-recording visibility passed.');
 }
