@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.2.3';
+const VERSION='0.2.4';
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2,window:.25},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{mode:'percentile',percentile:25,window:15}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
 const presetName=name=>name==='FPViz legacy'||name==='FPViz original'?'FPViz':name;
@@ -348,6 +348,26 @@ function traceDisplayStats(y){
  let sum=0,n=0;for(const v of values)if(v>=lo&&v<=hi){sum+=v;n++;}
  return {lo,hi,center:n?sum/n:(lo+hi)/2};
 }
+// Raw-channel Pearson correlation and OLS fit in one inclusive time window.
+// Fit and bounds use every finite pair; only the displayed dots are thinned.
+function windowCorrelation(rec,lo,hi,maxPoints=5000){
+ if(!rec?.t?.length||!rec.x||!rec.y)return null;
+ const {t,x,y}=rec;
+ const bound=(value,upper)=>{let a=0,b=t.length;while(a<b){const m=(a+b)>>1;if(t[m]<value||(upper&&t[m]===value))a=m+1;else b=m;}return a;};
+ const start=bound(lo,false),end=bound(hi,true),stride=Math.max(1,Math.ceil((end-start)/Math.max(1,maxPoints)));
+ let n=0,mx=0,my=0,sxx=0,syy=0,sxy=0,xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity;
+ const points=[];
+ for(let i=start;i<end;i++){
+  const a=x[i],b=y[i];if(!Number.isFinite(a)||!Number.isFinite(b))continue;
+  n++;const dx=a-mx,dy=b-my;mx+=dx/n;my+=dy/n;sxx+=dx*(a-mx);syy+=dy*(b-my);sxy+=dx*(b-my);
+  xmin=Math.min(xmin,a);xmax=Math.max(xmax,a);ymin=Math.min(ymin,b);ymax=Math.max(ymax,b);
+  if((i-start)%stride===0||i===end-1)points.push([a,b]);
+ }
+ if(!n)return null;
+ const r=n>1&&sxx>0&&syy>0?Math.max(-1,Math.min(1,sxy/Math.sqrt(sxx*syy))):null;
+ const slope=n>1&&sxx>0?sxy/sxx:null;
+ return {n,points,xmin,xmax,ymin,ymax,mx,my,r,slope};
+}
 function niceAxis(min,max,target=4,expand=false){
  if(!Number.isFinite(min)||!Number.isFinite(max)||max<min)return {lo:0,hi:1,step:1,ticks:[0,1]};
  if(max===min){const pad=Math.max(Math.abs(min)*.01,1e-9);min-=pad;max+=pad;}
@@ -356,6 +376,6 @@ function niceAxis(min,max,target=4,expand=false){
  const ticks=[];for(let i=Math.ceil(lo/step-1e-9),end=Math.floor(hi/step+1e-9);i<=end&&ticks.length<50;i++)ticks.push(i*step||0);
  return {lo,hi,step,ticks};
 }
-const api={VERSION,niceAxis,traceDisplayStats,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,compatibleBleaching,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,eventStability,transientThresholds,prepareTransientMetrics,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls,wholeZ,rollingZ,iqrReference,movingAverage,availability};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
+const api={VERSION,niceAxis,windowCorrelation,traceDisplayStats,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,compatibleBleaching,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,eventStability,transientThresholds,prepareTransientMetrics,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls,wholeZ,rollingZ,iqrReference,movingAverage,availability};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);
 
