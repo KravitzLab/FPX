@@ -204,7 +204,7 @@ $('restore-defaults').onclick=()=>{
  workflows=presetNames.map((name,i)=>{const existing=previous.find(w=>w.name===name&&!used.has(w.id));if(existing)used.add(existing.id);const preset=make(name,i);if(existing)preset.id=existing.id;return preset;});
  workflows.push(...previous.filter(w=>!used.has(w.id)&&!isRetiredDefault(w)).map(w=>({...w,selected:false})));
  active=workflows[1].id;editNotice='';
- $('sync-zoom').checked=false;setWindowValue($('window'),60);resetRawView();$('play-speed').value='20';$('time-slider').value=0;
+ $('sync-zoom').checked=true;setWindowValue($('window'),60);resetRawView();$('play-speed').value='20';$('time-slider').value=0;
  pausePlayback();setPeakThreshold(defaultPeakThreshold);refreshTransientResults();renderWorkflows();renderPlots();changed();
 };
 function download(name,data,type='text/plain'){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
@@ -644,7 +644,7 @@ function renderTraces(){
  const units=new Set(visible.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,alpha:workflowTraceAlpha,peaks:a.metrics.peaks.indices}));
  chart('trace-chart',processed,{lo,hi,...fixedTraceScale(processed),markers,showPeaks:true,rightPadding:traceRightPadding,yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
- $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';$('trace-chart').title='Drag a box to zoom in time. Fixed Y scale from the full recording (0.1st–99.9th percentiles, with padding); extreme values may be clipped visually only.'+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
+ $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';$('trace-chart').title='Drag a box to zoom in time. Double-click to show the full recording. Fixed Y scale from the full recording (0.1st–99.9th percentiles, with padding); extreme values may be clipped visually only.'+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
 }
 function renderEventPeak(list,kind){
  const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).filter(({run})=>run?.metrics.event[kind]?.trials?.length).map(({w,run})=>({w,units:'Z',summary:run.metrics.event[kind].stability??C.eventStability(run.metrics.event[kind].trials)}));
@@ -746,6 +746,7 @@ function bindPlotZoom(canvas,box,mode){
   if(mode==='raw')setRawView(lo,span);else setProcessedView(lo,span);
  };
  canvas.onpointerup=e=>finish(e,true);canvas.onpointercancel=e=>finish(e,false);canvas.onlostpointercapture=e=>finish(e,false);
+ canvas.ondblclick=e=>{if(!currentRec())return;e.preventDefault();box.hidden=true;if(mode==='raw')setRawView(0,'all');else setProcessedView(0,'all');};
 }
 bindPlotZoom(rawCanvas,$('raw-zoom-box'),'raw');bindPlotZoom(processedCanvas,$('processed-zoom-box'),'processed');
 let panFrame=0,panRawDirty=false,panProcessedDirty=false;
