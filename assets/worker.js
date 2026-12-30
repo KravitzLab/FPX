@@ -1,5 +1,5 @@
 'use strict';
-importScripts('numerics.js?v=0.1.89','technical-qc.js?v=0.1.89','fpviz-qc.js?v=0.1.89','peak-qc-shared.js?v=0.1.89','peak-qc.js?v=0.1.89','core.js?v=0.1.89');
+importScripts('numerics.js?v=0.1.90','technical-qc.js?v=0.1.90','fpviz-qc.js?v=0.1.90','peak-qc-shared.js?v=0.1.90','peak-qc.js?v=0.1.90','core.js?v=0.1.90');
 self.onmessage=({data})=>{
  if(data.mode==='rate'){
   // Run the full standard FPViz pipeline and score before taking any preview.
