@@ -204,7 +204,7 @@ $('restore-defaults').onclick=()=>{
  workflows=presetNames.map((name,i)=>{const existing=previous.find(w=>w.name===name&&!used.has(w.id));if(existing)used.add(existing.id);const preset=make(name,i);if(existing)preset.id=existing.id;return preset;});
  workflows.push(...previous.filter(w=>!used.has(w.id)&&!isRetiredDefault(w)).map(w=>({...w,selected:false})));
  active=workflows[1].id;editNotice='';
- $('sync-zoom').checked=true;setWindowValue($('window'),60);resetRawView();$('play-speed').value='20';$('time-slider').value=0;
+ setWindowValue($('window'),60);$('play-speed').value='20';$('time-slider').value=0;
  pausePlayback();setPeakThreshold(defaultPeakThreshold);refreshTransientResults();renderWorkflows();renderPlots();changed();
 };
 function download(name,data,type='text/plain'){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
@@ -231,7 +231,7 @@ function setRecording(r,mode='explore',keepBatch=false){
  if(!keepBatch){rateCards.clear();$('rate-results').replaceChildren();batchRecords=r?[{...r,id:uid(),selected:true}]:[];batchIndex=0;batchRates=new Map();batchErrors=[];ratingIndex=-1;}
  entryMode=r?mode:'explore';rateStageFraction=0;
  if(r){r=batchRecords[batchIndex]||{...r,id:uid(),selected:true};records=[r]}else records=[];
- pausePlayback();resetRawView();if($('window').selectedOptions[0]?.dataset.custom)setWindowValue($('window'),60);$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
+ pausePlayback();if($('window').selectedOptions[0]?.dataset.custom)setWindowValue($('window'),60);$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
  renderRecords();syncWorkflowVisibility();renderPlots();syncMetricExports();validate();
  if(r&&entryMode==='rate'){$('rate-result-heading').focus({preventScroll:true});rateNext();}else queueComparison();
 }
@@ -491,7 +491,7 @@ $('play').onclick=()=>{
  if(Number(slider.value)>=Number(slider.max))slider.value=0;
  playing=true;playPosition=Number(slider.value);playClock=performance.now();lastDraw=0;$('play').textContent='❚❚';$('play').setAttribute('aria-label','Pause timeline');$('play').title='Pause timeline';playbackFrame=requestAnimationFrame(playbackTick);
 };
-$('event-type').onchange=renderPlots;$('sync-zoom').onchange=()=>{if(zoomSynced())syncRawToProcessed();else updateRawWindow();};$('window').onchange=()=>setProcessedView(Number($('time-slider').value),$('window').value);$('raw-window-size').onchange=()=>{const start=rawWindowMode==='all'?Number($('time-slider').value):rawStart;setRawView(start,$('raw-window-size').value);};$('time-slider').oninput=()=>{if(playing){playPosition=Number($('time-slider').value);playClock=performance.now();}renderTraces();};
+$('event-type').onchange=renderPlots;$('window').onchange=()=>setProcessedView(Number($('time-slider').value),$('window').value);$('time-slider').oninput=()=>{if(playing){playPosition=Number($('time-slider').value);playClock=performance.now();}renderTraces();};
 function bound(x,v,upper=false){let a=0,b=x.length;while(a<b){const m=(a+b)>>1;if(x[m]<v||(upper&&x[m]===v))a=m+1;else b=m;}return a;}
 const traceRightPadding=78,peakThumbRadius=7;
 function positionPeakSliderLabels(){
@@ -608,7 +608,6 @@ function viewRange(total,start=0,span='all'){
  total=Math.max(0,total||0);const width=span==='all'?total:Math.min(total,Math.max(0,Number(span)||total));
  const lo=Math.max(0,Math.min(total-width,Number(start)||0));return {lo,hi:lo+width,span:width,total};
 }
-let rawStart=0,rawWindowMode='all';
 function setWindowValue(select,span){
  const value=span==='all'?'all':String(Math.max(.1,Math.round(Number(span)*10)/10));
  for(const option of [...select.options])if(option.dataset.custom&&option.value!==value)option.remove();
@@ -617,34 +616,22 @@ function setWindowValue(select,span){
  }
  select.value=value;return value;
 }
-function resetRawView(){rawStart=0;rawWindowMode=setWindowValue($('raw-window-size'),'all');}
-function getRawView(){return viewRange(currentRec()?.t.at(-1)||0,rawStart,rawWindowMode);}
+// Both charts share the same time window and navigation state.
 function getProcessedView(){return viewRange(currentRec()?.t.at(-1)||0,$('time-slider').value,$('window').value);}
-function zoomSynced(){return $('sync-zoom').checked===true;}
-function syncRawToProcessed(v=getProcessedView()){
- if(!zoomSynced())return;
- const mode=$('window').value,changed=rawWindowMode!==mode||rawStart!==v.lo;
- rawWindowMode=setWindowValue($('raw-window-size'),mode);rawStart=v.lo;
- if(changed)renderRaw();else updateRawWindow(v);
-}
-function setRawView(start,span){if(zoomSynced()){setProcessedView(start,span);return;}pausePlayback();rawWindowMode=setWindowValue($('raw-window-size'),span);rawStart=viewRange(currentRec()?.t.at(-1)||0,start,rawWindowMode).lo;renderRaw();}
+function getRawView(){return getProcessedView();}
+function setRawView(start,span){setProcessedView(start,span);}
 function setProcessedView(start,span){pausePlayback();setWindowValue($('window'),span);const v=viewRange(currentRec()?.t.at(-1)||0,start,$('window').value),slider=$('time-slider');slider.max=Math.max(0,v.total-v.span);slider.value=v.lo;renderTraces();}
-function updateRawWindow(processed=getProcessedView()){
- const raw=getRawView(),selection=$('raw-window'),start=Math.max(raw.lo,processed.lo),end=Math.min(raw.hi,processed.hi);
- selection.hidden=zoomSynced()||!raw.span||end<=start;
- if(!selection.hidden){selection.style.left=(100*(start-raw.lo)/raw.span)+'%';selection.style.width=(100*(end-start)/raw.span)+'%';}
-}
 function renderTraces(){
  const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id),v=getProcessedView(),{lo,hi,span:win,total:maxT}=v,slider=$('time-slider');
- slider.max=Math.max(0,maxT-win);slider.value=lo;slider.disabled=!r||win>=maxT;$('sync-zoom').disabled=!r;syncRawToProcessed(v);$('play').disabled=slider.disabled;$('window').disabled=!r;$('trace-chart').tabIndex=r?0:-1;$('trace-chart').setAttribute('aria-disabled',String(!r));if($('play').disabled&&playing)pausePlayback();$('time-label').textContent=r?duration(lo)+' – '+duration(hi):'';
+ slider.max=Math.max(0,maxT-win);slider.value=lo;slider.disabled=!r||win>=maxT;$('play').disabled=slider.disabled;$('window').disabled=!r;$('trace-chart').tabIndex=r?0:-1;$('trace-chart').setAttribute('aria-disabled',String(!r));if($('play').disabled&&playing)pausePlayback();$('time-label').textContent=r?duration(lo)+' – '+duration(hi):'';
  const cachedIds=new Set([...cache.values()].filter(a=>a.recordId===r?.id&&!a.error).map(a=>a.workflowId));const legend=r?workflows.filter(w=>cachedIds.has(w.id)||valid.some(a=>a.workflowId===w.id)):[];
- updateRawWindow(v);
+ renderRaw();
  const kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
  renderLegend(legend);const visible=visibleRuns(valid);
  const units=new Set(visible.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,alpha:workflowTraceAlpha,peaks:a.metrics.peaks.indices}));
  chart('trace-chart',processed,{lo,hi,...fixedTraceScale(processed),markers,showPeaks:true,rightPadding:traceRightPadding,yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
- $('unit-note').textContent=mixed?'Mixed output units · display standardized only.':'';$('trace-chart').title='Drag a box to zoom in time. Double-click to show the full recording. Fixed Y scale from the full recording (0.1st–99.9th percentiles, with padding); extreme values may be clipped visually only.'+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
+ $('trace-chart').title='Drag a box to zoom in time. Double-click to show the full recording. Fixed Y scale from the full recording (0.1st–99.9th percentiles, with padding); extreme values may be clipped visually only.'+(mixed?' Mixed workflow units are standardized for display only.':'')+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
 }
 function renderEventPeak(list,kind){
  const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).filter(({run})=>run?.metrics.event[kind]?.trials?.length).map(({w,run})=>({w,units:'Z',summary:run.metrics.event[kind].stability??C.eventStability(run.metrics.event[kind].trials)}));
@@ -716,12 +703,11 @@ $('metrics-close').onclick=()=>$('metrics-dialog').close();
 for(const id of ['peak-metrics','expanded-metrics','workflow-list'])$(id).addEventListener('click',e=>{const b=e.target.closest('[data-workflow-qc]');if(b){const r=results.find(r=>r.recordId===currentRec()?.id&&r.workflowId===b.dataset.workflowQc);showQC(r?.metrics?.qc,workflowBy(r?.workflowId)?.name);}});
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[],view=getRawView();
- rawStart=view.lo;$('raw-window-size').disabled=!r;$('raw-chart').tabIndex=r?0:-1;$('raw-chart').setAttribute('aria-disabled',String(!r));
+ $('raw-chart').tabIndex=r?0:-1;$('raw-chart').setAttribute('aria-disabled',String(!r));
  chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'Isosbestic',aux:true}]:[],{lo:view.lo,hi:view.hi,markers,rightPadding:traceRightPadding,splitChannels:true,yLabel:'Fluorescence',rightYLabel:'Isosbestic',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:'Load a recording'});
- updateRawWindow();
 }
 // A drag selects a time interval on either chart; a short click on raw still
-// centers the processed window. Each chart has its own zoom duration.
+// centers the shared time window.
 const rawCanvas=$('raw-chart'),processedCanvas=$('trace-chart');
 function bindPlotZoom(canvas,box,mode){
  let drag=null;
@@ -749,12 +735,10 @@ function bindPlotZoom(canvas,box,mode){
  canvas.ondblclick=e=>{if(!currentRec())return;e.preventDefault();box.hidden=true;if(mode==='raw')setRawView(0,'all');else setProcessedView(0,'all');};
 }
 bindPlotZoom(rawCanvas,$('raw-zoom-box'),'raw');bindPlotZoom(processedCanvas,$('processed-zoom-box'),'processed');
-let panFrame=0,panRawDirty=false,panProcessedDirty=false;
+let panFrame=0;
 function panView(mode,position,coalesce=false){
- pausePlayback();if(zoomSynced())mode='processed';
- if(mode==='raw'){rawStart=viewRange(getRawView().total,position,rawWindowMode).lo;panRawDirty=true;}
- else{const v=getProcessedView();$('time-slider').value=viewRange(v.total,position,v.span).lo;panProcessedDirty=true;}
- const draw=()=>{panFrame=0;if(panProcessedDirty){panProcessedDirty=false;renderTraces();}if(panRawDirty){panRawDirty=false;renderRaw();}};
+ pausePlayback();const v=getProcessedView();$('time-slider').value=viewRange(v.total,position,v.span).lo;
+ const draw=()=>{panFrame=0;renderTraces();};
  if(!coalesce){if(panFrame)cancelAnimationFrame(panFrame);draw();}else if(!panFrame)panFrame=requestAnimationFrame(draw);
 }
 rawCanvas.addEventListener('wheel',e=>{
@@ -794,7 +778,7 @@ function updatePeakThreshold(){
 }
 $('peak-threshold').oninput=e=>{setPeakThreshold(+e.target.value);if(!peakThresholdFrame)peakThresholdFrame=requestAnimationFrame(updatePeakThreshold);};
 $('peak-threshold').onchange=()=>{if(peakThresholdFrame){cancelAnimationFrame(peakThresholdFrame);updatePeakThreshold();}};
-function renderPlots(){if(entryMode==='rate'){renderRate();return;}renderTraces();renderRaw();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
+function renderPlots(){if(entryMode==='rate'){renderRate();return;}renderTraces();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
  const list=visibleRuns(valid),kind=$('event-type').value,ev=curves(list,'event',kind);chart('event-chart',ev,{event:true,yLabel:'Mean (Z)',xLabel:'Time (s)',empty:'No aligned events with valid baselines'});renderRecordingMetrics();renderSpontaneous(list);renderEventPeak(list,kind);renderEventAUC(list,kind);
  const pre=runCfg?.pre??3,post=runCfg?.post??5,skipped=list.reduce((n,r)=>n+(r.metrics.event[kind]?.excludedBaseline??0),0);$('event-note').textContent=skipped?skipped+' trial'+(skipped===1?'':'s')+' excluded across visible workflows (invalid pre-event SD).':'';const norm=' Each trial is Z-scored using its own '+pre+' s pre-event baseline.';$('event-chart').title='Mean event-aligned response.'+norm;$('evoked-peak-chart').title='Mean trial peak, 0–'+post+' s after event. First and last five valid events; absolute Δ shown when percentage is unreliable.'+norm;$('evoked-auc-chart').title='Signed area from event onset to '+post+' s. Dots: individual trials; horizontal bar: mean.'+norm;
 }
