@@ -43,10 +43,56 @@ function parseCSV(text,name,unit='auto'){
  const integrity=T.inspect(t,y,x,scale,missingRows);integrity.retainedFraction=(b-a)/t.length;
  return {name,t:grid,y:yy,x:xx,rate,events,integrity,source:'upload',timeUnit:inferred.unit,note:'Uniform grid '+rate.toFixed(2)+' Hz · '+(b-a)+'/'+t.length+' finite rows in longest continuous run · '+(scale===.001?'ms':'s')+' input ('+inferred.reason+')',origin,scale,eventSource:'Fluorescence columns'};
 }
-async function unzip(buf,onProgress){const dv=new DataView(buf),bytes=new Uint8Array(buf);let e=buf.byteLength-22;while(e>=Math.max(0,buf.byteLength-65557)&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0||dv.getUint32(e,true)!==0x06054b50)throw Error('Invalid ZIP');
- const count=dv.getUint16(e+10,true),out=[];let at=dv.getUint32(e+16,true),total=0;
- for(let i=0;i<count;i++){if(onProgress){onProgress(i/count);if(i%8===0)await new Promise(resolve=>setTimeout(resolve,0));}if(dv.getUint32(at,true)!==0x02014b50)throw Error('Invalid ZIP directory');const flags=dv.getUint16(at+8,true),method=dv.getUint16(at+10,true),size=dv.getUint32(at+20,true),plain=dv.getUint32(at+24,true),len=dv.getUint16(at+28,true),extra=dv.getUint16(at+30,true),comment=dv.getUint16(at+32,true),off=dv.getUint32(at+42,true),name=new TextDecoder().decode(bytes.subarray(at+46,at+46+len));at+=46+len+extra+comment;if(!/\.(csv|tsv|txt)$/i.test(name)||name.includes('__MACOSX/'))continue;if(flags&1)throw Error('Encrypted ZIP not supported');total+=plain;if(total>300e6)throw Error('ZIP expands beyond 300 MB');const start=off+30+dv.getUint16(off+26,true)+dv.getUint16(off+28,true),data=bytes.subarray(start,start+size);let raw;if(method===0)raw=data;else if(method===8)raw=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();else continue;out.push({name,text:new TextDecoder().decode(raw)});}
- onProgress?.(1);return out;
+// ZIP directory is read first; member data is inflated only when needed.
+// Keep a per-member safety guard, not an aggregate decompression limit.
+const zipMemberLimit=300e6;
+async function zipEntries(file,onProgress){
+ const archive=typeof file.slice==='function'&&Number.isFinite(file.size)?file:new Blob([await file.arrayBuffer()]);
+ const read=async(start,end)=>{
+  if(start<0||end<start||end>archive.size)throw Error('Invalid ZIP offset');
+  return archive.slice(start,end).arrayBuffer();
+ };
+ if(archive.size<22)throw Error('Invalid ZIP');
+ const tailStart=Math.max(0,archive.size-65557),tail=await read(tailStart,archive.size),end=new DataView(tail);
+ let e=tail.byteLength-22;
+ while(e>=0&&(end.getUint32(e,true)!==0x06054b50||e+22+end.getUint16(e+20,true)!==tail.byteLength))e--;
+ if(e<0)throw Error('Invalid ZIP');
+ const count=end.getUint16(e+10,true),dirSize=end.getUint32(e+12,true),dirOffset=end.getUint32(e+16,true);
+ if(end.getUint16(e+4,true)||end.getUint16(e+6,true)||count===65535||dirSize===0xffffffff||dirOffset===0xffffffff)throw Error('ZIP64 or split ZIP not supported; unzip and drop the folders instead');
+ if(dirSize>64e6||dirOffset+dirSize>tailStart+e)throw Error('Invalid or oversized ZIP directory');
+ const directory=await read(dirOffset,dirOffset+dirSize),dv=new DataView(directory),bytes=new Uint8Array(directory),decoder=new TextDecoder(),entries=[];
+ let at=0;
+ for(let i=0;i<count;i++){
+  if(onProgress){onProgress(i/count);if(i%64===0)await new Promise(resolve=>setTimeout(resolve,0));}
+  if(at+46>dv.byteLength||dv.getUint32(at,true)!==0x02014b50)throw Error('Invalid ZIP directory');
+  const flags=dv.getUint16(at+8,true),method=dv.getUint16(at+10,true),size=dv.getUint32(at+20,true),plain=dv.getUint32(at+24,true),len=dv.getUint16(at+28,true),extra=dv.getUint16(at+30,true),comment=dv.getUint16(at+32,true),off=dv.getUint32(at+42,true);
+  if(at+46+len+extra+comment>dv.byteLength)throw Error('Invalid ZIP member');
+  const name=decoder.decode(bytes.subarray(at+46,at+46+len)).replace(/\\/g,'/');
+  at+=46+len+extra+comment;
+  if(!isData(name))continue;
+  entries.push({name,text:async()=>{
+   if(flags&1)throw Error('Encrypted ZIP member not supported');
+   if(plain>zipMemberLimit)throw Error('Individual ZIP file expands beyond 300 MB; split this recording before importing');
+   const local=new DataView(await read(off,off+30));
+   if(local.getUint32(0,true)!==0x04034b50)throw Error('Invalid ZIP member header');
+   const start=off+30+local.getUint16(26,true)+local.getUint16(28,true);
+   if(start+size>dirOffset)throw Error('Invalid ZIP member data');
+   const member=archive.slice(start,start+size);
+   if(method===0){if(size!==plain)throw Error('Invalid ZIP member size');return member.text();}
+   if(method!==8)throw Error('Unsupported ZIP compression method');
+   const reader=member.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(),decoder=new TextDecoder();
+   let length=0,text='';
+   try{for(;;){const {done,value}=await reader.read();if(done)break;length+=value.byteLength;if(length>plain||length>zipMemberLimit)throw Error('ZIP member exceeds its declared size');text+=decoder.decode(value,{stream:true});}
+    if(length!==plain)throw Error('ZIP member size mismatch');return text+decoder.decode();
+   }catch(error){await reader.cancel().catch(()=>{});throw error;}finally{reader.releaseLock();}
+  }});
+ }
+ onProgress?.(1);return entries;
+}
+// Compatibility helper for callers that explicitly want materialized ZIP text.
+async function unzip(buf,onProgress){
+ const entries=await zipEntries(new Blob([buf]),onProgress);
+ const out=[];for(const e of entries)out.push({name:e.name,text:await e.text()});return out;
 }
 // RWD stores active-low TTL pulses as State 0 (onset), then State 1 (offset).
 // Keep distinct input names if the recording has more than one TTL input.
@@ -101,7 +147,7 @@ async function droppedFiles(transfer){
  if(!entries.length||entries.some(e=>!e))return flat;
  const files=[];
  async function visit(entry){
-  if(entry.isFile){if(!/\.(csv|tsv|txt|zip)$/i.test(entry.name))return;const f=await new Promise((resolve,reject)=>entry.file(resolve,reject));files.push({name:f.name,path:entry.fullPath,size:f.size,lastModified:f.lastModified,text:()=>f.text(),arrayBuffer:()=>f.arrayBuffer()});}
+  if(entry.isFile){if(!/\.(csv|tsv|txt|zip)$/i.test(entry.name))return;const f=await new Promise((resolve,reject)=>entry.file(resolve,reject));files.push({name:f.name,path:entry.fullPath,size:f.size,lastModified:f.lastModified,text:()=>f.text(),arrayBuffer:()=>f.arrayBuffer(),slice:(start,end)=>f.slice(start,end)});}
   else if(entry.isDirectory){const reader=entry.createReader();for(;;){const batch=await new Promise((resolve,reject)=>reader.readEntries(resolve,reject));if(!batch.length)break;for(const child of batch)await visit(child);}}
  }
  for(const entry of entries)await visit(entry);
@@ -113,7 +159,7 @@ async function importFiles(files,unit='auto',onProgress){
  const breathe=()=>new Promise(resolve=>setTimeout(resolve,0));
  for(let i=0;i<files.length;i++){
   const f=files[i],path=filePath(f);report('Reading',i,files.length,0);if(onProgress)await breathe();
-  try{if(/\.zip$/i.test(path))entries.push(...(await unzip(await f.arrayBuffer(),onProgress?fraction=>report('Reading',i+fraction,files.length,0):undefined)).map(e=>({...e,name:path+'/'+e.name,sourceFile:f})));else if(isData(path))entries.push({name:path,text:await f.text(),sourceFile:f});}
+  try{if(/\.zip$/i.test(path))entries.push(...(await zipEntries(f,onProgress?fraction=>report('Reading',i+fraction,files.length,0):undefined)).map(e=>({...e,name:path+'/'+e.name,sourceFile:f})));else if(isData(path))entries.push({name:path,text:()=>f.text(),sourceFile:f});}
   catch(e){errors.push(path+': '+e.message);}
   report('Reading',i+1,files.length,0);
  }
@@ -121,9 +167,9 @@ async function importFiles(files,unit='auto',onProgress){
  const candidates=entries.filter(f=>{const label=base(f.name),group=siblings.get(parent(f.name));return label!=='events.csv'&&label!=='fluorescence-unaligned.csv'&&!( /^fluorescence[_-].*\.csv$/i.test(label)&&group.has('fluorescence.csv'));});
  for(let i=0;i<candidates.length;i++){
   const f=candidates[i],label=base(f.name),group=siblings.get(parent(f.name));report('Parsing',i,candidates.length,.5);if(onProgress)await breathe();
-  let rec;try{rec=parseCSV(f.text,f.name.split('/').at(-1),unit);}catch(e){errors.push(f.name+': '+e.message);continue;}
+  let rec;try{rec=parseCSV(await f.text(),f.name.split('/').at(-1),unit);}catch(e){errors.push(f.name+': '+e.message);continue;}
   const ev=group.get('events.csv'),native=group.get('fluorescence-unaligned.csv');
-  try{if(ev)attachRWD(rec,ev.text);if(native)attachNativeIntegrity(rec,native.text);}catch(e){errors.push(f.name+': '+e.message);continue;}
+  try{if(ev)attachRWD(rec,await ev.text());if(native)attachNativeIntegrity(rec,await native.text());}catch(e){errors.push(f.name+': '+e.message);continue;}
   if(label==='fluorescence.csv'&&parent(f.name)){const folders=parent(f.name).split('/').filter(Boolean);rec.name=(folders.at(-2)&&!folders.at(-2).toLowerCase().endsWith('.zip')?folders.at(-2)+' / ':'')+folders.at(-1)+' / '+rec.name;}
   records.push(rec);recordFiles.push(f.sourceFile);
  }
@@ -136,5 +182,5 @@ async function importSingle(files,unit='auto'){
  if(!records.length)throw Error(errors[0]||'No valid recording found.');
  return {record:records[0],errors,file:recordFiles[0]};
 }
-const api={inferTimeUnit,parseCSV,unzip,importFiles,importSingle,attachRWD,droppedFiles};root.FPXImport=api;if(typeof module!=='undefined')module.exports=api;
+const api={inferTimeUnit,parseCSV,unzip,zipEntries,importFiles,importSingle,attachRWD,droppedFiles};root.FPXImport=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);
