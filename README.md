@@ -23,7 +23,7 @@ Your experimental recording data stays in your browser.
 
 ## How it works
 
-Use the time-window dropdowns next to Raw recordings and Processed recordings, or drag a box over either plot to zoom to the selected interval.
+Use the time-window dropdowns next to Raw recordings and Processed recordings, or drag a box over either plot to zoom to the selected interval. Enable Sync zoom to link both time windows.
 
 **One raw recording → multiple processing workflows → comparable traces, spontaneous transients, event responses and QC scores.**
 
