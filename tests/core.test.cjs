@@ -295,3 +295,26 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  const rated=sent.find(x=>x.m.type==='rated');assert(rated);assert.equal(rated.m.qc.value,87);assert.equal(rated.m.preview.y.length,501);assert(Math.abs(rated.m.preview.y[500]-out.y[500])<1e-6);assert.equal(rated.m.preview.units,'Z');assert(rated.m.preview.bounds[0]<-1&&rated.m.preview.bounds[1]>1);assert.equal(rated.transfer[0],rated.m.preview.y.buffer);
  console.log('Full-recording quick rating preview and fixed display range passed.');
 }
+
+// The two Explore plots keep separate zoom windows, including arbitrary drag selections.
+{
+ const vm=require('node:vm'),source=fs.readFileSync(__dirname+'/../assets/app.js','utf8');
+ const code=source.slice(source.indexOf('function viewRange('),source.indexOf('function renderTraces(){'))+
+  source.slice(source.indexOf("const rawCanvas=$('raw-chart'),processedCanvas=$('trace-chart');"),source.indexOf('function setPeakThreshold('));
+ const nodes=new Map(),make=()=>({value:'0',style:{},hidden:false,options:[],focus(){},setPointerCapture(id){this.capture=id},hasPointerCapture(id){return this.capture===id},releasePointerCapture(){this.capture=null},getBoundingClientRect(){return {left:0,top:0,bottom:200,width:736,height:200}},addEventListener(k,fn){this[k]=fn},append(o){this.options.push(o);o.remove=()=>this.options.splice(this.options.indexOf(o),1)}});
+ const $=id=>{if(!nodes.has(id))nodes.set(id,make());return nodes.get(id)};
+ for(const id of ['window','raw-window-size']){const el=$(id);for(const value of ['all','5','10','15','30','60','300','900','1800'])el.append({value,dataset:{}});}
+ $('window').value='60';$('raw-window-size').value='all';
+ const rec={id:'r',t:[0,1800]},frames=[];let rawDraws=0,processedDraws=0;
+ const ctx={currentRec:()=>rec,$,document:{createElement:()=>({dataset:{}})},pausePlayback(){},renderRaw(){rawDraws++;ctx.updateRawWindow()},renderTraces(){processedDraws++;ctx.updateRawWindow()},traceRightPadding:78,requestAnimationFrame:fn=>frames.push(fn),cancelAnimationFrame(){}};
+ vm.runInNewContext(code,ctx);assert.equal(ctx.getRawView().span,1800);assert.equal(ctx.getProcessedView().span,60);
+ ctx.setRawView(500,300);assert.equal(ctx.getRawView().lo,500);assert.equal(ctx.getRawView().hi,800);assert.equal(ctx.getProcessedView().lo,0);
+ ctx.setProcessedView(550,60);assert.equal(ctx.getProcessedView().lo,550);assert.equal(ctx.getRawView().lo,500);assert.equal($('raw-window').style.left,100*50/300+'%');assert.equal($('raw-window').style.width,'20%');
+ const drag=(id,x1,x2)=>{const c=$(id),event=x=>({button:0,isPrimary:true,pointerId:1,pointerType:'mouse',clientX:x,clientY:80,preventDefault(){}});c.onpointerdown(event(x1));c.onpointermove(event(x2));c.onpointerup(event(x2));};
+ drag('raw-chart',158,458);assert.equal(ctx.getRawView().lo,550);assert.equal(ctx.getRawView().span,150);assert.equal(ctx.getProcessedView().span,60);
+ drag('trace-chart',508,208);assert.equal(ctx.getProcessedView().lo,565);assert.equal(ctx.getProcessedView().span,30);assert.equal(ctx.getRawView().span,150);
+ assert.equal($('raw-zoom-box').hidden,true);assert.equal($('processed-zoom-box').hidden,true);
+ ctx.setProcessedView(1790,60);assert.equal(ctx.getProcessedView().lo,1740);assert.equal($('raw-window').hidden,true);
+ ctx.setProcessedView(0,'all');assert.equal(ctx.getProcessedView().span,1800);ctx.resetRawView();assert.equal(ctx.getRawView().span,1800);
+ assert(rawDraws>0&&processedDraws>0);console.log('Independent raw and processed zoom, drag selection, overlap, and edge-clamping checks passed.');
+}
