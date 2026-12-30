@@ -204,7 +204,7 @@ $('restore-defaults').onclick=()=>{
  workflows=presetNames.map((name,i)=>{const existing=previous.find(w=>w.name===name&&!used.has(w.id));if(existing)used.add(existing.id);const preset=make(name,i);if(existing)preset.id=existing.id;return preset;});
  workflows.push(...previous.filter(w=>!used.has(w.id)&&!isRetiredDefault(w)).map(w=>({...w,selected:false})));
  active=workflows[1].id;editNotice='';
- setWindowValue($('window'),60);resetRawView();$('play-speed').value='20';$('time-slider').value=0;
+ $('sync-zoom').checked=false;setWindowValue($('window'),60);resetRawView();$('play-speed').value='20';$('time-slider').value=0;
  pausePlayback();setPeakThreshold(defaultPeakThreshold);refreshTransientResults();renderWorkflows();renderPlots();changed();
 };
 function download(name,data,type='text/plain'){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
@@ -467,7 +467,7 @@ $('play').onclick=()=>{
  if(Number(slider.value)>=Number(slider.max))slider.value=0;
  playing=true;playPosition=Number(slider.value);playClock=performance.now();lastDraw=0;$('play').textContent='❚❚';$('play').setAttribute('aria-label','Pause timeline');$('play').title='Pause timeline';playbackFrame=requestAnimationFrame(playbackTick);
 };
-$('event-type').onchange=renderPlots;$('window').onchange=()=>setProcessedView(Number($('time-slider').value),$('window').value);$('raw-window-size').onchange=()=>{const start=rawWindowMode==='all'?Number($('time-slider').value):rawStart;setRawView(start,$('raw-window-size').value);};$('time-slider').oninput=()=>{if(playing){playPosition=Number($('time-slider').value);playClock=performance.now();}renderTraces();};
+$('event-type').onchange=renderPlots;$('sync-zoom').onchange=()=>{if(zoomSynced())syncRawToProcessed();else updateRawWindow();};$('window').onchange=()=>setProcessedView(Number($('time-slider').value),$('window').value);$('raw-window-size').onchange=()=>{const start=rawWindowMode==='all'?Number($('time-slider').value):rawStart;setRawView(start,$('raw-window-size').value);};$('time-slider').oninput=()=>{if(playing){playPosition=Number($('time-slider').value);playClock=performance.now();}renderTraces();};
 function bound(x,v,upper=false){let a=0,b=x.length;while(a<b){const m=(a+b)>>1;if(x[m]<v||(upper&&x[m]===v))a=m+1;else b=m;}return a;}
 const traceRightPadding=78,peakThumbRadius=7;
 function positionPeakSliderLabels(){
@@ -596,16 +596,23 @@ function setWindowValue(select,span){
 function resetRawView(){rawStart=0;rawWindowMode=setWindowValue($('raw-window-size'),'all');}
 function getRawView(){return viewRange(currentRec()?.t.at(-1)||0,rawStart,rawWindowMode);}
 function getProcessedView(){return viewRange(currentRec()?.t.at(-1)||0,$('time-slider').value,$('window').value);}
-function setRawView(start,span){pausePlayback();rawWindowMode=setWindowValue($('raw-window-size'),span);rawStart=viewRange(currentRec()?.t.at(-1)||0,start,rawWindowMode).lo;renderRaw();}
+function zoomSynced(){return $('sync-zoom').checked===true;}
+function syncRawToProcessed(v=getProcessedView()){
+ if(!zoomSynced())return;
+ const mode=$('window').value,changed=rawWindowMode!==mode||rawStart!==v.lo;
+ rawWindowMode=setWindowValue($('raw-window-size'),mode);rawStart=v.lo;
+ if(changed)renderRaw();else updateRawWindow(v);
+}
+function setRawView(start,span){if(zoomSynced()){setProcessedView(start,span);return;}pausePlayback();rawWindowMode=setWindowValue($('raw-window-size'),span);rawStart=viewRange(currentRec()?.t.at(-1)||0,start,rawWindowMode).lo;renderRaw();}
 function setProcessedView(start,span){pausePlayback();setWindowValue($('window'),span);const v=viewRange(currentRec()?.t.at(-1)||0,start,$('window').value),slider=$('time-slider');slider.max=Math.max(0,v.total-v.span);slider.value=v.lo;renderTraces();}
 function updateRawWindow(processed=getProcessedView()){
  const raw=getRawView(),selection=$('raw-window'),start=Math.max(raw.lo,processed.lo),end=Math.min(raw.hi,processed.hi);
- selection.hidden=!raw.span||end<=start;
+ selection.hidden=zoomSynced()||!raw.span||end<=start;
  if(!selection.hidden){selection.style.left=(100*(start-raw.lo)/raw.span)+'%';selection.style.width=(100*(end-start)/raw.span)+'%';}
 }
 function renderTraces(){
  const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id),v=getProcessedView(),{lo,hi,span:win,total:maxT}=v,slider=$('time-slider');
- slider.max=Math.max(0,maxT-win);slider.value=lo;slider.disabled=!r||win>=maxT;$('play').disabled=slider.disabled;$('window').disabled=!r;$('trace-chart').tabIndex=r?0:-1;$('trace-chart').setAttribute('aria-disabled',String(!r));if($('play').disabled&&playing)pausePlayback();$('time-label').textContent=r?duration(lo)+' – '+duration(hi):'';
+ slider.max=Math.max(0,maxT-win);slider.value=lo;slider.disabled=!r||win>=maxT;$('sync-zoom').disabled=!r;syncRawToProcessed(v);$('play').disabled=slider.disabled;$('window').disabled=!r;$('trace-chart').tabIndex=r?0:-1;$('trace-chart').setAttribute('aria-disabled',String(!r));if($('play').disabled&&playing)pausePlayback();$('time-label').textContent=r?duration(lo)+' – '+duration(hi):'';
  const cachedIds=new Set([...cache.values()].filter(a=>a.recordId===r?.id&&!a.error).map(a=>a.workflowId));const legend=r?workflows.filter(w=>cachedIds.has(w.id)||valid.some(a=>a.workflowId===w.id)):[];
  updateRawWindow(v);
  const kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[];
@@ -719,7 +726,7 @@ function bindPlotZoom(canvas,box,mode){
 bindPlotZoom(rawCanvas,$('raw-zoom-box'),'raw');bindPlotZoom(processedCanvas,$('processed-zoom-box'),'processed');
 let panFrame=0,panRawDirty=false,panProcessedDirty=false;
 function panView(mode,position,coalesce=false){
- pausePlayback();
+ pausePlayback();if(zoomSynced())mode='processed';
  if(mode==='raw'){rawStart=viewRange(getRawView().total,position,rawWindowMode).lo;panRawDirty=true;}
  else{const v=getProcessedView();$('time-slider').value=viewRange(v.total,position,v.span).lo;panProcessedDirty=true;}
  const draw=()=>{panFrame=0;if(panProcessedDirty){panProcessedDirty=false;renderTraces();}if(panRawDirty){panRawDirty=false;renderRaw();}};
