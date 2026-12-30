@@ -799,3 +799,11 @@ html[data-theme=light] .entry-arrow,html[data-theme=light] .guide-arrow{backgrou
 .analysis-dashboard{container-type:inline-size}
 @container(max-width:760px){.analysis-dashboard .transient-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}.analysis-dashboard .threshold-panel{grid-column:1/-1}.transient-heading{height:39px}}
 @container(max-width:460px){.analysis-dashboard .transient-row{grid-template-columns:minmax(0,1fr)}.transient-heading{height:auto;min-height:28px}}
+
+/* Compact paired trace panels, with identical plot widths and a separate legend. */
+.analysis-dashboard{row-gap:15px}
+.analysis-dashboard .raw-overview{height:clamp(104px,13vh,136px)}
+.analysis-dashboard .processed-panel .chart-container.large{height:clamp(120px,15vh,154px)}
+.analysis-dashboard .raw-panel,.analysis-dashboard .processed-panel{margin-bottom:0;padding-bottom:0}
+#threshold-chart:not([aria-disabled="true"]){cursor:ew-resize;touch-action:none}
+#threshold-chart.dragging{cursor:grabbing}
