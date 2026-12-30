@@ -213,11 +213,12 @@ $('import-workflow').onclick=()=>$('workflow-file').click();$('workflow-file').o
 const sampleCount=10;
 let entryMode='explore',fileMode='explore',syntheticMode='explore';
 let batchRecords=[],batchIndex=0,batchRates=new Map(),batchErrors=[],ratingIndex=-1;
+const rateCards=new Map();
 let loadEpoch=0,nextSample=1+Math.floor(Math.random()*sampleCount);
 const sampleCache=new Map();
 function loadStatus(message='',error=false){for(const id of ['load-status','landing-status']){const el=$(id);el.textContent=message;el.hidden=!message;el.style.color=error?'var(--danger)':'';}}
 function setRecording(r,mode='explore',keepBatch=false){
- if(!keepBatch){batchRecords=r?[{...r,id:uid(),selected:true}]:[];batchIndex=0;batchRates=new Map();batchErrors=[];ratingIndex=-1;}
+ if(!keepBatch){rateCards.clear();$('rate-results').replaceChildren();batchRecords=r?[{...r,id:uid(),selected:true}]:[];batchIndex=0;batchRates=new Map();batchErrors=[];ratingIndex=-1;}
  entryMode=r?mode:'explore';
  if(r){r=batchRecords[batchIndex]||{...r,id:uid(),selected:true};records=[r]}else records=[];
  pausePlayback();$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
@@ -225,53 +226,74 @@ function setRecording(r,mode='explore',keepBatch=false){
  if(r&&entryMode==='rate'){$('rate-result-heading').focus({preventScroll:true});rateNext();}else queueComparison();
 }
 function renderRate(){
- renderBatchList();
- const r=currentRec();if(!r||entryMode!=='rate')return;
- $('rate-name').textContent=r.name;
- $('rate-meta').textContent=duration(r.t.at(-1)-r.t[0])+' · '+fmt(r.rate,1)+' Hz';
- const rateResult=batchRates.get(r.id),q=rateResult?.qc,button=$('rate-score-button'),error=rateResult?.error||q?.reason||'';
- button.className='qc-score qc-score-large '+qcClass(q);button.innerHTML=qcShield(q,!rateResult);button.disabled=!q;
- button.dataset.review=q?.review?.flags?.length?'1':'0';button.title=q?'FPViz QC for the whole recording · click for breakdown':'FPViz QC pending';
- button.setAttribute('aria-label',q?'FPViz QC: '+fmt(q.value,0)+' out of 100':rateResult?'FPViz QC unavailable':'Calculating FPViz QC');
- button.onclick=()=>showQC(q,'FPViz');
- const review=$('rate-review'),flags=q?.review?.flags??[];review.hidden=!flags.length;review.textContent=flags.map(f=>f.label).join(' · ');
- const err=$('rate-error');err.hidden=!error;err.textContent=error;
- const preview=rateResult?.preview;
- $('rate-preview-title').textContent=r.t.at(-1)-r.t[0]<300?'Processed recording · full trace':'Processed recording · first 5 min';
- chart('rate-chart',preview?[{x:preview.t,y:preview.y,color:'#38ad86',width:1.15}]:[],{lo:preview?.t?.[0]??0,hi:preview?Math.max(preview.t[0]+1,preview.t.at(-1)):300,yLabel:preview?.units??'Z',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:rateResult?'Processed trace unavailable':'Processing your recording…'});
+ if(entryMode!=='rate'||!batchRecords.length)return;
+ const list=$('rate-results'),ids=batchRecords.map(r=>r.id);
+ $('rate-batch-summary').textContent=batchRecords.length===1?(batchRates.size?'1 recording rated':'Rating 1 recording…'):batchRates.size+' of '+batchRecords.length+' rated';
+ const imp=$('rate-import-status');imp.hidden=!batchErrors.length;imp.textContent=batchErrors.length?'Skipped '+batchErrors.length+' unreadable or non-recording file(s).':'';
+ list.classList.toggle('single',batchRecords.length===1);
+ if(ids.length!==rateCards.size||ids.some(id=>!rateCards.has(id))){
+  rateCards.clear();list.replaceChildren();
+  batchRecords.forEach((rec,index)=>{
+   const card=document.createElement('article');card.className='rate-card';card.innerHTML=
+    '<div class="rate-card-heading"><div><h3>'+esc(rec.name)+'</h3><p class="hint">'+esc(duration(rec.t.at(-1)-rec.t[0])+' · '+fmt(rec.rate,1)+' Hz')+'</p></div><button type="button" class="rate-explore-button">Explore ›</button></div>'+
+    '<div class="rate-trace"><canvas id="rate-chart-'+index+'" class="rate-chart" aria-label="'+(rec.t.at(-1)-rec.t[0]<300?'Full processed recording':'First five minutes of processed recording')+'"></canvas></div>'+
+    '<div class="rate-score"><h3>FPViz QC</h3><button type="button" class="qc-score qc-score-large unscored" aria-haspopup="dialog"></button><p class="rate-review" hidden></p><p class="rate-error" hidden></p></div>';
+   const node={card,chart:card.querySelector('canvas'),button:card.querySelector('.qc-score'),review:card.querySelector('.rate-review'),error:card.querySelector('.rate-error'),lastPhase:null,lastResult:null,lastSize:null,start:rec.t[0],drag:null,frame:0};
+   card.querySelector('.rate-explore-button').onclick=()=>{++loadEpoch;batchIndex=index;setRecording(rec,'explore',true);};
+   rateCards.set(rec.id,node);list.append(card);bindRatePan(rec,node);
+  });
+ }
+ batchRecords.forEach((rec,index)=>{
+  const node=rateCards.get(rec.id),result=batchRates.get(rec.id),q=result?.qc,phase=result?'done':ratingIndex===index?'rating':'waiting';
+  const error=result?.error||q?.reason||'',flags=q?.review?.flags??[];
+  const changed=node.lastPhase!==phase||node.lastResult!==result;
+  if(changed){
+   const button=node.button;button.className='qc-score qc-score-large '+qcClass(q);button.innerHTML=qcShield(q,!result);button.disabled=!q;
+   button.dataset.review=flags.length?'1':'0';button.title=q?'FPViz QC for the whole recording · click for breakdown':result?'FPViz QC unavailable':'FPViz QC pending';
+   button.setAttribute('aria-label',q?'FPViz QC: '+fmt(q.value,0)+' out of 100':result?'FPViz QC unavailable':phase==='rating'?'Calculating FPViz QC':'Waiting for QC');
+   button.onclick=()=>showQC(q,'FPViz');
+   node.review.hidden=!flags.length;node.review.textContent=flags.map(f=>f.label).join(' · ');
+   node.error.hidden=!error;node.error.textContent=error;node.lastPhase=phase;node.lastResult=result;
+  }
+  const rect=node.chart.getBoundingClientRect(),size=[Math.round(rect.width),Math.round(rect.height),devicePixelRatio,document.documentElement.dataset.theme].join(':');
+  if(changed||node.lastSize!==size){
+   drawRateCard(rec,node,result,phase);node.lastSize=size;
+  }
+ });
+}
+function rateWindow(rec,start){
+ const first=rec.t[0],last=rec.t.at(-1),span=Math.min(300,last-first),lo=Math.max(first,Math.min(last-span,start));return {lo,hi:Math.max(lo+1,Math.min(last,lo+span)),span};
+}
+function drawRateCard(rec,node,result=batchRates.get(rec.id),phase=node.lastPhase){
+ const preview=result?.preview,window=rateWindow(rec,node.start);node.start=window.lo;
+ const canPan=!!preview&&rec.t.at(-1)-rec.t[0]>300;
+ node.chart.classList.toggle('pannable',canPan);node.chart.tabIndex=canPan?0:-1;
+ node.chart.title=canPan?'Drag left or right to scroll · arrow keys move by one minute':'Full processed recording';
+ node.chart.setAttribute('aria-label',(canPan?'Processed trace, drag to scroll, ':'Processed trace, ')+duration(window.lo)+' to '+duration(window.hi));
+ chart(node.chart.id,preview?[{x:rec.t,y:preview.y,color:'#38ad86',width:1.15}]:[],{lo:window.lo,hi:window.hi,yBounds:preview?.bounds??undefined,yLabel:preview?.units??'Z',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:result?'Processed trace unavailable':phase==='rating'?'Processing recording…':'Waiting for processing…'});
+}
+function bindRatePan(rec,node){
+ const c=node.chart,canPan=()=>!!batchRates.get(rec.id)?.preview&&rec.t.at(-1)-rec.t[0]>300;
+ const move=start=>{node.start=rateWindow(rec,start).lo;if(!node.frame)node.frame=requestAnimationFrame(()=>{node.frame=0;if(entryMode==='rate'&&rateCards.get(rec.id)===node)drawRateCard(rec,node);});};
+ c.onpointerdown=e=>{if(!canPan()||e.button!==0)return;node.drag={id:e.pointerId,x:e.clientX,start:node.start,width:Math.max(1,c.getBoundingClientRect().width-72)};c.setPointerCapture(e.pointerId);c.classList.add('panning');};
+ c.onpointermove=e=>{const d=node.drag;if(!d||d.id!==e.pointerId)return;move(d.start-(e.clientX-d.x)*300/d.width);};
+ const end=e=>{if(node.drag?.id!==e.pointerId)return;node.drag=null;c.classList.remove('panning');if(c.hasPointerCapture(e.pointerId))c.releasePointerCapture(e.pointerId);};
+ c.onpointerup=end;c.onpointercancel=end;c.onlostpointercapture=()=>{node.drag=null;c.classList.remove('panning');};
+ c.onkeydown=e=>{if(!canPan())return;let start=node.start;if(e.key==='ArrowLeft')start-=60;else if(e.key==='ArrowRight')start+=60;else if(e.key==='Home')start=rec.t[0];else if(e.key==='End')start=rec.t.at(-1)-300;else return;e.preventDefault();move(start);};
 }
 function renderBatchNavigation(){
  const many=batchRecords.length>1;
- for(const prefix of ['rate','explore']){
-  const nav=$(prefix+'-batch-nav');nav.hidden=!many;
-  $(prefix+'-batch-count').textContent=(batchIndex+1)+' / '+batchRecords.length+' recordings';
-  $(prefix+'-batch-prev').disabled=batchIndex<=0;
-  $(prefix+'-batch-next').disabled=batchIndex>=batchRecords.length-1;
- }
+ $('explore-batch-nav').hidden=!many;
+ $('explore-batch-count').textContent=(batchIndex+1)+' / '+batchRecords.length+' recordings';
+ $('explore-batch-prev').disabled=batchIndex<=0;
+ $('explore-batch-next').disabled=batchIndex>=batchRecords.length-1;
 }
 function selectBatch(index){
  if(index<0||index>=batchRecords.length||index===batchIndex)return;
- batchIndex=index;
- if(entryMode==='rate'){records=[batchRecords[index]];renderRecords();renderRate();}
- else setRecording(batchRecords[index],'explore',true);
+ batchIndex=index;setRecording(batchRecords[index],'explore',true);
 }
-for(const prefix of ['rate','explore']){
- $(prefix+'-batch-prev').onclick=()=>selectBatch(batchIndex-1);
- $(prefix+'-batch-next').onclick=()=>selectBatch(batchIndex+1);
-}
-function renderBatchList(){
- const many=batchRecords.length>1,wrap=$('rate-batch'),list=$('rate-batch-list');
- wrap.hidden=!many;
- $('rate-import-status').hidden=!batchErrors.length;
- $('rate-import-status').textContent=batchErrors.length?'Skipped '+batchErrors.length+' unreadable or non-recording file(s).':'';
- if(!many)return;
- $('rate-batch-summary').textContent=batchRates.size+' of '+batchRecords.length+' rated';
- list.innerHTML=batchRecords.map((rec,i)=>{
-  const result=batchRates.get(rec.id),q=result?.qc,sub=result?.error?'QC unavailable':q?.reason?'QC unavailable':result?'Rated':i===ratingIndex?'Rating…':'Waiting';
-  return '<button type="button" class="batch-rate-row'+(i===batchIndex?' selected':'')+'" data-rate-index="'+i+'" aria-pressed="'+(i===batchIndex)+'"><span class="batch-rate-name"><strong>'+esc(rec.name)+'</strong><small>'+esc(sub)+'</small></span><span class="qc-score '+qcClass(q)+'">'+qcShield(q,!result)+'</span></button>';
- }).join('');
- for(const button of list.querySelectorAll('[data-rate-index]'))button.onclick=()=>selectBatch(+button.dataset.rateIndex);
-}
+$('explore-batch-prev').onclick=()=>selectBatch(batchIndex-1);
+$('explore-batch-next').onclick=()=>selectBatch(batchIndex+1);
 function rateNext(){
  if(entryMode!=='rate')return;
  const index=batchRecords.findIndex(rec=>!batchRates.has(rec.id));
@@ -330,7 +352,6 @@ function renderRecords(){
 
 const returnToStart=()=>{++loadEpoch;loadStatus();setRecording(null)};
 $('clear-recordings').onclick=returnToStart;$('back-start').onclick=returnToStart;
-$('rate-explore').onclick=()=>{const r=currentRec();if(r){++loadEpoch;setRecording(r,'explore',true)}};
 function bindDrop(id,mode){
  const drop=$(id),browse=()=>{fileMode=mode;$('files').click();};
  drop.onclick=browse;drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();browse()}};
@@ -339,8 +360,6 @@ function bindDrop(id,mode){
 }
 bindDrop('drop','explore');bindDrop('rate-drop','rate');bindDrop('explore-drop','explore');
 $('files').onchange=()=>{load([...$('files').files],fileMode);$('files').value=''};
-$('folder-files').onchange=()=>{load([...$('folder-files').files],fileMode);$('folder-files').value=''};
-for(const button of document.querySelectorAll('[data-folder-mode]'))button.onclick=()=>{fileMode=button.dataset.folderMode;$('folder-files').click();};
 async function load(files,mode='explore'){
  if(!files.length)return;const token=++loadEpoch;loadStatus('Reading…');
  try{const a=await I.importFiles(files);if(token!==loadEpoch)return;if(!a.records.length)throw Error(a.errors[0]||'No valid recording found.');
