@@ -284,7 +284,7 @@ $('change-recording').onclick=()=>showLoadControls($('load-controls').hidden);
 $('repeat-recording').onclick=()=>{const r=currentRec();if(r?.source==='KravitzLab example')$('sample').click();else if(r?.source==='synthetic')$('synthetic').click();};
 function renderRecords(){
  const r=currentRec(),el=$('recording-info');el.hidden=!r;document.body.classList.toggle('awaiting-recording',!r);document.body.classList.toggle('rating-recording',!!r&&entryMode==='rate');$('landing').hidden=!!r;$('rate-panel').hidden=!r||entryMode!=='rate';$('back-start').hidden=!r;$('change-recording').hidden=!r;showLoadControls(!r);const repeat=$('repeat-recording');repeat.hidden=!r||!['KravitzLab example','synthetic'].includes(r.source);repeat.title=repeat.ariaLabel=r?.source==='synthetic'?'Generate another synthetic recording':'Load next KravitzLab example';
- $('recording-name').textContent=r?.name||'';$('recording-meta').textContent=r?duration(r.source==='synthetic'?r.config.duration:r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz'+(r.timeUnit?' · '+r.timeUnit+' input':'')+' · '+Object.values(r.events).flat().length+' events':'';
+ $('recording-name').textContent=r?.name||'';$('recording-meta').textContent=r?duration(r.source==='synthetic'?r.config.duration:r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz'+(r.timeUnit?' · '+r.timeUnit+' input':'')+' · '+Object.values(r.events).flat().length+' events'+(r.eventSource==='Events.csv'?' · Events.csv':''):'';
  el.title=r?.note||'';updateEventTypes();
 }
 
@@ -295,13 +295,15 @@ function bindDrop(id,mode){
  const drop=$(id),browse=()=>{fileMode=mode;$('files').click();};
  drop.onclick=browse;drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();browse()}};
  drop.ondragover=e=>{e.preventDefault();drop.classList.add('drag')};drop.ondragleave=()=>drop.classList.remove('drag');
- drop.ondrop=e=>{e.preventDefault();drop.classList.remove('drag');load([...e.dataTransfer.files],mode)};
+ drop.ondrop=async e=>{e.preventDefault();drop.classList.remove('drag');const token=++loadEpoch;loadStatus('Reading files…');try{const files=await I.droppedFiles(e.dataTransfer);if(token!==loadEpoch)return;if(files.length)load(files,mode);else loadStatus('No CSV or ZIP files found.',true);}catch(err){if(token===loadEpoch)loadStatus(err.message||'Could not read folder.',true)}};
 }
 bindDrop('drop','explore');bindDrop('rate-drop','rate');bindDrop('explore-drop','explore');
 $('files').onchange=()=>{load([...$('files').files],fileMode);$('files').value=''};
+$('folder-files').onchange=()=>{load([...$('folder-files').files],fileMode);$('folder-files').value=''};
+for(const button of document.querySelectorAll('[data-folder-mode]'))button.onclick=()=>{fileMode=button.dataset.folderMode;$('folder-files').click();};
 async function load(files,mode='explore'){
  if(!files.length)return;const token=++loadEpoch;loadStatus('Reading…');
- try{const a=await I.importSingle(files);if(token!==loadEpoch)return;setRecording(a.record,mode);FPXAnalytics.imported(files[0],currentRec());loadStatus(a.errors.length?'Skipped '+a.errors.length+' non-recording file(s).':'');}
+ try{const a=await I.importSingle(files);if(token!==loadEpoch)return;setRecording(a.record,mode);FPXAnalytics.imported(a.file||files[0],currentRec());loadStatus(a.errors.length?'Skipped '+a.errors.length+' non-recording file(s).':'');}
  catch(e){if(token===loadEpoch)loadStatus(e.message,true)}
 }
 async function example(n){
