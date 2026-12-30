@@ -718,6 +718,7 @@ function renderTraces(skipRaw=false){
  const units=new Set(visible.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,alpha:workflowTraceAlpha,peaks:a.metrics.peaks.indices}));
  chart('trace-chart',processed,{lo,hi,...(win<maxT?{expandY:false}:fixedTraceScale(processed)),markers,showPeaks:true,rightPadding:traceRightPadding(),yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
+ if(!skipRaw)renderCorrelation(r,v);
  $('trace-chart').title='Drag a box to zoom in time. Swipe or scroll to pan. Double-click to show the full recording. Colored ticks above the signal mark detected spontaneous transients, one row per visible method in legend order. Overlapping ticks may merge at overview zoom. Y axis auto-scales to all visible traces when zoomed or panned. Full recording uses the 0.1st–99.9th percentiles with padding; extreme values may be clipped visually only.'+(mixed?' Mixed workflow units are standardized for display only.':'')+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
 }
 function renderEventPeak(list,kind){
@@ -782,6 +783,35 @@ function renderRecordingMetrics(){
 $('more-metrics').onclick=()=>$('metrics-dialog').showModal();
 $('metrics-close').onclick=()=>$('metrics-dialog').close();
 for(const id of ['expanded-metrics','workflow-list'])$(id).addEventListener('click',e=>{const b=e.target.closest('[data-workflow-qc]');if(b){const r=results.find(r=>r.recordId===currentRec()?.id&&r.workflowId===b.dataset.workflowQc);showQC(r?.metrics?.qc,workflowBy(r?.workflowId)?.name);}});
+let correlationCache=null;
+function renderCorrelation(rec,view){
+ const c=$('correlation-chart'),rect=c.getBoundingClientRect(),w=Math.max(160,rect.width),h=Math.max(140,rect.height),dpr=Math.min(devicePixelRatio||1,2);
+ c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
+ const css=getComputedStyle(document.documentElement),color=k=>css.getPropertyValue(k).trim();
+ ctx.fillStyle=color('--bg');ctx.fillRect(0,0,w,h);ctx.font='10px system-ui';
+ if(!correlationCache||correlationCache.rec!==rec||correlationCache.lo!==view.lo||correlationCache.hi!==view.hi)
+  correlationCache={rec,lo:view.lo,hi:view.hi,data:C.windowCorrelation(rec,view.lo,view.hi)};
+ const a=correlationCache.data,r=Number.isFinite(a?.r)?a.r.toFixed(2):'—';
+ $('correlation-r').textContent='r = '+r;
+ const summary=a?'Raw paired samples in the displayed window: '+a.n.toLocaleString()+'. Pearson r = '+r+'. Linear least-squares fit uses every finite pair. '+(a.points.length<a.n?'Shown dots are evenly thinned for display.':'Every pair is shown.'):'No paired samples in the displayed window.';
+ c.title=summary;c.setAttribute('aria-label','Fluorescence versus isosbestic UV. '+summary);$('correlation-r').title=summary;
+ if(!a){ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.fillText('No paired samples',w/2,h/2);return;}
+ const left=54,right=w-13,top=10,bottom=h-36;
+ const pad=(lo,hi)=>Math.max((hi-lo)*.055,Math.abs(lo)*1e-9,1e-9);
+ const xp=pad(a.xmin,a.xmax),yp=pad(a.ymin,a.ymax),xa=C.niceAxis(a.xmin-xp,a.xmax+xp,w<270?3:4),ya=C.niceAxis(a.ymin-yp,a.ymax+yp,Math.max(3,Math.min(6,Math.floor((bottom-top)/45))));
+ const X=x=>left+(x-xa.lo)/(xa.hi-xa.lo)*(right-left),Y=y=>bottom-(y-ya.lo)/(ya.hi-ya.lo)*(bottom-top);
+ const label=(v,step)=>Math.abs(v)>=1e5||(v!==0&&Math.abs(v)<1e-3)?v.toExponential(2):Number(v.toFixed(Math.min(10,Math.max(0,Math.ceil(-Math.log10(step))+1)))).toString();
+ ctx.strokeStyle=color('--grid');ctx.lineWidth=.7;ctx.fillStyle=color('--muted');ctx.textBaseline='middle';ctx.textAlign='right';
+ for(const y of ya.ticks){const p=Y(y);ctx.beginPath();ctx.moveTo(left,p);ctx.lineTo(right,p);ctx.stroke();ctx.fillText(label(y,ya.step),left-5,p);}
+ ctx.textAlign='center';ctx.textBaseline='top';
+ for(const x of xa.ticks){const p=X(x);ctx.beginPath();ctx.moveTo(p,top);ctx.lineTo(p,bottom);ctx.stroke();ctx.fillText(label(x,xa.step),p,bottom+5);}
+ ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
+ ctx.fillStyle='#38ad86';ctx.globalAlpha=a.points.length>2000?.22:.45;
+ for(const [x,y] of a.points)ctx.fillRect(X(x)-.8,Y(y)-.8,1.6,1.6);
+ if(Number.isFinite(a.slope)){ctx.globalAlpha=.95;ctx.strokeStyle=color('--text');ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(X(a.xmin),Y(a.my+a.slope*(a.xmin-a.mx)));ctx.lineTo(X(a.xmax),Y(a.my+a.slope*(a.xmax-a.mx)));ctx.stroke();}
+ ctx.restore();ctx.textBaseline='middle';ctx.textAlign='center';ctx.fillStyle='#659df0';ctx.fillText('Isosbestic UV (AU)',(left+right)/2,h-9);
+ ctx.save();ctx.fillStyle='#38ad86';ctx.translate(10,(top+bottom)/2);ctx.rotate(-Math.PI/2);ctx.fillText('Fluorescence (AU)',0,0);ctx.restore();
+}
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[],view=getRawView();
  $('raw-chart').tabIndex=r?0:-1;$('raw-chart').setAttribute('aria-disabled',String(!r));
@@ -946,5 +976,5 @@ $('settings-close').onclick=()=>$('settings-drawer').close();
 $('settings-drawer').onclick=e=>{if(e.target===$('settings-drawer')&&(e.clientX>$('settings-drawer').getBoundingClientRect().right))$('settings-drawer').close()};
 $('theme-light-switch').onchange=e=>{const mode=e.target.checked?'light':'dark';document.documentElement.dataset.theme=mode;try{localStorage.setItem('fpx-theme',mode)}catch{}themeUI();renderPlots()};
 const appHeader=document.querySelector('.app-header');const sizeHeader=()=>document.documentElement.style.setProperty('--header-height',appHeader.getBoundingClientRect().height+'px');sizeHeader();new ResizeObserver(sizeHeader).observe(appHeader);
-let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview,.rate-panel'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
+let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview,.rate-panel,.correlation-view'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
 
