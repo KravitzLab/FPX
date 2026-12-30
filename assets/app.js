@@ -214,6 +214,7 @@ const sampleCount=10;
 let entryMode='explore',fileMode='explore',syntheticMode='explore';
 let batchRecords=[],batchIndex=0,batchRates=new Map(),batchErrors=[],ratingIndex=-1,rateStageFraction=0;
 const rateCards=new Map();
+let rateReportBusy=false;
 let loadEpoch=0,nextSample=1+Math.floor(Math.random()*sampleCount);
 const sampleCache=new Map();
 function loadStatus(message='',error=false){for(const id of ['landing-read-progress','sidebar-read-progress'])$(id).hidden=true;for(const id of ['load-status','landing-status']){const el=$(id);el.textContent=message;el.hidden=!message;el.style.color=error?'var(--danger)':'';}}
@@ -238,6 +239,8 @@ function setRecording(r,mode='explore',keepBatch=false){
 function renderRate(){
  if(entryMode!=='rate'||!batchRecords.length)return;
  const list=$('rate-results'),ids=batchRecords.map(r=>r.id);updateRateProgress();
+ $('rate-report').disabled=rateReportBusy||batchRates.size!==batchRecords.length;
+ $('rate-sort').disabled=batchRecords.length<2;
 
  const imp=$('rate-import-status');imp.hidden=!batchErrors.length;imp.textContent=batchErrors.length?'Skipped '+batchErrors.length+' unreadable or non-recording file(s).':'';
  list.classList.toggle('single',batchRecords.length===1);
@@ -247,12 +250,14 @@ function renderRate(){
    const card=document.createElement('article');card.className='rate-card';card.innerHTML=
     '<div class="rate-card-heading"><div><h3>'+esc(rec.name)+'</h3><p class="hint">'+esc(duration(rec.t.at(-1)-rec.t[0])+' · '+fmt(rec.rate,1)+' Hz')+'</p></div><button type="button" class="rate-explore-button">Explore this recording</button></div>'+
     '<div class="rate-trace"><canvas id="rate-chart-'+index+'" class="rate-chart" aria-label="'+(rec.t.at(-1)-rec.t[0]<300?'Full processed recording':'First five minutes of processed recording')+'"></canvas></div>'+
-    '<div class="rate-score"><h3>FPViz QC</h3><button type="button" class="qc-score qc-score-large unscored" aria-haspopup="dialog"></button><p class="rate-review" hidden></p><p class="rate-error" hidden></p></div>';
+    '<div class="rate-score"><button type="button" class="qc-score qc-score-large unscored" aria-haspopup="dialog"></button><p class="rate-review" hidden></p><p class="rate-error" hidden></p></div>';
    const node={card,chart:card.querySelector('canvas'),button:card.querySelector('.qc-score'),review:card.querySelector('.rate-review'),error:card.querySelector('.rate-error'),lastPhase:null,lastResult:null,lastSize:null,start:rec.t[0],drag:null,frame:0};
    card.querySelector('.rate-explore-button').onclick=()=>{++loadEpoch;batchIndex=index;setRecording(rec,'explore',true);};
    rateCards.set(rec.id,node);list.append(card);bindRatePan(rec,node);
   });
  }
+ const ordered=FPXRateReport.order(batchRecords,batchRates,$('rate-sort').value);
+ ordered.forEach((rec,i)=>{const card=rateCards.get(rec.id).card;if(list.children[i]!==card)list.insertBefore(card,list.children[i]??null);});
  batchRecords.forEach((rec,index)=>{
   const node=rateCards.get(rec.id),result=batchRates.get(rec.id),q=result?.qc,phase=result?'done':ratingIndex===index?'rating':'waiting';
   const error=result?.error||q?.reason||'',flags=q?.review?.flags??[];
@@ -271,6 +276,15 @@ function renderRate(){
   }
  });
 }
+$('rate-sort').onchange=renderRate;
+$('rate-report').onclick=async()=>{
+ if(rateReportBusy||!batchRecords.length||batchRates.size!==batchRecords.length)return;
+ const button=$('rate-report'),sort=$('rate-sort'),ordered=FPXRateReport.order(batchRecords,batchRates,sort.value),label=sort.selectedOptions[0].textContent;
+ rateReportBusy=true;button.disabled=true;
+ try{const rows=ordered.map(rec=>FPXRateReport.row(rec,batchRates.get(rec.id),batchRecords.indexOf(rec),rateCards.get(rec.id)?.start));const report=await FPVizReport.build(rows,label,batchRecords.length,(i,n)=>{button.textContent='Preparing '+i+' / '+n+'…';});download('FPViz_QC_report.pdf',report,'application/pdf');}
+ catch(error){button.title='Report failed: '+error.message;alert('Could not create report: '+error.message);}
+ finally{rateReportBusy=false;button.textContent='Download Report';button.disabled=!batchRecords.length||batchRates.size!==batchRecords.length;}
+};
 function rateWindow(rec,start){
  const first=rec.t[0],last=rec.t.at(-1),span=Math.min(300,last-first),lo=Math.max(first,Math.min(last-span,start));return {lo,hi:Math.max(lo+1,Math.min(last,lo+span)),span};
 }
