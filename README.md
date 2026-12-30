@@ -14,7 +14,7 @@ FPX makes those choices visible and testable. It is a companion to [FPViz](https
 
 ## Get started
 
-1. **[Open FPX](https://kravitzlab.github.io/FPX/).** Choose **Rate my trace** for a quick FPViz QC score using standard FPViz processing, with the first five minutes of the processed trace displayed (the score uses the entire retained recording). Or choose **Explore FP Processing** to compare workflows. Both accept your own CSV/TSV or ZIP, real Kravitz Lab examples, and synthetic recordings.
+1. **[Open FPX](https://kravitzlab.github.io/FPX/).** Choose **Rate my trace** for a quick FPViz QC score using standard FPViz processing, with the first five minutes of the processed trace displayed (the score uses the entire retained recording). Or choose **Explore FP Processing** to compare workflows. Both accept a recording folder, CSV/TSV or ZIP, real Kravitz Lab examples, and synthetic recordings.
 2. **Compare workflows.** Six presets are enabled for typical recordings; another is available for sufficiently fast synthetic data. Use the eye icons to show or hide traces and the color swatches to identify them.
 3. **Experiment.** Select or duplicate a workflow. Turn processing stages on or off, change methods and filter placement, and watch the analysis update.
 4. **Save what you learn.** Export workflow JSON, metrics CSV or a comparison JSON with event-level results. Import saved workflows to repeat the same comparison.
@@ -101,7 +101,7 @@ High-frequency noise or at least four independent large, sharp artifact episodes
 
 ## Data, privacy and reproducibility
 
-FPX supports one paired signal/reference recording at a time, optionally with event columns or companion event files. Native NWB is not supported. The longest valid continuous segment is used; excluded gaps are not bridged. The bundled examples contain anonymized relative time, signal, reference and event indicators.
+FPX supports one paired signal/reference recording at a time. Drag in an RWD recording folder or ZIP (including nested session folders), or choose a CSV. If a session contains both `Fluorescence.csv` and renamed copies, FPX uses the canonical aligned file once. A same-folder `Events.csv` takes precedence over embedded event columns, using its exact timestamps and active-low TTL pulse onsets. If there is no companion event file, FPX uses embedded events instead. `Fluorescence-unaligned.csv`, when present, is used for native sample integrity checks. Native NWB is not supported. The longest valid continuous segment is used; excluded gaps are not bridged. The bundled examples contain anonymized relative time, signal, reference and event indicators.
 
 Processing runs locally. Optional aggregate usage reporting is enabled by default and can be turned off in Settings; it does not collect recordings, filenames, events, workflow settings or results.
 
