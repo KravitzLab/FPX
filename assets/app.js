@@ -229,14 +229,14 @@ function setRecording(r,mode='explore',keepBatch=false){
 function renderRate(){
  if(entryMode!=='rate'||!batchRecords.length)return;
  const list=$('rate-results'),ids=batchRecords.map(r=>r.id);
- $('rate-batch-summary').textContent=batchRecords.length===1?(batchRates.size?'1 recording rated':'Rating 1 recording…'):batchRates.size+' of '+batchRecords.length+' rated';
+
  const imp=$('rate-import-status');imp.hidden=!batchErrors.length;imp.textContent=batchErrors.length?'Skipped '+batchErrors.length+' unreadable or non-recording file(s).':'';
  list.classList.toggle('single',batchRecords.length===1);
  if(ids.length!==rateCards.size||ids.some(id=>!rateCards.has(id))){
   rateCards.clear();list.replaceChildren();
   batchRecords.forEach((rec,index)=>{
    const card=document.createElement('article');card.className='rate-card';card.innerHTML=
-    '<div class="rate-card-heading"><div><h3>'+esc(rec.name)+'</h3><p class="hint">'+esc(duration(rec.t.at(-1)-rec.t[0])+' · '+fmt(rec.rate,1)+' Hz')+'</p></div><button type="button" class="rate-explore-button">Explore ›</button></div>'+
+    '<div class="rate-card-heading"><div><h3>'+esc(rec.name)+'</h3><p class="hint">'+esc(duration(rec.t.at(-1)-rec.t[0])+' · '+fmt(rec.rate,1)+' Hz')+'</p></div><button type="button" class="rate-explore-button">Explore this recording</button></div>'+
     '<div class="rate-trace"><canvas id="rate-chart-'+index+'" class="rate-chart" aria-label="'+(rec.t.at(-1)-rec.t[0]<300?'Full processed recording':'First five minutes of processed recording')+'"></canvas></div>'+
     '<div class="rate-score"><h3>FPViz QC</h3><button type="button" class="qc-score qc-score-large unscored" aria-haspopup="dialog"></button><p class="rate-review" hidden></p><p class="rate-error" hidden></p></div>';
    const node={card,chart:card.querySelector('canvas'),button:card.querySelector('.qc-score'),review:card.querySelector('.rate-review'),error:card.querySelector('.rate-error'),lastPhase:null,lastResult:null,lastSize:null,start:rec.t[0],drag:null,frame:0,direction:1,holdUntil:0};
