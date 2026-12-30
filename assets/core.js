@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.1.99';
+const VERSION='0.2.0';
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2,window:.25},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{mode:'percentile',percentile:25,window:15}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
 const presetName=name=>name==='FPViz legacy'||name==='FPViz original'?'FPViz':name;
@@ -266,13 +266,26 @@ function halfPeakTimes(rel,shape){
  for(let i=peak+1;i<shape.length;i++)if(shape[i-1]>half&&shape[i]<=half){fall=cross(i)-rel[peak];break;}
  return {rise:rise>0?rise:null,fall:fall>0?fall:null};
 }
-function transientMetrics(rec,y,threshold=1.5,exclude=5){
- const s=sd(y);if(!(s>0))return {count:0,rate:0,prom:null,indices:[],shape:null,rise:null,fall:null};const avg=mean(y),z=y.map(v=>(v-avg)/s),all=Object.values(rec.events).flat().sort((a,b)=>a-b),pk=N.findPeaks(z,0,z.length,threshold);let idx=0,eligible=0;const good=new Uint8Array(z.length);
+// Reuse one prominence scan for the threshold sweep; the refractory rule is
+// evaluated independently at every threshold, exactly as for the selected peaks.
+function selectTransientPeaks(candidates,threshold,minGap,countOnly=false){
+ const peaks=countOnly?null:[];let last=null,count=0;
+ for(const p of candidates){if(p[1]<threshold)continue;
+  if(last&&p[0]-last[0]<minGap){if(p[1]>last[1]){last=p;if(peaks)peaks[peaks.length-1]=p;}}
+  else{last=p;count++;if(peaks)peaks.push(p);}
+ }
+ return countOnly?count:peaks;
+}
+function transientMetrics(rec,y,threshold=1.5,exclude=5,includeSweep=false){
+ const s=sd(y),thresholds=Array.from({length:41},(_,i)=>i/4);
+ if(!(s>0))return {count:0,rate:0,prom:null,promQ1:null,promQ3:null,indices:[],shape:null,rise:null,fall:null,...(includeSweep?{sweep:thresholds.map(t=>({threshold:t,rate:0,count:0}))}:{})};
+ const avg=mean(y),z=y.map(v=>(v-avg)/s),all=Object.values(rec.events).flat().sort((a,b)=>a-b),pk=N.findPeaks(z,0,z.length,includeSweep?0:threshold);let idx=0,eligible=0;const good=new Uint8Array(z.length);
  for(let i=0;i<z.length;i++){while(idx<all.length&&all[idx]<rec.t[i]-exclude)idx++;if(idx===all.length||all[idx]>rec.t[i]+exclude){good[i]=1;eligible++;}}
- const peaks=[];for(const p of pk)if(good[p[0]]){if(peaks.length&&p[0]-peaks.at(-1)[0]<rec.rate*.25){if(p[1]>peaks.at(-1)[1])peaks[peaks.length-1]=p;}else peaks.push(p);}
- const rel=range(-1,3,.05),rows=peaks.slice(0,2000).map(p=>epoch(rec.t,z,rec.t[p[0]],rel,1)).filter(Boolean);
- const shape=average(rows,rel.length);
- return {count:peaks.length,rate:eligible?peaks.length*60/(eligible/rec.rate):null,prom:peaks.length?med(peaks.map(p=>p[1])):null,indices:peaks.map(p=>p[0]),rel,shape,...halfPeakTimes(rel,shape)};
+ const candidates=pk.filter(p=>good[p[0]]),minGap=rec.rate*.25,peaks=selectTransientPeaks(candidates,threshold,minGap),toRate=count=>eligible?count*60/(eligible/rec.rate):null;
+ const rel=range(-1,3,.05),rows=peaks.slice(0,2000).map(p=>epoch(rec.t,z,rec.t[p[0]],rel,1)).filter(Boolean),shape=average(rows,rel.length),proms=peaks.map(p=>p[1]);
+ const quartile=q=>proms.length?N.quantileInPlace(Float64Array.from(proms),q):null;
+ let peakTime=null;if(shape){let i=0;for(let j=1;j<shape.length;j++)if(shape[j]>shape[i])i=j;peakTime=rel[i];}
+ return {count:peaks.length,rate:toRate(peaks.length),prom:proms.length?med(proms):null,promQ1:quartile(.25),promQ3:quartile(.75),indices:peaks.map(p=>p[0]),rel,shape,peakTime,...halfPeakTimes(rel,shape),...(includeSweep?{sweep:thresholds.map(t=>{const count=selectTransientPeaks(candidates,t,minGap,true);return {threshold:t,count,rate:toRate(count)};})}:{})};
 }
 function recovery(rec,out){
  if(!rec.truth||!out.physical)return null;const p=out.physical.map(x=>x/100),t=rec.truth;const err=(a,b)=>Math.sqrt(mean(a.map((x,i)=>(x-b[i])**2))/Math.max(1e-24,mean(b.map(x=>x*x))));
@@ -282,7 +295,7 @@ function recovery(rec,out){
  return result;
 }
 function analyze(rec,out,cfg,onProgress){const event={};for(const k of Object.keys(rec.events))event[k]=epochs(rec,out.y,k,cfg.pre,cfg.post);onProgress?.();
- const P=typeof module!=='undefined'?require('./peak-qc.js'):root.FPXPeakQC;const qc=P.workflowScore(rec,out);onProgress?.();const peaks=transientMetrics(rec,out.y,cfg.prominence,cfg.exclude);onProgress?.();const recovered=recovery(rec,out);onProgress?.();
+ const P=typeof module!=='undefined'?require('./peak-qc.js'):root.FPXPeakQC;const qc=P.workflowScore(rec,out);onProgress?.();const peaks=transientMetrics(rec,out.y,cfg.prominence,cfg.exclude,true);onProgress?.();const recovered=recovery(rec,out);onProgress?.();
  return {event,peaks,qc,recovery:recovered,referenceR:out.referenceR,units:out.units,warning:out.warning};}
 function rng(seed){let a=seed|0;return ()=>{a|=0;a=a+0x6D2B79F5|0;let x=Math.imul(a^a>>>15,1|a);x=x+Math.imul(x^x>>>7,61|x)^x;return ((x^x>>>14)>>>0)/4294967296;};}
 // Deterministic parameter variation for the random example button. The
