@@ -212,14 +212,14 @@ $('export-workflow').onclick=()=>download('FPX-workflows.json',JSON.stringify({f
 $('import-workflow').onclick=()=>$('workflow-file').click();$('workflow-file').onchange=async()=>{try{const x=JSON.parse(await $('workflow-file').files[0].text()),arr=Array.isArray(x)?x:x.workflows||[x];if(!arr.length||arr.length>32)throw Error('Import 1–32 workflows');const imported=migrateWorkflows(arr,'Imported').map((w,i)=>({name:canonicalWorkflowName(w.name).slice(0,60),steps:C.editorSteps(w.steps),id:uid(),selected:w.selected!==false,color:colorValue(w.color,palette[(workflows.length+i)%palette.length])}));workflows.push(...imported);active=imported[0].id;renderWorkflows();changed();status('Imported '+imported.length+' workflows.','ok');}catch(e){status('Workflow import: '+e.message,'error')}finally{$('workflow-file').value='';}};
 const sampleCount=10;
 let entryMode='explore',fileMode='explore',syntheticMode='explore';
-let batchRecords=[],batchIndex=0,batchRates=new Map(),batchErrors=[],ratingIndex=-1;
+let batchRecords=[],batchIndex=0,batchRates=new Map(),batchErrors=[],ratingIndex=-1,rateStageFraction=0;
 const rateCards=new Map();
 let loadEpoch=0,nextSample=1+Math.floor(Math.random()*sampleCount);
 const sampleCache=new Map();
 function loadStatus(message='',error=false){for(const id of ['load-status','landing-status']){const el=$(id);el.textContent=message;el.hidden=!message;el.style.color=error?'var(--danger)':'';}}
 function setRecording(r,mode='explore',keepBatch=false){
  if(!keepBatch){rateCards.clear();$('rate-results').replaceChildren();batchRecords=r?[{...r,id:uid(),selected:true}]:[];batchIndex=0;batchRates=new Map();batchErrors=[];ratingIndex=-1;}
- entryMode=r?mode:'explore';
+ entryMode=r?mode:'explore';rateStageFraction=0;
  if(r){r=batchRecords[batchIndex]||{...r,id:uid(),selected:true};records=[r]}else records=[];
  pausePlayback();resetRawView();if($('window').selectedOptions[0]?.dataset.custom)setWindowValue($('window'),60);$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
  renderRecords();syncWorkflowVisibility();renderPlots();syncMetricExports();validate();
@@ -227,7 +227,7 @@ function setRecording(r,mode='explore',keepBatch=false){
 }
 function renderRate(){
  if(entryMode!=='rate'||!batchRecords.length)return;
- const list=$('rate-results'),ids=batchRecords.map(r=>r.id);
+ const list=$('rate-results'),ids=batchRecords.map(r=>r.id);updateRateProgress();
 
  const imp=$('rate-import-status');imp.hidden=!batchErrors.length;imp.textContent=batchErrors.length?'Skipped '+batchErrors.length+' unreadable or non-recording file(s).':'';
  list.classList.toggle('single',batchRecords.length===1);
@@ -300,21 +300,29 @@ function selectBatch(index){
 }
 $('explore-batch-prev').onclick=()=>selectBatch(batchIndex-1);
 $('explore-batch-next').onclick=()=>selectBatch(batchIndex+1);
+function updateRateProgress(){
+ const total=batchRecords.length,completed=batchRates.size,bar=$('rate-batch-progress'),wrap=$('rate-progress-wrap');
+ wrap.hidden=entryMode!=='rate'||total<2;
+ if(wrap.hidden)return;
+ bar.max=total;bar.value=Math.min(total,completed+Math.max(0,Math.min(1,rateStageFraction)));
+ $('rate-progress-count').textContent=completed+' / '+total;
+ bar.setAttribute('aria-valuetext',completed+' of '+total+' recordings processed');
+}
 function rateNext(){
  if(entryMode!=='rate')return;
  const index=batchRecords.findIndex(rec=>!batchRates.has(rec.id));
  if(index<0){ratingIndex=-1;renderRate();const failed=[...batchRates.values()].filter(r=>r.error||r.qc?.reason).length;status('Rated '+batchRecords.length+' recording'+(batchRecords.length===1?'':'s')+(failed?' · '+failed+' QC unavailable':''),failed?'warn':'ok');return;}
- ratingIndex=index;renderRate();startRating(batchRecords[index]);
+ ratingIndex=index;rateStageFraction=0;renderRate();startRating(batchRecords[index]);
 }
 function startRating(rec){
  const started=performance.now();busy=true;status('Rating '+(ratingIndex+1)+' of '+batchRecords.length+'…','updating','Processing with standard FPViz settings.');
- const settle=(result)=>{stopPending();batchRates.set(rec.id,result);if(!result.error)FPXAnalytics.analyzed(rec);renderRate();if(batchRecords.length>1)rateNext();else if(result.error)status('QC unavailable','error',result.error);else{const elapsed=Math.round(performance.now()-started);status('Updated · '+(elapsed<1000?elapsed+' ms':(elapsed/1000).toFixed(2)+' s'),result.qc?.reason?'warn':'ok');}};
+ const settle=(result)=>{stopPending();rateStageFraction=0;batchRates.set(rec.id,result);if(!result.error)FPXAnalytics.analyzed(rec);renderRate();if(batchRecords.length>1)rateNext();else if(result.error)status('QC unavailable','error',result.error);else{const elapsed=Math.round(performance.now()-started);status('Updated · '+(elapsed<1000?elapsed+' ms':(elapsed/1000).toFixed(2)+' s'),result.qc?.reason?'warn':'ok');}};
  const fail=message=>settle({error:message});
  try{
   const current=new Worker('assets/worker.js?v='+C.VERSION);worker=current;
   current.onmessage=({data})=>{
    if(worker!==current||entryMode!=='rate')return;
-   if(data.type==='progress'){setProcessingProgress(data.doneUnits,data.totalUnits);return;}
+   if(data.type==='progress'){setProcessingProgress(data.doneUnits,data.totalUnits);if(data.totalUnits>0){rateStageFraction=Math.max(rateStageFraction,Math.min(1,data.doneUnits/data.totalUnits));updateRateProgress();}return;}
    if(data.type==='rated')settle(data);
    else if(data.type==='rating-error')fail(data.error);
   };
