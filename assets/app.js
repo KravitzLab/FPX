@@ -225,7 +225,7 @@ function showReadProgress(info,mode='explore'){
  for(const id of ['landing-read-progress','sidebar-read-progress']){
   const wrap=$(id),bar=wrap.querySelector('progress'),label=wrap.querySelector('span');wrap.hidden=false;bar.max=1;
   if(Number.isFinite(info?.fraction)){bar.value=Math.max(0,Math.min(1,info.fraction));label.textContent=Math.round(bar.value*100)+'%';bar.setAttribute('aria-valuetext',info.phase+' '+Math.floor(info.done)+' of '+info.total);}
-  else{bar.removeAttribute('value');label.textContent=info?.found?info.found+' files found':'';bar.setAttribute('aria-valuetext',label.textContent||'Finding recording files');}
+  else{bar.removeAttribute('value');label.textContent=info?.found?info.found+' files found':'Scanning folder…';bar.setAttribute('aria-valuetext',label.textContent||'Finding recording files');}
  }
 }
 function setRecording(r,mode='explore',keepBatch=false){
@@ -391,14 +391,38 @@ function renderRecords(){
 const returnToStart=()=>{++loadEpoch;loadStatus();setRecording(null)};
 $('clear-recordings').onclick=returnToStart;$('home-brand').onclick=()=>{if(currentRec())returnToStart();};
 function bindDrop(id,mode){
- const drop=$(id),browse=kind=>{fileMode=mode;$(kind==='folder'?'folders':'files').click();};
- drop.onclick=e=>{const button=e.target.closest('[data-browse]');browse(button?.dataset.browse||'files');};
- const drag=e=>{e.preventDefault();drop.classList.add('drag');};
- drop.ondragenter=drag;drop.ondragover=drag;drop.ondragleave=e=>{if(!drop.contains(e.relatedTarget))drop.classList.remove('drag');};
- drop.ondrop=async e=>{e.preventDefault();e.stopPropagation();drop.classList.remove('drag');const token=++loadEpoch;
-  // Start capturing browser-granted file handles before changing the UI or awaiting anything.
-  const collecting=I.droppedFiles(e.dataTransfer,found=>{if(token===loadEpoch)showReadProgress({found},mode);});showReadProgress(undefined,mode);
-  try{const files=await collecting;if(token!==loadEpoch)return;if(files.length)load(files,mode);else loadStatus('No recording files found. Try Browse folder.',true);}catch(err){if(token===loadEpoch)loadStatus((err.message||'Could not read folder.')+' · Try Browse folder.',true)}};
+ const uploadZone=$(id),browse=kind=>{fileMode=mode;$(kind==='folder'?'folders':'files').click();};
+ uploadZone.onclick=e=>{const button=e.target.closest('[data-browse]');browse(button?.dataset.browse||'files');};
+ // Match FPViz's drop event and directory traversal; only the final import differs.
+ uploadZone.ondragover=event=>{
+  event.preventDefault();
+  uploadZone.classList.add('drag');
+ };
+ uploadZone.ondragleave=event=>{
+  if (!uploadZone.contains(event.relatedTarget)) uploadZone.classList.remove('drag');
+ };
+ uploadZone.ondrop=event=>{
+  event.preventDefault();
+  uploadZone.classList.remove('drag');
+  const token=++loadEpoch;
+  // Entries must be taken while the drop event is still active.
+  const roots=Array.from(event.dataTransfer.items??[]).filter(item=>item.kind==='file')
+    .map(item=>item.webkitGetAsEntry?.()).filter(Boolean);
+  if (!roots.some(root=>root.isDirectory)) {
+   const files=Array.from(event.dataTransfer.files);
+   if(files.some(file=>/\.(csv|zip|tsv|txt)$/i.test(file.name)))load(files,mode);
+   else loadStatus('No recording files or folder entries exposed by this drop.',true);
+   return;
+  }
+  showReadProgress(undefined,mode);
+  I.collectEntries(roots)
+    .then(({entries,skipped})=>{
+     if(token!==loadEpoch)return;
+     if(entries.length)load(I.folderFiles(entries),mode);
+     else loadStatus('No supported recordings found in dropped folder.',true);
+    })
+    .catch(error=>{if(token===loadEpoch)loadStatus('Could not read the folder · '+(error.message||error),true);});
+ };
 }
 bindDrop('drop','explore');bindDrop('rate-drop','rate');bindDrop('explore-drop','explore');
 for(const id of ['files','folders'])$(id).onchange=()=>{const input=$(id),selected=Array.from(input.files||[]);input.value='';load(selected,fileMode);};
