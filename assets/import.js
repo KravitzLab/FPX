@@ -141,8 +141,8 @@ function base(path){return path.split('/').at(-1).toLowerCase();}
 function parent(path){return path.slice(0,path.lastIndexOf('/')+1);}
 function isData(path){return /\.(csv|tsv|txt)$/i.test(path)&&!path.includes('__MACOSX/')&&!base(path).startsWith('._');}
 // Capture every drop handle synchronously while the browser grants access.
-// Prefer the modern directory-handle API when available; fall back to the
-// FileSystemEntry API (Firefox/Safari) and ordinary File objects independently.
+// Prefer the widely supported FileSystemEntry API; use modern handles as
+// a fallback. Capture both before returning from the drop event.
 async function droppedFiles(transfer,onProgress){
  const flat=Array.from(transfer.files||[]);
  const items=Array.from(transfer.items||[]).filter(i=>i.kind==='file');
@@ -180,15 +180,20 @@ async function droppedFiles(transfer,onProgress){
  }
  if(!roots.length){for(const file of flat)add(file,filePath(file));}
  for(const root of roots){
+  // Some browsers expose both APIs but deny or stall the modern handle.
+  // Do not await it if the legacy directory traversal already worked.
+  const prevErrors=errors.length;
+  if(root.entry){try{await visitEntry(root.entry,root.entry.fullPath?.replace(/^\/+/, '')||root.entry.name);if(errors.length===prevErrors)continue;}catch(e){warn(root.entry.name,e);}}
   const handle=await root.handle;
-  if(handle){const before=files.length,prevErrors=errors.length;try{await visitHandle(handle,handle.name);if(!root.entry||files.length>before||errors.length===prevErrors)continue;}catch(e){if(!root.entry)warn(handle.name,e);}}
-  if(root.entry){try{await visitEntry(root.entry,root.entry.fullPath?.replace(/^\/+/, '')||root.entry.name);continue;}catch(e){warn(root.entry.name,e);}}
+  if(handle){try{await visitHandle(handle,handle.name);continue;}catch(e){warn(handle.name,e);}}
   if(root.file&&eligible(filePath(root.file)))add(root.file,filePath(root.file));
-  else if(!handle&&!root.entry&&root.file)warn(root.file.name,new Error('Browser did not expose this folder; try dropping a ZIP instead'));
+  else if(!handle&&!root.entry&&root.file)warn(root.file.name,new Error('Browser did not expose this folder'));
  }
- // A browser may provide only a flattened file list, with relative paths.
- if(!files.length)for(const file of flat)add(file,filePath(file));
+ // Some browsers expose folder contents only in the flattened file list.
+ // Merge these even when other dropped roots were successfully traversed.
+ for(const file of flat){if(!roots.length||file.webkitRelativePath||file.path||!files.some(f=>f.name===file.name&&f.size===file.size))add(file,filePath(file));}
  if(!files.length&&errors.length)throw Error(errors[0]);
+ if(!files.length&&(items.length||flat.length))throw Error('No CSV or ZIP files accessible from this drop');
  Object.defineProperty(files,'scanErrors',{value:errors});
  return files;
 }

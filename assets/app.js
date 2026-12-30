@@ -391,13 +391,17 @@ function renderRecords(){
 const returnToStart=()=>{++loadEpoch;loadStatus();setRecording(null)};
 $('clear-recordings').onclick=returnToStart;$('home-brand').onclick=()=>{if(currentRec())returnToStart();};
 function bindDrop(id,mode){
- const drop=$(id),browse=()=>{fileMode=mode;$('files').click();};
- drop.onclick=browse;drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();browse()}};
- drop.ondragover=e=>{e.preventDefault();drop.classList.add('drag')};drop.ondragleave=()=>drop.classList.remove('drag');
- drop.ondrop=async e=>{e.preventDefault();drop.classList.remove('drag');const token=++loadEpoch;showReadProgress(undefined,mode);try{const files=await I.droppedFiles(e.dataTransfer,found=>{if(token===loadEpoch)showReadProgress({found},mode);});if(token!==loadEpoch)return;if(files.length)load(files,mode);else loadStatus('No CSV or ZIP files found.',true);}catch(err){if(token===loadEpoch)loadStatus(err.message||'Could not read folder.',true)}};
+ const drop=$(id),browse=kind=>{fileMode=mode;$(kind==='folder'?'folders':'files').click();};
+ drop.onclick=e=>{const button=e.target.closest('[data-browse]');browse(button?.dataset.browse||'files');};
+ const drag=e=>{e.preventDefault();if(e.dataTransfer)e.dataTransfer.dropEffect='copy';drop.classList.add('drag');};
+ drop.ondragenter=drag;drop.ondragover=drag;drop.ondragleave=e=>{if(!drop.contains(e.relatedTarget))drop.classList.remove('drag');};
+ drop.ondrop=async e=>{e.preventDefault();e.stopPropagation();drop.classList.remove('drag');const token=++loadEpoch;
+  // Start capturing browser-granted file handles before changing the UI or awaiting anything.
+  const collecting=I.droppedFiles(e.dataTransfer,found=>{if(token===loadEpoch)showReadProgress({found},mode);});showReadProgress(undefined,mode);
+  try{const files=await collecting;if(token!==loadEpoch)return;if(files.length)load(files,mode);else loadStatus('No recording files found. Try Browse folder.',true);}catch(err){if(token===loadEpoch)loadStatus((err.message||'Could not read folder.')+' · Try Browse folder.',true)}};
 }
 bindDrop('drop','explore');bindDrop('rate-drop','rate');bindDrop('explore-drop','explore');
-$('files').onchange=()=>{load([...$('files').files],fileMode);$('files').value=''};
+for(const id of ['files','folders'])$(id).onchange=()=>{const input=$(id),selected=Array.from(input.files||[]);input.value='';load(selected,fileMode);};
 async function load(files,mode='explore'){
  if(!files.length)return;const token=++loadEpoch;showReadProgress({fraction:0,phase:'Reading',done:0,total:files.length},mode);
  try{const a=await I.importFiles(files,'auto',info=>{if(token===loadEpoch)showReadProgress(info,mode);});if(token!==loadEpoch)return;if(!a.records.length)throw Error(a.errors[0]||'No valid recording found.');

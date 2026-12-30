@@ -148,6 +148,18 @@ console.log('Core, import, sample and pipeline tests passed.');
  const droppedBatch=await I.importFiles(dropped);assert.equal(droppedBatch.records.length,4);assert.equal(droppedBatch.errors.length,1);assert.equal(droppedBatch.records[0].eventSource,'Events.csv');assert.equal(droppedBatch.records[2].eventSource,'Events.csv');
  const flat=await I.droppedFiles({items:[],files:[{...ff('Fluorescence.csv',aligned),webkitRelativePath:'Folder/Session/Fluorescence.csv'}]});assert.equal(flat[0].path,'Folder/Session/Fluorescence.csv');
  await assert.rejects(I.droppedFiles({items:[{kind:'file',getAsFile:()=>ff('Folder','')}],files:[]}),/Browser did not expose this folder/);
+ // An unresolved modern handle must not block a working legacy directory.
+ const stalled=await I.droppedFiles({items:[{kind:'file',getAsFileSystemHandle:()=>new Promise(()=>{}),webkitGetAsEntry:()=>legacyDir('Stalled',[[legacyFile('Fluorescence.csv',aligned)]])}],files:[]});
+ assert.equal(stalled[0].path,'Stalled/Fluorescence.csv');
+ const mixed=await I.droppedFiles({items:[{kind:'file',webkitGetAsEntry:()=>legacyDir('Dropped',[[legacyFile('Fluorescence.csv',aligned)]])}],files:[{...ff('Fluorescence.csv',aligned),webkitRelativePath:'Picked/Session/Fluorescence.csv'}]});
+ assert.equal((await I.importFiles(mixed)).records.length,2);
+ // Directory picker FileLists bypass the drag APIs and preserve nested paths.
+ const picked=await I.importFiles([mk('Fluorescence.csv','Picked/Session/Fluorescence.csv',aligned),mk('Events.csv','Picked/Session/Events.csv','TimeStamp,Name,State\n10025,Input1,0\n10125,Input1,1')]);
+ assert.equal(picked.records[0].eventSource,'Events.csv');
+ const html=fs.readFileSync(__dirname+'/../index.html','utf8');
+ assert(/id="folders" type="file" webkitdirectory multiple hidden/.test(html));
+ assert.equal((html.match(/data-browse="folder"/g)||[]).length,3);
+ assert.equal((html.match(/data-browse="files"/g)||[]).length,3);
  const fallback=await I.importSingle([mk('Fluorescence.csv','D/session/Fluorescence.csv',aligned)]);
  assert.equal(fallback.record.eventSource,'Fluorescence columns');assert.equal(fallback.record.events.pulse100[0],5);
  // ZIP directory entries are lazy; oversized or duplicate members do not reject unrelated recordings.
