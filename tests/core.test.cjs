@@ -296,40 +296,33 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
  console.log('Full-recording quick rating preview and fixed display range passed.');
 }
 
-// The two Explore plots keep separate zoom windows, including arbitrary drag selections.
+// The two Explore plots share one zoom window, including arbitrary drag selections.
 {
  const vm=require('node:vm'),source=fs.readFileSync(__dirname+'/../assets/app.js','utf8');
  const code=source.slice(source.indexOf('function viewRange('),source.indexOf('function renderTraces(){'))+
   source.slice(source.indexOf("const rawCanvas=$('raw-chart'),processedCanvas=$('trace-chart');"),source.indexOf('function setPeakThreshold('));
  const nodes=new Map(),make=()=>({value:'0',style:{},hidden:false,options:[],focus(){},setPointerCapture(id){this.capture=id},hasPointerCapture(id){return this.capture===id},releasePointerCapture(){this.capture=null},getBoundingClientRect(){return {left:0,top:0,bottom:200,width:736,height:200}},addEventListener(k,fn){this[k]=fn},append(o){this.options.push(o);o.remove=()=>this.options.splice(this.options.indexOf(o),1)}});
  const $=id=>{if(!nodes.has(id))nodes.set(id,make());return nodes.get(id)};
- for(const id of ['window','raw-window-size']){const el=$(id);for(const value of ['all','5','10','15','30','60','300','900','1800'])el.append({value,dataset:{}});}
- $('window').value='60';$('raw-window-size').value='all';
+ for(const id of ['window']){const el=$(id);for(const value of ['all','5','10','15','30','60','300','900','1800'])el.append({value,dataset:{}});}
+ $('window').value='60';
  const rec={id:'r',t:[0,1800]},frames=[];let rawDraws=0,processedDraws=0;
- const ctx={currentRec:()=>rec,$,document:{createElement:()=>({dataset:{}})},pausePlayback(){},renderRaw(){rawDraws++;ctx.updateRawWindow()},renderTraces(){processedDraws++;ctx.syncRawToProcessed();ctx.updateRawWindow()},traceRightPadding:78,requestAnimationFrame:fn=>frames.push(fn),cancelAnimationFrame(){}};
- vm.runInNewContext(code,ctx);assert.equal(ctx.getRawView().span,1800);assert.equal(ctx.getProcessedView().span,60);
- ctx.setRawView(500,300);assert.equal(ctx.getRawView().lo,500);assert.equal(ctx.getRawView().hi,800);assert.equal(ctx.getProcessedView().lo,0);
- ctx.setProcessedView(550,60);assert.equal(ctx.getProcessedView().lo,550);assert.equal(ctx.getRawView().lo,500);assert.equal($('raw-window').style.left,100*50/300+'%');assert.equal($('raw-window').style.width,'20%');
+ const ctx={currentRec:()=>rec,$,document:{createElement:()=>({dataset:{}})},pausePlayback(){},renderRaw(){rawDraws++},renderTraces(){processedDraws++;ctx.renderRaw()},traceRightPadding:78,requestAnimationFrame:fn=>{frames.push(fn);return frames.length},cancelAnimationFrame(){}};
+ vm.runInNewContext(code,ctx);
+ const same=(lo,span)=>{for(const v of [ctx.getRawView(),ctx.getProcessedView()]){assert.equal(v.lo,lo);assert.equal(v.span,span);}};
+ same(0,60);ctx.setRawView(500,300);same(500,300);ctx.setProcessedView(550,60);same(550,60);
  const drag=(id,x1,x2)=>{const c=$(id),event=x=>({button:0,isPrimary:true,pointerId:1,pointerType:'mouse',clientX:x,clientY:80,preventDefault(){}});c.onpointerdown(event(x1));c.onpointermove(event(x2));c.onpointerup(event(x2));};
- drag('raw-chart',158,458);assert.equal(ctx.getRawView().lo,550);assert.equal(ctx.getRawView().span,150);assert.equal(ctx.getProcessedView().span,60);
- drag('trace-chart',508,208);assert.equal(ctx.getProcessedView().lo,565);assert.equal(ctx.getProcessedView().span,30);assert.equal(ctx.getRawView().span,150);
+ ctx.setRawView(500,300);drag('raw-chart',158,458);same(550,150);
+ ctx.setProcessedView(550,60);drag('trace-chart',508,208);same(565,30);
  assert.equal($('raw-zoom-box').hidden,true);assert.equal($('processed-zoom-box').hidden,true);
- ctx.setProcessedView(1790,60);assert.equal(ctx.getProcessedView().lo,1740);assert.equal($('raw-window').hidden,true);
- ctx.setProcessedView(0,'all');assert.equal(ctx.getProcessedView().span,1800);ctx.resetRawView();assert.equal(ctx.getRawView().span,1800);
- ctx.setProcessedView(300,60);$('sync-zoom').checked=true;ctx.syncRawToProcessed();assert.equal(ctx.getRawView().lo,300);assert.equal(ctx.getRawView().span,60);assert.equal($('raw-window').hidden,true);
- ctx.setRawView(600,300);assert.equal(ctx.getProcessedView().lo,600);assert.equal(ctx.getRawView().span,300);
- ctx.setProcessedView(900,60);assert.equal(ctx.getRawView().lo,900);assert.equal(ctx.getRawView().span,60);
- ctx.panView('raw',1000);assert.equal(ctx.getProcessedView().lo,1000);assert.equal(ctx.getRawView().lo,1000);
- $('time-slider').value=1100;ctx.syncRawToProcessed();assert.equal(ctx.getRawView().lo,1100);
- drag('raw-chart',158,458);assert.equal(ctx.getProcessedView().lo,1110);assert.equal(ctx.getProcessedView().span,30);assert.equal(ctx.getRawView().span,30);
- $('sync-zoom').checked=false;ctx.setProcessedView(1500,60);assert.equal(ctx.getRawView().lo,1110);assert.equal(ctx.getRawView().span,30);
+ ctx.setProcessedView(1790,60);same(1740,60);ctx.setProcessedView(0,'all');same(0,1800);
+ ctx.setProcessedView(900,60);ctx.panView('raw',1000);same(1000,60);ctx.panView('processed',1100);same(1100,60);
+ drag('raw-chart',158,458);same(1110,30);
  const doubleClick=id=>$(id).ondblclick({preventDefault(){}});
- doubleClick('trace-chart');assert.equal(ctx.getProcessedView().span,1800);assert.equal(ctx.getRawView().span,30);
- ctx.setProcessedView(1500,60);doubleClick('raw-chart');assert.equal(ctx.getRawView().span,1800);assert.equal(ctx.getProcessedView().span,60);
- $('sync-zoom').checked=true;ctx.setProcessedView(300,60);doubleClick('raw-chart');assert.equal(ctx.getRawView().span,1800);assert.equal(ctx.getProcessedView().span,1800);
- ctx.setRawView(900,300);doubleClick('trace-chart');assert.equal(ctx.getRawView().lo,0);assert.equal(ctx.getProcessedView().span,1800);assert.equal(ctx.getRawView().span,1800);
- assert.match(fs.readFileSync(__dirname+'/../index.html','utf8'),/<input id="sync-zoom" type="checkbox" checked>/);assert(source.includes("$('sync-zoom').checked=true;setWindowValue"));
- assert(rawDraws>0&&processedDraws>0);console.log('Independent and synchronized raw/processed zoom, default sync, double-click resets, drag selection, timeline panning, overlap, and edge-clamping checks passed.');
+ doubleClick('trace-chart');same(0,1800);ctx.setRawView(900,300);doubleClick('raw-chart');same(0,1800);
+ const html=fs.readFileSync(__dirname+'/../index.html','utf8');
+ assert(!html.includes('id="sync-zoom"'));assert(!html.includes('id="raw-window-size"'));assert(!html.includes('id="unit-note"'));assert.equal((html.match(/id="window"/g)||[]).length,1);
+ assert(html.indexOf('id="raw-chart"')<html.indexOf('id="time-slider"')&&html.indexOf('id="time-slider"')<html.indexOf('id="trace-chart"'));
+ assert(rawDraws>0&&processedDraws>0);console.log('Always synchronized zoom, shared control, double-click resets, drag selections, timeline position and edge clamping passed.');
 }
 
 
