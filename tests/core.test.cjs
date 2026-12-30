@@ -135,7 +135,22 @@ console.log('Core, import, sample and pipeline tests passed.');
  assert(Math.abs(recording.records[1].events.pulse500[0]-20.05)<1e-9);assert(!recording.records[1].events.pulse100);
  const fallback=await I.importSingle([mk('Fluorescence.csv','D/session/Fluorescence.csv',aligned)]);
  assert.equal(fallback.record.eventSource,'Fluorescence columns');assert.equal(fallback.record.events.pulse100[0],5);
- console.log('Single and batch recording import, RWD companion isolation, fallback and partial-failure checks passed.');
+ // ZIP directory entries are lazy; oversized or duplicate members do not reject unrelated recordings.
+ const zipped=members=>{
+  const locals=[],directory=[];let offset=0;
+  for(const {name,text,plainOverride,stored} of members){
+   const path=Buffer.from(name),raw=Buffer.from(text),data=stored?raw:zlib.deflateRawSync(raw),plain=plainOverride??raw.length,method=stored?0:8;
+   const local=Buffer.alloc(30);local.writeUInt32LE(0x04034b50);local.writeUInt16LE(20,4);local.writeUInt16LE(method,8);local.writeUInt32LE(data.length,18);local.writeUInt32LE(plain,22);local.writeUInt16LE(path.length,26);
+   const central=Buffer.alloc(46);central.writeUInt32LE(0x02014b50);central.writeUInt16LE(20,4);central.writeUInt16LE(20,6);central.writeUInt16LE(method,10);central.writeUInt32LE(data.length,20);central.writeUInt32LE(plain,24);central.writeUInt16LE(path.length,28);central.writeUInt32LE(offset,42);
+   locals.push(local,path,data);directory.push(central,path);offset+=local.length+path.length+data.length;
+  }
+  const dir=Buffer.concat(directory),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(members.length,8);end.writeUInt16LE(members.length,10);end.writeUInt32LE(dir.length,12);end.writeUInt32LE(offset,16);return new Blob([...locals,dir,end]);
+ };
+ const archive=zipped([{name:'A/session/Fluorescence.csv',text:aligned},{name:'A/session/Events.csv',text:'TimeStamp,Name,State\n10025,Input1,0\n10125,Input1,1',stored:true},{name:'A/session/Fluorescence-copy.csv',text:'ignored',plainOverride:299e6},{name:'A/session/Fluorescence_copy2.csv',text:'ignored',plainOverride:299e6},{name:'B/session/Fluorescence.csv',text:aligned},{name:'too-large.csv',text:'invalid',plainOverride:301e6},{name:'corrupt.csv',text:'invalid',plainOverride:2}]);
+ const zipFile={name:'batch.zip',size:archive.size,slice:(start,end)=>archive.slice(start,end),arrayBuffer:async()=>{throw Error('Whole archive must not be read');}};
+ const entries=await I.zipEntries(zipFile);assert.equal(entries.length,7);assert.equal(typeof entries[0].text,'function');assert.equal(await entries[0].text(),aligned);
+ const zipProgress=[],batch=await I.importFiles([zipFile],'auto',p=>zipProgress.push(p));assert.equal(batch.records.length,2);assert.equal(batch.errors.length,2);assert(batch.errors.some(e=>e.includes('Individual ZIP file')));assert(batch.errors.some(e=>e.includes('declared size')));assert.equal(batch.records[0].eventSource,'Events.csv');assert.equal(batch.records[1].eventSource,'Fluorescence columns');assert.equal(zipProgress.at(-1).fraction,1);assert(zipProgress.every((p,i)=>i===0||p.fraction>=zipProgress[i-1].fraction));
+ console.log('Single and batch recording import, lazy ZIP extraction beyond aggregate 300 MB, RWD companion isolation, fallback and partial-failure checks passed.');
 })().catch(e=>{console.error(e);process.exitCode=1});
 
 // Mean transient half-height kinetics: asymmetric, interpolated, and missing crossings.
