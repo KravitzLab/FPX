@@ -1,0 +1,30 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const source=fs.readFileSync(__dirname+'/../assets/app.js','utf8');
+const html=fs.readFileSync(__dirname+'/../index.html','utf8');
+assert.match(html,/id="rate-batch-tools"[^>]*hidden/);
+assert.match(html,/id="rate-another"[^>]*hidden>Rate another<\/button>/);
+const nodes=new Map(),calls=[];
+const $=id=>{if(!nodes.has(id))nodes.set(id,{hidden:false,disabled:false,textContent:'Rate another'});return nodes.get(id)};
+let finish;
+const context={$,entryMode:'rate',batchRecords:[],loadSynthetic:mode=>calls.push(['synthetic',mode]),loadExample:mode=>{calls.push(['real',mode]);return new Promise(resolve=>finish=resolve)},returnToStart:()=>calls.push(['start'])};
+vm.runInNewContext(source.slice(source.indexOf('function syncRateActions('),source.indexOf('function renderRate(')),context);
+(async()=>{
+ const next=$('rate-another'),tools=$('rate-batch-tools');
+ context.batchRecords=[{source:'synthetic'}];context.syncRateActions();
+ assert.equal(tools.hidden,true);assert.equal(next.hidden,false);await next.onclick();assert.deepEqual(calls.pop(),['synthetic','rate']);
+ context.batchRecords=[{source:'KravitzLab example'}];context.syncRateActions();
+ const loading=next.onclick();assert.equal(next.disabled,true);assert.equal(next.textContent,'Loading…');
+ await next.onclick();assert.equal(calls.length,1);finish();await loading;
+ assert.deepEqual(calls.pop(),['real','rate']);assert.equal(next.disabled,false);assert.equal(next.textContent,'Rate another');
+ context.batchRecords=[{source:'upload'}];context.syncRateActions();await next.onclick();assert.deepEqual(calls.pop(),['start']);
+ context.batchRecords=[{source:'upload'},{source:'upload'}];context.syncRateActions();assert.equal(tools.hidden,false);assert.equal(next.hidden,true);await next.onclick();assert.equal(calls.length,0);
+ context.batchRecords=[];context.syncRateActions();assert.equal(tools.hidden,true);assert.equal(next.hidden,true);
+ context.batchRecords=[{source:'synthetic'}];context.entryMode='explore';await next.onclick();assert.equal(calls.length,0);
+ // The actual example loader advances sequentially, wraps at ten, and preserves rate mode.
+ const loaded=[];const exampleCtx={loadEpoch:0,nextSample:9,sampleCount:10,loadStatus(){},example:async n=>({name:'Example '+n}),setRecording:(r,mode)=>loaded.push([r.name,mode]),entryMode:'rate',currentRec:()=>null,status(){}};
+ vm.runInNewContext(source.slice(source.indexOf('async function loadExample('),source.indexOf("$('sample').onclick")),exampleCtx);
+ await exampleCtx.loadExample('rate');await exampleCtx.loadExample('rate');await exampleCtx.loadExample('rate');
+ assert.deepEqual(loaded,[['Example 9','rate'],['Example 10','rate'],['Example 1','rate']]);
+ console.log('Single-trace rating controls, real example sequencing, synthetic dispatch, uploaded trace restart and batch control visibility passed.');
+})().catch(e=>{console.error(e);process.exitCode=1;});

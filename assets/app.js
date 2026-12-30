@@ -236,9 +236,26 @@ function setRecording(r,mode='explore',keepBatch=false){
  renderRecords();syncWorkflowVisibility();renderPlots();syncMetricExports();validate();
  if(r&&entryMode==='rate'){$('rate-result-heading').focus({preventScroll:true});rateNext();}else queueComparison();
 }
+function syncRateActions(){
+ const single=batchRecords.length===1,source=batchRecords[0]?.source;
+ $('rate-batch-tools').hidden=batchRecords.length<2;
+ const button=$('rate-another');button.hidden=!single;
+ button.title=source==='synthetic'?'Generate and rate another synthetic trace':source==='KravitzLab example'?'Rate the next real example':'Choose another recording to rate';
+}
+$('rate-another').onclick=async()=>{
+ const button=$('rate-another');
+ if(entryMode!=='rate'||batchRecords.length!==1||button.disabled)return;
+ const source=batchRecords[0].source;
+ if(source==='synthetic'){loadSynthetic('rate');return;}
+ if(source==='KravitzLab example'){
+  button.disabled=true;button.textContent='Loading…';
+  try{await loadExample('rate');}
+  finally{button.disabled=false;button.textContent='Rate another';}
+ }else returnToStart();
+};
 function renderRate(){
  if(entryMode!=='rate'||!batchRecords.length)return;
- const list=$('rate-results'),ids=batchRecords.map(r=>r.id);updateRateProgress();
+ const list=$('rate-results'),ids=batchRecords.map(r=>r.id);updateRateProgress();syncRateActions();
  $('rate-report').disabled=rateReportBusy||batchRates.size!==batchRecords.length;
  $('rate-sort').disabled=batchRecords.length<2;
 
@@ -278,7 +295,7 @@ function renderRate(){
 }
 $('rate-sort').onchange=renderRate;
 $('rate-report').onclick=async()=>{
- if(rateReportBusy||!batchRecords.length||batchRates.size!==batchRecords.length)return;
+ if(rateReportBusy||batchRecords.length<2||batchRates.size!==batchRecords.length)return;
  const button=$('rate-report'),sort=$('rate-sort'),ordered=FPXRateReport.order(batchRecords,batchRates,sort.value),label=sort.selectedOptions[0].textContent;
  rateReportBusy=true;button.disabled=true;
  try{const rows=ordered.map(rec=>FPXRateReport.row(rec,batchRates.get(rec.id),batchRecords.indexOf(rec),rateCards.get(rec.id)?.start));const report=await FPVizReport.build(rows,label,batchRecords.length,(i,n)=>{button.textContent='Preparing '+i+' / '+n+'…';});download('FPViz_QC_report.pdf',report,'application/pdf');}
@@ -444,7 +461,7 @@ async function example(n){
  if(!sampleCache.has(n))sampleCache.set(n,(async()=>{const response=await fetch('samples/mason-'+n+'.gz.b64');if(!response.ok)throw Error('Sample download failed');const s=await response.text(),b=Uint8Array.from(atob(s.trim()),x=>x.charCodeAt(0)),text=await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text(),r=I.parseCSV(text,'KravitzLab example '+n,'s');r.source='KravitzLab example';return r})().catch(e=>{sampleCache.delete(n);throw e}));
  return sampleCache.get(n);
 }
-async function loadExample(mode='explore'){const token=++loadEpoch,n=nextSample;nextSample=n%sampleCount+1;loadStatus('Loading example '+n+'…');try{const r=await example(n);if(token!==loadEpoch)return;setRecording(r,mode);loadStatus()}catch(e){if(token===loadEpoch)loadStatus(e.message,true)}}
+async function loadExample(mode='explore'){const token=++loadEpoch,n=nextSample;nextSample=n%sampleCount+1;loadStatus('Loading example '+n+'…');try{const r=await example(n);if(token!==loadEpoch)return;setRecording(r,mode);loadStatus()}catch(e){if(token===loadEpoch){loadStatus(e.message,true);if(entryMode==='rate'&&currentRec())status('Could not load next example','error',e.message);}}}
 $('sample').onclick=()=>loadExample();
 for(const b of document.querySelectorAll('[data-entry-sample]'))b.onclick=()=>loadExample(b.dataset.entrySample);
 $('sample-refresh').onclick=()=>$('sample').click();
