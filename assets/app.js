@@ -587,7 +587,7 @@ function chart(id,series,opt={}){
  const lo=opt.lo??Math.min(...s.map(a=>a.x[0])),hi=opt.hi??Math.max(...s.map(a=>a.x.at(-1)));
  const primary=s.filter(a=>!a.aux),aux=s.filter(a=>a.aux),dual=primary.length>0&&aux.length>0,split=dual&&opt.splitChannels;
  const raster=opt.showPeaks?peakRasterHeight(primary.length):0;
- const left=opt.leftPadding??58,right=w-(opt.rightPadding??(dual?43:14)),top=8+raster,bottom=h-(h<125?27:32);
+ const left=opt.leftPadding??58,right=w-(opt.rightPadding??(dual?43:14)),top=(opt.topPadding??8)+raster,bottom=h-(h<125?27:32);
  function limits(arr){let min=Infinity,max=-Infinity;for(const a of arr)for(let i=bound(a.x,lo),end=bound(a.x,hi,true);i<end;i++)if(Number.isFinite(a.y[i])){min=Math.min(min,a.y[i]);max=Math.max(max,a.y[i]);}
   if(!Number.isFinite(min))return null;if(opt.zeroLine){min=Math.min(min,0);max=Math.max(max,0)}const pad=(max-min||Math.max(Math.abs(max)*.01,1e-9))*(split?.025:.08);return [min-pad,max+pad];}
  const bounds=opt.yBounds??limits(primary.length?primary:aux),rawBounds=dual?limits(aux):bounds;if(!bounds||!rawBounds||right<=left){delete c._plot;return;}
@@ -624,6 +624,7 @@ function chart(id,series,opt={}){
  for(const a of [...aux,...primary]){ctx.globalAlpha=a.alpha??1;ctx.strokeStyle=a.color;ctx.lineWidth=a.width||1.25;ctx.beginPath();let started=false;const first=bound(a.x,lo),count=bound(a.x,hi,true),step=a.points?1:Math.max(1,Math.floor((count-first)/Math.max(1,(right-left)*2)));for(let i=first;i<count;i+=step){if(a.x[i]<lo||a.x[i]>hi||!Number.isFinite(a.y[i]))continue;let minv=a.y[i],maxv=a.y[i],mi=i,ma=i;for(let j=i+1;j<Math.min(count,i+step)&&a.x[j]<=hi;j++){if(a.y[j]<minv){minv=a.y[j];mi=j}if(a.y[j]>maxv){maxv=a.y[j];ma=j}}for(const j of mi===ma?[mi]:[mi,ma].sort((a,b)=>a-b)){const xx=X(a.x[j]),yy=Y(a.y[j],a.aux?rawLim:lim);if(started)ctx.lineTo(xx,yy);else{ctx.moveTo(xx,yy);started=true;}}}if(!a.scatterOnly)ctx.stroke();if(a.points){ctx.fillStyle=a.color;ctx.globalAlpha=a.pointAlpha??1;ctx.beginPath();for(let i=first;i<count;i++){if(!Number.isFinite(a.y[i]))continue;const xx=X(a.x[i]),yy=Y(a.y[i]);if(opt.hitPoints)opt.hitPoints.push({x:xx,y:yy,time:a.eventTimes?.[i]??a.x[i]*60});ctx.moveTo(xx+2.5,yy);ctx.arc(xx,yy,2.5,0,2*Math.PI);}ctx.fill();}if(a.meanMarker){const x=X(a.meanMarker.x),y=Y(a.meanMarker.y),half=Math.min(15,(right-left)/Math.max(primary.length,1)*.25);ctx.globalAlpha=1;ctx.lineCap='round';ctx.strokeStyle=color('--bg');ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(x-half,y);ctx.lineTo(x+half,y);ctx.stroke();ctx.strokeStyle=a.color;ctx.lineWidth=3;ctx.stroke();ctx.lineCap='butt';}}
  if(opt.overlay){ctx.globalAlpha=1;opt.overlay({ctx,X,Y,left,right,top,bottom,color});}
  ctx.restore();
+ if(opt.inset){ctx.globalAlpha=1;opt.inset({ctx,X,Y,left,right,top,bottom,w,h,color,yAxis});}
  // Raster uses exactly the detected peak indices used for the metrics.
  // At overview zoom, several peaks may occupy the same screen pixel; draw
  // one tick per pixel per workflow, never merge between workflows.
@@ -741,7 +742,7 @@ function renderEventAUC(list,kind){
   const points=trials.map((t,j)=>({x:i+((j*.61803398875)%1-.5)*.30,y:t.auc})).sort((a,b)=>a.x-b.x);
   return {name:w.name,x:points.map(p=>p.x),y:points.map(p=>p.y),color:w.color,scatterOnly:true,points:true,pointAlpha:.66,meanMarker:{x:i,y:C.mean(trials.map(t=>t.auc))}};
  });
- chart('evoked-auc-chart',mixed?[]:series,{lo:-.5,hi:Math.max(.5,rows.length-.5),categories:rows.map(({w},i)=>({x:i,label:w.name,color:w.color})),fitCategoryLabels:true,zeroLine:true,yLabel:units.size===1?'AUC ('+[...units][0]+'·s)':'Signed AUC',empty:mixed?'Use workflows with the same output units':'No complete events'});
+ chart('evoked-auc-chart',mixed?[]:series,{lo:-.5,hi:Math.max(.5,rows.length-.5),categories:rows.map((_,i)=>({x:i,label:''})),leftPadding:36,rightPadding:9,topPadding:22,zeroLine:true,yLabel:'Z·s',inset:({ctx,left,right,color})=>{ctx.fillStyle=color('--text');ctx.font='600 10px system-ui';ctx.textAlign='center';ctx.textBaseline='top';ctx.fillText('AUC · trial mean',(left+right)/2,3);},empty:mixed?'Use workflows with the same output units':'No complete events'});
  $('evoked-auc-note').textContent='';
  $('evoked-auc-chart').setAttribute('aria-label',mixed?'Mixed units cannot be compared directly.':rows.length?'Signed area under pre-event Z-scored response, 0 to '+post+' seconds. '+rows.map(({w,trials,units:u})=>w.name+': '+trials.length+' trials, mean '+C.mean(trials.map(t=>t.auc)).toPrecision(3)+' '+u+' seconds').join('; '):'No complete events for signed response area.');
 }
@@ -920,38 +921,42 @@ function renderSpontaneous(list){
  const valid=rows.filter(r=>r.p.sweep?.some(v=>Number.isFinite(v.rate)));
  $('threshold-chart').setAttribute('aria-disabled',String(!valid.length));$('threshold-chart').tabIndex=valid.length?0:-1;
  const rowHeight=Math.max(220,130+rows.length*14);const transientRow=document.querySelector('.transient-row');transientRow.style.setProperty('--transient-height',rowHeight+'px');transientRow.style.setProperty('--kinetic-rows',String(rows.length));
- const lo=0,hi=thresholdX(10);
+ const lo=0,hi=thresholdX(10),thresholdWidth=$('threshold-chart').getBoundingClientRect().width,thresholdTicks=thresholdWidth<280?[0,.25,1,2,5,10]:[0,.1,.25,.5,1,2,5,10];
  const thresholdSeries=valid.map(({w,p})=>({x:p.sweep.map(v=>thresholdX(v.threshold)),y:p.sweep.map(v=>v.rate??NaN),color:w.color,width:1.6,alpha:.85}));
  const rateMax=Math.max(1,...valid.flatMap(({p})=>p.sweep.filter(v=>Number.isFinite(v.rate)).map(v=>v.rate)));
- chart('threshold-chart',thresholdSeries,{lo,hi,yBounds:[0,rateMax*1.08],leftPadding:45,yLabel:'Peaks/min',xLabel:'Prominence (SD · log-like)',categories:[0,.1,.25,.5,1,2,5,10].map(t=>({x:thresholdX(t),label:String(t)})),empty:'No valid peak rates',overlay:({ctx,X,Y,top,bottom,color})=>{
+ chart('threshold-chart',thresholdSeries,{lo,hi,yBounds:[0,rateMax*1.08],leftPadding:45,yLabel:'Peaks/min',xLabel:'Prominence (SD)',categories:thresholdTicks.map(t=>({x:thresholdX(t),label:String(t)})),empty:'No valid peak rates',overlay:({ctx,X,Y,top,bottom,color})=>{
   const x=X(thresholdX(peakThreshold));ctx.strokeStyle=color('--accent2');ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
   ctx.fillStyle=color('--accent2');ctx.beginPath();ctx.moveTo(x-6,top);ctx.lineTo(x+6,top);ctx.lineTo(x,top+9);ctx.closePath();ctx.fill();
   for(const {w,p} of valid){if(!Number.isFinite(p.rate))continue;ctx.fillStyle=w.color;ctx.strokeStyle=color('--bg');ctx.lineWidth=1;ctx.beginPath();ctx.arc(x,Y(p.rate),3.5,0,Math.PI*2);ctx.fill();ctx.stroke();}
  }});
  const axis=spontaneousAxis(currentRec()?.id,all,allRuns);
- chart('peak-chart',series,{lo:-1,hi:2,yAxis:axis,yBounds:[axis.lo,axis.hi],event:true,yLabel:'Mean (SD)',xLabel:'Time from peak (s)',xValues:[-1,0,1,2],empty:'No detected transients',overlay:({ctx,X,left,right,top,bottom,color})=>{
+ const prominence=rows.filter(({p})=>Number.isFinite(p.prom));
+ // Reserve a narrow right-hand strip for categorical prominence, rather than
+ // extending the time coordinates. Grid and whiskers use the waveform's Y map.
+ const width=$('peak-chart').getBoundingClientRect().width,insetWidth=Math.min(Math.max(98,20+prominence.length*17),Math.max(98,width*.36)),rightPadding=insetWidth+14;
+ const plotSeries=series.length?series:prominence.length?[{x:[-1,2],y:[NaN,NaN],color:'transparent'}]:[];
+ chart('peak-chart',plotSeries,{lo:-1,hi:2,yAxis:axis,yBounds:[axis.lo,axis.hi],event:true,yLabel:'SD',xLabel:'Time from peak (s)',xValues:[-1,0,1,2],rightPadding,topPadding:22,empty:'No detected transients',overlay:({ctx,X,left,right,top,bottom,color})=>{
   const kinetics=rows.filter(({p})=>Number.isFinite(p.peakTime)&&(Number.isFinite(p.rise)||Number.isFinite(p.fall)));
   const slot=Math.min(14,(bottom-top)*.39/Math.max(1,kinetics.length));
-  const barHalf=Math.min(4,Math.max(1.5,slot*.36));ctx.font=Math.min(10,Math.max(7,slot-.5))+'px system-ui';ctx.textBaseline='middle';
+  const barHalf=Math.min(4,Math.max(1.5,slot*.36));ctx.font='10px system-ui';ctx.textBaseline='middle';ctx.fillStyle=color('--muted');ctx.textAlign='left';if(kinetics.length)ctx.fillText('Rise / fall',left+3,top+6);
   kinetics.forEach(({w,p},i)=>{
    const y=top+slot*(i+.5),x=X(p.peakTime),a=Number.isFinite(p.rise)?X(p.peakTime-p.rise):x,b=Number.isFinite(p.fall)?X(p.peakTime+p.fall):x;
    ctx.fillStyle=w.color;ctx.globalAlpha=.55;ctx.fillRect(Math.min(a,x),y-barHalf,Math.max(0,x-a),barHalf*2);ctx.globalAlpha=.27;ctx.fillRect(x,y-barHalf,Math.max(0,b-x),barHalf*2);ctx.globalAlpha=.92;ctx.fillRect(x-.65,y-barHalf,1.3,barHalf*2);
-   ctx.globalAlpha=1;ctx.fillStyle=w.color;ctx.textAlign='left';let label=briefName(w);const room=Math.max(0,a-left-8);while(label.length>2&&ctx.measureText(label).width>room)label=label.endsWith('…')?label.slice(0,-2)+'…':label.slice(0,-1)+'…';if(ctx.measureText(label).width<=room)ctx.fillText(label,left+2,y);else{label=briefName(w);const roomRight=right-b-5;while(label.length>2&&ctx.measureText(label).width>roomRight)label=label.endsWith('…')?label.slice(0,-2)+'…':label.slice(0,-1)+'…';if(ctx.measureText(label).width<=roomRight)ctx.fillText(label,b+4,y);}
   });
+ },inset:({ctx,Y,right,top,bottom,w,color,yAxis})=>{
+  const l=right+5,r=w-8;
+  ctx.save();ctx.fillStyle=color('--panel');ctx.fillRect(l,top,r-l,bottom-top);
+  ctx.strokeStyle=color('--grid');ctx.lineWidth=.65;for(const v of yAxis.ticks){ctx.beginPath();ctx.moveTo(right,Y(v));ctx.lineTo(r,Y(v));ctx.stroke();}
+  ctx.strokeRect(l,top,r-l,bottom-top);ctx.fillStyle=color('--text');ctx.textAlign='center';ctx.textBaseline='top';ctx.font='600 10px system-ui';ctx.fillText('Prominence',(l+r)/2,1);ctx.fillStyle=color('--muted');ctx.font='9px system-ui';ctx.fillText('Median · IQR',(l+r)/2,12);
+  ctx.beginPath();ctx.rect(l,top,r-l,bottom-top);ctx.clip();
+  prominence.forEach(({w,p},i)=>{const x=l+(i+.5)*(r-l)/Math.max(1,prominence.length),y=Y(p.prom),cap=Math.min(4,(r-l)/Math.max(1,prominence.length)*.25);ctx.strokeStyle=w.color;ctx.fillStyle=w.color;ctx.lineWidth=1.6;
+   if(Number.isFinite(p.promQ1)&&Number.isFinite(p.promQ3)){const a=Y(p.promQ1),b=Y(p.promQ3);ctx.globalAlpha=.8;ctx.beginPath();ctx.moveTo(x,a);ctx.lineTo(x,b);ctx.moveTo(x-cap,a);ctx.lineTo(x+cap,a);ctx.moveTo(x-cap,b);ctx.lineTo(x+cap,b);ctx.stroke();}
+   ctx.globalAlpha=1;ctx.beginPath();ctx.arc(x,y,Math.min(3.8,cap),0,Math.PI*2);ctx.fill();ctx.strokeStyle=color('--bg');ctx.lineWidth=.8;ctx.stroke();
+  });ctx.restore();
  }});
- $('peak-chart').setAttribute('aria-label','Mean transient. '+rows.map(({w,p})=>w.name+': rise '+fmt(p.rise)+' s, fall '+fmt(p.fall)+' s').join('; '));
- $('peak-chart').title='Bars align to the peak of each mean transient: darker = half-height rise, lighter = peak to half-height fall. Missing crossings are omitted. Y scale is shared with prominence and expands when needed.';
- const prominence=rows.filter(({p})=>Number.isFinite(p.prom));
+ $('peak-chart').setAttribute('aria-label','Mean transient and median prominence (SD). '+rows.map(({w,p})=>w.name+': rise '+fmt(p.rise)+' s, fall '+fmt(p.fall)+' s; median prominence '+fmt(p.prom)+' (IQR '+fmt(p.promQ1)+'–'+fmt(p.promQ3)+')').join('; '));
+ $('peak-chart').title='Bars align to the peak of each mean transient: darker = half-height rise, lighter = peak to half-height fall. Right inset: median and interquartile range of individual peak prominences on the same SD scale, not the absolute mean waveform amplitude. Colors match the processed trace legend.';
  $('threshold-chart').setAttribute('aria-valuetext',peakThreshold+' SD. '+valid.map(({w,p})=>w.name+': '+fmt(p.rate)+' peaks/min').join('; '));
- const points=prominence.map(({w,p},i)=>({x:[i+1],y:[p.prom],color:w.color,points:true,scatterOnly:true}));
- chart('prominence-chart',points,{lo:.5,hi:Math.max(1.5,prominence.length+.5),yAxis:axis,yBounds:[axis.lo,axis.hi],leftPadding:30,rightPadding:12,categories:prominence.map(({w},i)=>({x:i+1,label:briefName(w),color:w.color})),fitCategoryLabels:true,empty:'No detected peaks',overlay:({ctx,X,Y,color})=>{
-  prominence.forEach(({w,p},i)=>{const x=X(i+1),y=Y(p.prom);ctx.strokeStyle=w.color;ctx.fillStyle=w.color;ctx.lineWidth=1.6;
-   if(Number.isFinite(p.promQ1)&&Number.isFinite(p.promQ3)){const a=Y(p.promQ1),b=Y(p.promQ3);ctx.globalAlpha=.8;ctx.beginPath();ctx.moveTo(x,a);ctx.lineTo(x,b);ctx.moveTo(x-4,a);ctx.lineTo(x+4,a);ctx.moveTo(x-4,b);ctx.lineTo(x+4,b);ctx.stroke();}
-   ctx.globalAlpha=1;ctx.beginPath();ctx.arc(x,y,3.8,0,2*Math.PI);ctx.fill();ctx.strokeStyle=color('--bg');ctx.lineWidth=.8;ctx.stroke();
-  });
- }});
- $('prominence-chart').setAttribute('aria-label','Median prominence and interquartile range (SD). '+prominence.map(({w,p})=>w.name+': '+fmt(p.prom)+' ('+fmt(p.promQ1)+'–'+fmt(p.promQ3)+')').join('; '));
- $('prominence-chart').title='Median and interquartile range of individual peak prominences (whole-trace SD); same numeric Y scale as the mean waveform. Prominence measures local peak height, not the absolute mean waveform amplitude.';
 }
 function updatePeakThreshold(){
  peakThresholdFrame=0;if(!runCfg||runCfg.prominence===peakThreshold)return;
