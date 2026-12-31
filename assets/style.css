@@ -1118,3 +1118,7 @@ body:not(.awaiting-recording):not(.rating-recording) .workspace{margin-top:12px}
 #prominence-slider::-moz-range-track{width:3px;height:100%;background:var(--slider-track);border-radius:3px}
 #prominence-slider::-moz-range-progress{background:transparent}
 #prominence-slider::-moz-range-thumb{box-sizing:border-box;width:12px;height:12px;border:1px solid var(--slider-outline);border-radius:50%;background:var(--slider-thumb)}
+
+/* Give the peaks/min chart a little vertical breathing room. */
+.analysis-dashboard .threshold-panel #threshold-chart{margin-block:19px}
+@media(max-height:670px){.analysis-dashboard .threshold-panel #threshold-chart{margin-block:12px}}
