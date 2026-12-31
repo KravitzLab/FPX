@@ -15,7 +15,7 @@ FPX makes those choices visible and testable. It is a companion to [FPViz](https
 ## Get started
 
 1. **[Open FPX](https://kravitzlab.github.io/FPX/).** Choose **Rate my trace** for a quick FPViz QC score using standard FPViz processing, with the first five minutes of the processed trace displayed (the score uses the entire retained recording). Or choose **Photometry Workflow Explorer** to explore different analysis methods. Both accept one or more recording folders, CSV/TSV files or ZIPs (drag and drop, or use Browse files / Browse folder), real Kravitz Lab examples, and synthetic recordings. Rate my trace scores every imported recording and shows all five-minute previews and QC badges on one page (drag, swipe or use horizontal two-finger scrolling); Photometry Workflow Explorer opens the first and lets you move through the batch.
-2. **Compare workflows.** Six presets are enabled for typical recordings; another is available for sufficiently fast synthetic data. Use the eye icons to show or hide traces and the color swatches to identify them.
+2. **Compare workflows.** Six presets are available for typical paired recordings; Simpson requires sufficiently fast synthetic data and Donka requires a reference channel and sampling above 20 Hz by default. Use the eye icons to show or hide traces and the color swatches to identify them.
 3. **Experiment.** Select or duplicate a workflow. Turn processing stages on or off, change methods and filter placement, and watch the analysis update.
 4. **Save what you learn.** Export workflow JSON, metrics CSV or a comparison JSON with event-level results. Import saved workflows to repeat the same comparison.
 
@@ -54,18 +54,19 @@ flowchart LR
     P["PhAT '23"] --> P1["Double exp.<br/>divide"] --> P2["IQR scaling"] --> P3["ΔF/F"]
     Y["Pyfiber '23"] --> Y1["Z each channel"] --> Y2["Signal Z − reference Z"]
     S["Simpson '24"] --> S1["10 Hz low-pass"] --> S2["Double exp.<br/>subtract"] --> S3["OLS"] --> S4["Whole Z"]
+    D["Donka '25"] --> D1["Frequency scaling<br/>10–100 Hz"] --> D2["ΔF/F"] --> D3["0.0051–2.286 Hz bandpass"]
     classDef name fill:#e5eaf0,stroke:#77889a,color:#172e44
     classDef filter fill:#ddeaf8,stroke:#658cb9,color:#173a5a
     classDef bleach fill:#e8efdc,stroke:#82995b,color:#35461f
     classDef reference fill:#fdebd2,stroke:#be9553,color:#604319
     classDef norm fill:#eee3f8,stroke:#a38ac3,color:#432d60
     classDef fraction fill:#d8f1e7,stroke:#56a28c,color:#205545
-    class F,K,G,M,P,Y,S name
-    class F4,K1,G1,S1 filter
+    class F,K,G,M,P,Y,S,D name
+    class F4,K1,G1,S1,D3 filter
     class F1,P1,S2,M2 bleach
-    class F2,K2,G2,M1,P2,Y2,S3 reference
+    class F2,K2,G2,M1,P2,Y2,S3,D1 reference
     class F3,K4,G4,M3,Y1,S4 norm
-    class K3,G3,P3 fraction
+    class K3,G3,P3,D2 fraction
 ```
 
 | Workflow | Processing schematic | Original source |
@@ -77,8 +78,9 @@ flowchart LR
 | **PhAT 2023** | Double exponential divide → IQR reference scaling → ΔF/F | [Murphy et al., 2023](https://doi.org/10.1002/cpz1.763) |
 | **Pyfiber 2023** | Z-score both channels independently → subtract reference Z from signal Z | [Conlisk et al., 2023](https://doi.org/10.1038/s41598-023-43565-1) |
 | **Simpson 2024** | 10 Hz low-pass → double exponential subtract → OLS → whole-session Z | [Simpson et al., 2024](https://doi.org/10.1016/j.neuron.2023.11.016) |
+| **Donka 2025** | Frequency-based reference scaling → ΔF/F → order-3 0.0051–2.286 Hz bandpass | [Donka et al., 2025 (PASTa)](https://doi.org/10.1002/cpz1.70161) |
 
-In the schematic, pMAT's MAD means mean absolute deviation (not median absolute deviation). The pMAT preset represents its rolling spike-analysis branch. The Simpson preset is restricted to synthetic recordings sampled above 20 Hz in FPX; this is an FPX comparison policy, not a limitation of the published method. Filter cutoffs should respect both the sampling rate and sensor kinetics. See [the methods page](METHODS.md#preset-details) for exact parameters and differences from the originals.
+In the schematic, pMAT's MAD means mean absolute deviation (not median absolute deviation). The pMAT preset represents its rolling spike-analysis branch. The Simpson preset is restricted to synthetic recordings sampled above 20 Hz in FPX; this is an FPX comparison policy, not a limitation of the published method. The Donka preset uses the corrected PASTa power-ratio scaling formula and the available portion of the default 10–100 Hz noise band. It is automatically unavailable at sampling rates ≤20 Hz; users can explicitly customize the scaling band, but doing so departs from the defaults. Filter cutoffs should respect both the sampling rate and sensor kinetics. See [the methods page](METHODS.md#preset-details) for exact parameters and differences from the originals.
 
 OLS = ordinary least squares; IRLS = iteratively reweighted least squares; IQR = interquartile range.
 
