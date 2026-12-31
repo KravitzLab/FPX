@@ -44,8 +44,9 @@ function changed(){saveWorkflows();validate();queueComparison();}
 const stepNames={bleach:'Bleaching',filter:'Filter',regress:'Regression',dff:'ΔF/F',z:'Z-score'};
 function structuralEdit(steps,note=''){const error=C.orderError(steps);if(error){$('workflow-validation').hidden=false;$('workflow-validation').textContent=error;$('workflow-validation').style.color='var(--danger)';return false;}editNotice=note;wf().steps=steps;renderWorkflows();changed();return true;}
 function tileHTML(s,i,filterLabel=''){
- const name=stepNames[s.type],accessible=filterLabel||name,hint=s.type==='regress'?'Toggle regression; ΔF/F needs regression':s.type==='dff'?'Toggle ΔF/F; regression is required':'Toggle '+accessible;
- return '<div class="step step-'+s.type+' '+(!s.enabled?'disabled':'')+'" data-i="'+i+'"><button class="tile-toggle" aria-label="'+esc(accessible)+'" aria-pressed="'+s.enabled+'" title="'+esc(hint)+'"><strong>'+name+'</strong><span class="tile-state"><span class="state-dot"></span>'+(s.enabled?'On':'Off')+'</span></button><div class="tile-controls">'+controls(s)+'</div></div>';
+ const name=stepNames[s.type],accessible=filterLabel||name,locked=!!currentRec()&&!currentRec().x&&['regress','dff'].includes(s.type),on=s.enabled&&!locked;
+ const hint=locked?'Unavailable: no UV/reference channel in this recording':s.type==='regress'?'Toggle regression; ΔF/F needs regression':s.type==='dff'?'Toggle ΔF/F; regression is required':'Toggle '+accessible;
+ return '<div class="step step-'+s.type+' '+(!on?'disabled':'')+'" data-i="'+i+'" '+(locked?'data-reference-locked="true" title="'+esc(hint)+'"':'')+'><button class="tile-toggle" aria-label="'+esc(accessible)+'" aria-pressed="'+on+'" title="'+esc(hint)+'" '+(locked?'disabled':'')+'><strong>'+name+'</strong><span class="tile-state"><span class="state-dot"></span>'+(locked?'No UV':on?'On':'Off')+'</span></button><div class="tile-controls">'+controls(s)+'</div></div>';
 }
 function filterSummary(s){
  const p={...C.defaults.filter,...s.params};if(p.mode==='moving')return {label:s.enabled?'MA '+p.window+' s':'Filter',title:'Forward/backward moving average · '+p.window+' s'};const type={low:'LP',high:'HP',band:'BP'}[p.mode]||'LP',mode={low:'Low-pass',high:'High-pass',band:'Band-pass'}[p.mode]||'Low-pass',hz=p.mode==='band'?p.cutoff+'–'+p.high+' Hz':p.cutoff+' Hz';
@@ -124,7 +125,9 @@ function renderWorkflows(reopenFilter=null){
  const steps=wf().steps,scroll=$('steps').scrollLeft;
  $('steps').innerHTML=workflowRows(steps);
  $('steps').querySelectorAll('.step').forEach(tile=>{
-  const i=+tile.dataset.i,s=steps[i],toggle=()=>{const next=C.toggleStep(wf().steps,i);if(next.error){$('workflow-validation').hidden=false;$('workflow-validation').textContent=next.error;$('workflow-validation').style.color='var(--danger)';return;}structuralEdit(next.steps,next.note);};
+  const i=+tile.dataset.i,s=steps[i];
+  if(tile.dataset.referenceLocked){tile.querySelectorAll('button,input,select').forEach(el=>el.disabled=true);return;}
+  const toggle=()=>{const next=C.toggleStep(wf().steps,i);if(next.error){$('workflow-validation').hidden=false;$('workflow-validation').textContent=next.error;$('workflow-validation').style.color='var(--danger)';return;}structuralEdit(next.steps,next.note);};
   const toggleAndFocus=()=>{toggle();$('steps').querySelector('.step[data-i="'+i+'"] .tile-toggle')?.focus({preventScroll:true});};
   tile.querySelector('.tile-toggle').onclick=toggleAndFocus;
   // The tile surface and label text toggle the stage; editing controls and filter popovers do not.
@@ -163,7 +166,7 @@ function syncRecordingQC(rec){
  button.innerHTML=qcShield(q,!!rec&&!!workflow&&!result);
  button.dataset.review=q?.review?.flags?.length?'1':'0';
  button.disabled=!q;
- button.title=!workflow?'Restore the FPViz workflow to calculate FPViz QC':q?(stale?'Previous result · ':'')+'FPViz QC · FPViz workflow · click for breakdown':result?.error||'FPViz QC pending';
+ button.title=!workflow?'Restore the FPViz workflow to calculate FPViz QC':q?.reason?q.reason:q?(stale?'Previous result · ':'')+'FPViz QC · FPViz workflow · click for breakdown':result?.error||'FPViz QC pending';
  button.setAttribute('aria-label',q?'FPViz QC: '+fmt(q.value,0):button.title);
  button.onclick=()=>showQC(q,workflow?.name??'FPViz');
 }
@@ -247,6 +250,9 @@ const rateCards=new Map();
 let rateReportBusy=false;
 let loadEpoch=0,nextSample=1+Math.floor(Math.random()*sampleCount);
 const sampleCache=new Map();
+for(const button of document.querySelectorAll('[data-format-help]'))button.onclick=()=>{if(!$('format-dialog').open)$('format-dialog').showModal();};
+$('format-close').onclick=()=>$('format-dialog').close();
+$('format-feedback').onclick=()=>{$('format-dialog').close();$('kl-feedback-open').click();};
 function loadStatus(message='',error=false){for(const id of ['landing-read-progress','sidebar-read-progress'])$(id).hidden=true;for(const id of ['load-status','landing-status']){const el=$(id);el.textContent=message;el.hidden=!message;el.style.color=error?'var(--danger)':'';}}
 function showReadProgress(info,mode='explore'){
  const landing=$('landing-read-progress'),card=$(mode==='rate'?'rate-drop':'explore-drop').closest('.landing-choice');
@@ -263,7 +269,7 @@ function setRecording(r,mode='explore',keepBatch=false){
  entryMode=r?mode:'explore';rateStageFraction=0;
  if(r){r=batchRecords[batchIndex]||{...r,id:uid(),selected:true};records=[r]}else records=[];
  pausePlayback();if($('window').selectedOptions[0]?.dataset.custom)setWindowValue($('window'),60);$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
- renderRecords();syncWorkflowVisibility();renderPlots();syncMetricExports();validate();
+ renderRecords();renderWorkflows();renderPlots();syncMetricExports();validate();
  if(r&&entryMode==='rate'){$('rate-result-heading').focus({preventScroll:true});rateNext();}else queueComparison();
 }
 function syncRateActions(){
@@ -289,7 +295,7 @@ function renderRate(){
  $('rate-report').disabled=rateReportBusy||batchRates.size!==batchRecords.length;
  $('rate-sort').disabled=batchRecords.length<2;
 
- const imp=$('rate-import-status');imp.hidden=!batchErrors.length;imp.textContent=batchErrors.length?'Skipped '+batchErrors.length+' unreadable or non-recording file(s).':'';
+ const imp=$('rate-import-status');imp.hidden=!batchErrors.length;imp.textContent=batchErrors.length?'Skipped '+batchErrors.length+' file(s). '+batchErrors[0]:'';imp.title=batchErrors.join('\n');
  list.classList.toggle('single',batchRecords.length===1);
  if(ids.length!==rateCards.size||ids.some(id=>!rateCards.has(id))){
   rateCards.clear();list.replaceChildren();
@@ -315,7 +321,7 @@ function renderRate(){
    button.setAttribute('aria-label',q?'FPViz QC: '+fmt(q.value,0)+' out of 100':result?'FPViz QC unavailable':phase==='rating'?'Calculating FPViz QC':'Waiting for QC');
    button.onclick=()=>showQC(q,'FPViz');
    node.review.hidden=!flags.length;node.review.textContent=flags.map(f=>f.label).join(' · ');
-   node.error.hidden=!error;node.error.textContent=error;node.lastPhase=phase;node.lastResult=result;
+   node.error.hidden=!error;node.error.textContent=error;node.error.style.color=q?.reason&&!rec.x?'var(--muted)':'';node.lastPhase=phase;node.lastResult=result;
   }
   const rect=node.chart.getBoundingClientRect(),size=[Math.round(rect.width),Math.round(rect.height),devicePixelRatio,document.documentElement.dataset.theme].join(':');
   if(changed||node.lastSize!==size){
@@ -460,7 +466,7 @@ $('repeat-recording').onclick=()=>{const r=currentRec();if(r?.source==='KravitzL
 function renderRecords(){
  const r=currentRec(),el=$('recording-info');el.hidden=!r;document.body.classList.toggle('awaiting-recording',!r);document.body.classList.toggle('rating-recording',!!r&&entryMode==='rate');document.body.classList.toggle('rating-batch',!!r&&entryMode==='rate'&&batchRecords.length>1);$('landing').hidden=!!r;$('rate-panel').hidden=!r||entryMode!=='rate';$('change-recording').hidden=!r;showLoadControls(!r);const repeat=$('repeat-recording');repeat.hidden=!r||!['KravitzLab example','synthetic'].includes(r.source);repeat.title=repeat.ariaLabel=r?.source==='synthetic'?'Generate another synthetic recording':'Load next KravitzLab example';
  $('recording-name').textContent=r?.name||'';$('recording-meta').textContent=r?duration(r.source==='synthetic'?r.config.duration:r.t.at(-1))+' · '+fmt(r.rate,1)+' Hz'+(r.timeUnit?' · '+r.timeUnit+' input':'')+' · '+Object.values(r.events).flat().length+' events'+(r.eventSource==='Events.csv'?' · Events.csv':''):'';
- el.title=r?.note||'';renderBatchNavigation();updateEventTypes();
+ el.title=r?.note||'';const warning=$('recording-import-warning');warning.hidden=!r?.importWarnings?.length;warning.textContent=r?.importWarnings?.join(' ')||'';renderBatchNavigation();updateEventTypes();
 }
 
 const returnToStart=()=>{++loadEpoch;loadStatus();setRecording(null)};
@@ -512,7 +518,7 @@ async function load(files,mode='explore'){
  try{const a=await I.importFiles(files,'auto',info=>{if(token===loadEpoch)showReadProgress(info,mode);});if(token!==loadEpoch)return;if(!a.records.length)throw Error(a.errors[0]||'No valid recording found.');
  batchRecords=a.records.map(r=>({...r,id:uid(),selected:true}));batchIndex=0;batchRates=new Map();batchErrors=a.errors;ratingIndex=-1;
  batchRecords.forEach((r,i)=>FPXAnalytics.imported(a.recordFiles[i]||files[0],r));
- setRecording(batchRecords[0],mode,true);loadStatus(a.errors.length?'Skipped '+a.errors.length+' unreadable or non-recording file(s).':'');}
+ setRecording(batchRecords[0],mode,true);loadStatus(a.errors.length?'Skipped '+a.errors.length+' file(s). '+a.errors[0]:'');}
  catch(e){if(token===loadEpoch)loadStatus(e.message,true)}
 }
 async function example(n){
@@ -919,10 +925,10 @@ function renderCorrelation(rec,view){
  $('correlation-r').textContent='r = '+r;
  $('correlation-r').title='Final processed fluorescence vs acquired UV, using FPViz QC preparation.';
  const scoreText=fmt(q?.value,0),scoreLabel=q?.reason==='Slice QC requires at least 5 minutes'?'Slice QC · ≥5 min':'Slice QC';badge.innerHTML='<span class="slice-qc-label">'+esc(scoreLabel)+'</span><span class="qc-shield'+(scoreText.length>=3?' qc-shield-wide':'')+'"><span class="qc-shield-number">'+esc(scoreText)+'</span></span>';
- const breakdown=Number.isFinite(q?.value)?'FPViz QC for displayed slice: '+fmt(q.value,1)+' / 100. Peak quality '+fmt(q.peakPoints,1)+' / 70; reference overlap '+fmt(q.referencePoints,1)+' / 30.':q?.reason||'FPViz QC for displayed slice unavailable.';
+ const breakdown=rec&&!rec.x?'Full slice QC requires a UV/reference channel.':Number.isFinite(q?.value)?'FPViz QC for displayed slice: '+fmt(q.value,1)+' / 100. Peak quality '+fmt(q.peakPoints,1)+' / 70; reference overlap '+fmt(q.referencePoints,1)+' / 30.':q?.reason||'FPViz QC for displayed slice unavailable.';
  badge.title=breakdown+(stale?' Previous workflow result.':'');
  badge.setAttribute('aria-label',badge.title);
- const empty=!rec?'Load a recording':row?'Reference overlap unavailable':'Waiting for selected workflow…';
+ const empty=!rec?'Load a recording':!rec.x?'No UV/reference channel':row?'Reference overlap unavailable':'Waiting for selected workflow…';
  const summary=a?(method?.name||'Selected workflow')+' · After all processing. Both channels use the QC 5 Hz resampling and 30-second detrending, performed over the full recording before selecting the displayed window. '+a.n.toLocaleString()+' pairs. Pearson r = '+r+'. '+breakdown+' '+(a.points.length<a.n?'Dots thinned for display; fit and r use all pairs.':'Every pair shown.')+(stale?' Previous workflow result.':''):empty;
  c.title=summary;c.setAttribute('aria-label',summary);
  if(!a){ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.fillText(empty,w/2,Math.max(58,h/2));return;}
@@ -945,7 +951,7 @@ function renderCorrelation(rec,view){
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[],view=getRawView();
  $('raw-chart').tabIndex=r?0:-1;$('raw-chart').setAttribute('aria-disabled',String(!r));
- chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},{x:r.t,y:r.x,color:'#659df0',width:1,name:'Isosbestic',aux:true}]:[],{lo:view.lo,hi:view.hi,markers,rightPadding:traceRightPadding(),splitChannels:true,yLabel:'Fluorescence',rightYLabel:'Isosbestic',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:'Load a recording'});
+ chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},...(r.x?[{x:r.t,y:r.x,color:'#659df0',width:1,name:'Isosbestic',aux:true}]:[])]:[],{lo:view.lo,hi:view.hi,markers,rightPadding:traceRightPadding(),splitChannels:true,yLabel:'Fluorescence',rightYLabel:'Isosbestic',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:'Load a recording'});
 }
 // A drag selects a time interval on either chart; a short click on raw still
 // centers the shared time window.
@@ -1082,5 +1088,6 @@ $('settings-drawer').onclick=e=>{if(e.target===$('settings-drawer')&&(e.clientX>
 $('theme-light-switch').onchange=e=>{const mode=e.target.checked?'light':'dark';document.documentElement.dataset.theme=mode;try{localStorage.setItem('fpx-theme',mode)}catch{}themeUI();renderPlots()};
 const appHeader=document.querySelector('.app-header');const sizeHeader=()=>document.documentElement.style.setProperty('--header-height',appHeader.getBoundingClientRect().height+'px');sizeHeader();new ResizeObserver(sizeHeader).observe(appHeader);
 let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview,.processed-panel .chart-container.large,.rate-panel,.correlation-view,.transient-row'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
+
 
 

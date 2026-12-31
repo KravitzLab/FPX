@@ -255,7 +255,7 @@ function reviewMetrics(record, includeSpectrum=false){
  const rate=record.rate;
  const y=record.y,x=record.x;
  const spectrum=qualityPSD(qualityResidual(y,Math.max(1,Math.round(rate*2.5))),null,rate,includeSpectrum);
- const sy=detrend(TechnicalQC.resample5(y,rate)),sx=detrend(TechnicalQC.resample5(x,rate));
+ const sy=detrend(TechnicalQC.resample5(y,rate)),sx=x?.length?detrend(TechnicalQC.resample5(x,rate)):null;
  const diff=Float64Array.from({length:sy.length-1},(_,i)=>sy[i+1]-sy[i]);
  const m=med(diff),sigma=Math.max(1e-12,1.4826*med(diff.map(v=>Math.abs(v-m))));
  const extrema=[];
@@ -265,7 +265,7 @@ function reviewMetrics(record, includeSpectrum=false){
  }
  const sharp=extrema.sort((a,b)=>b.value-a.value);
  const local=[];
- for(let i=0;i+50<=sy.length;i+=25){
+ for(let i=0;sx&&i+50<=sy.length;i+=25){
   let best=0;
   for(let lag=-3;lag<=3;lag++){
    const a=Math.max(i,i-lag),b=Math.min(i+50,i+50-lag);
@@ -314,6 +314,19 @@ const rawCache=new WeakMap();
 function score(record,out,display=false,includeReview=true,includeReferenceSeries=false){
  const result={protocol:PROTOCOL,value:null,components:[]};
  const rate=Math.abs(record.rate-Math.round(record.rate))/record.rate<.001?Math.round(record.rate):record.rate;
+ if(!record.x?.length){
+  const reason='No UV/reference channel; full QC unavailable';
+  const partial={...result,reason,integrity:record.integrity??TechnicalQC.inspect(record.t,record.y,null),warnings:record.importWarnings??[]};
+  if(includeReview){try{partial.review=review({...record,rate},true);}catch(e){partial.review={flags:[],reason:'Review diagnostics unavailable: '+e.message};}}
+  if(rate<4.995||rate>1000||record.t.at(-1)-record.t[0]<59.5||partial.integrity.signal?.invalid)return partial;
+  try{
+   const gain=out.qcGain;if(!(gain>0)||!Number.isFinite(gain)||out.y.length!==record.y.length||out.y.some(v=>!Number.isFinite(v)))return partial;
+   const center=med(out.y),v=out.y.map(y=>(y-center)/gain);if(!v.some(y=>y!==v[0]))return partial;
+   const z=TechnicalQC.resample5(v,rate),noise=quietNoise(z),f=peakFeatures(z,noise,display);
+   const points=70*f.peakQuality/100;if(!Number.isFinite(points))return partial;
+   return {...partial,features:f,components:[{key:'peak_quality',name:'Peak quality',max:70,quality:f.peakQuality,raw:f.excess,points}]};
+  }catch{return partial;}
+ }
  try{
   let raw=rawCache.get(record);
   if(!raw){
@@ -353,3 +366,4 @@ function sliceScore(peakSignal,r){
 const api={PROTOCOL,REVIEW_THRESHOLDS,inspect:TechnicalQC.inspect,score,review,referenceTrace,sliceScore};
 root.FPSharedPeakQC=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);
+

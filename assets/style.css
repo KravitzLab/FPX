@@ -1168,3 +1168,15 @@ body:not(.awaiting-recording):not(.rating-recording) .workspace{margin-top:12px}
  .analysis-dashboard .trace-pair>.correlation-panel{height:calc(100% + 12px)}
  .analysis-dashboard .trace-pair>.threshold-panel{margin-top:12px}
 }
+
+
+/* Import help and missing-reference state. Keep links lightweight. */
+button.format-help-link{background:none;border:0;padding:0;color:var(--muted);font-size:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer;white-space:nowrap}
+button.format-help-link:hover,button.format-help-link:focus-visible{color:var(--text)}
+.landing-format{display:block;margin:10px auto 0;font-size:12px!important}
+#format-dialog{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 32px);overflow:auto}
+#format-dialog p,#format-dialog li{line-height:1.5}
+#format-dialog ul{padding-left:20px}
+.format-example{padding:10px;background:var(--bg);border:1px solid var(--grid);border-radius:6px;overflow:auto;font-size:12px}
+.import-warning{font-size:11px;color:var(--warn);margin:4px 0 0;line-height:1.35;overflow-wrap:anywhere}
+.step[data-reference-locked]{cursor:not-allowed}

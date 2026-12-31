@@ -21,7 +21,7 @@ function inspectChannel(t,x,scale=1){
  return {n,nominalRate:1/nominal,median,flat,rail,longestHold:longest,gaps,maxGap,nonmonotonic,nonpositiveFraction:nonpositive/n,invalid:flat||rail>=.9||!(median>0),reason:flat?'Constant channel':rail>=.9?'Channel occupies an observed extreme for ≥90% of samples':!(median>0)?'Nonpositive raw fluorescence baseline; fractional QC is not defined':null};
 }
 function inspect(t,y,x,scale=1,missingRows=0){
- return {source:'original aligned samples',signal:inspectChannel(t,y,scale),reference:inspectChannel(t,x,scale),missingRows};
+ return {source:'original aligned samples',signal:inspectChannel(t,y,scale),reference:x?.length?inspectChannel(t,x,scale):null,missingRows};
 }
 // SciPy resample_poly style: rational up/down, Kaiser(beta=5) FIR, 10*max(up,down)
 // half length, zero-phase centered convolution and linear edge extrapolation.
@@ -74,6 +74,7 @@ function score(record){
  if(integrity.missingRows)warnings.push(integrity.missingRows+' nonfinite/empty row(s) omitted during import');
  if(integrity.retainedFraction<.999)warnings.push('Only '+(100*integrity.retainedFraction).toFixed(1)+'% of finite rows retained (longest continuous segment)');
  if(!(record.rate>=4.995&&record.rate<=1000))return {...result,reason:'Requires 5–1000 Hz input; validated primarily at 5–20 Hz'};
+ if(!record.x?.length)return {...result,reason:'No UV/reference channel; full QC requires paired samples'};
  const duration=record.t.at(-1)-record.t[0];if(!(duration>=59.5))return {...result,reason:'At least 60 seconds of continuous paired samples required'};
  if(record.y.every(v=>v===record.y[0])||record.x.every(v=>v===record.x[0]))return {...result,reason:'Constant channel in retained continuous segment'};
  if(duration<179.5)warnings.push('Less than 3 minutes; provisional estimate');
@@ -88,3 +89,4 @@ function score(record){
 }
 const api={PROTOCOL,ANCHORS,inspectChannel,inspect,resample5,features,score};root.FPXTechnicalQC=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);
+

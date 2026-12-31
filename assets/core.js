@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.2.23';
+const VERSION='0.2.24';
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2,window:.25},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{mode:'percentile',percentile:25,window:15}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
 const presetName=name=>name==='FPViz legacy'||name==='FPViz original'?'FPViz':name;
@@ -197,17 +197,18 @@ function irls(x,y,tuning,limit){
 function zscore(t,y,p,gain){if(t.length<12)throw Error('Recording has fewer than 12 samples');if(p.mode==='null'){const rms=Math.sqrt(mean(y.map(v=>v*v)));if(!(rms>0)||!Number.isFinite(rms))throw Error('Null-Z requires a finite nonzero RMS');scaleGain(gain,rms);return y.map(v=>v/rms);}const v=y.slice(),q=N.quantileInPlace(v,p.percentile/100),base=y.filter(x=>x<=q),avg=mean(base),s=sd(base);if(!(s>0))throw Error('Baseline SD is zero');scaleGain(gain,s);return y.map(x=>(x-avg)/s);}
 function corr(a,b){try{return N.regression(a,b).r;}catch{return NaN;}}
 function run(rec,w,onProgress){
- validateWorkflow(w);const unavailable=availability(rec,w);if(unavailable)throw Error(unavailable);const {t,rate}=rec;let y=rec.y.slice(),x=rec.x.slice(),prediction=null,physical=null,units='AU',single=false,warning=[],traceStages=[],qcInput=null;const gain=new Float64Array(y.length).fill(1);
- for(const s of w.steps){if(!s.enabled)continue;const p={...defaults[s.type],...s.params};
-  if(s.type==='bleach'){const b=bleach(t,y,p);y=b.v;x=bleach(t,x,p).v;if(p.mode==='divide')for(let i=0;i<gain.length;i++)gain[i]/=b.fitted[i];units=p.mode==='divide'?'ratio':'AU';}
-  if(s.type==='filter'){y=filt(y,rate,p);if(!single)x=filt(x,rate,p);if(prediction&&!physical)prediction=filt(prediction,rate,p);if(physical)physical=filt(physical,rate,p);}
+ validateWorkflow(w);const unavailable=availability(rec,w);if(unavailable)throw Error(unavailable);const {t,rate}=rec;let y=rec.y.slice(),x=rec.x?.slice()??null,prediction=null,physical=null,units='AU',single=false,warning=[],traceStages=[],qcInput=null;const gain=new Float64Array(y.length).fill(1);
+ if(!x)warning.push('No UV/reference channel; reference-dependent stages bypassed');
+ for(const s of w.steps){if(!s.enabled)continue;if(!x&&['regress','dff'].includes(s.type)){onProgress?.();continue;}const p={...defaults[s.type],...s.params};
+  if(s.type==='bleach'){const b=bleach(t,y,p);y=b.v;if(x)x=bleach(t,x,p).v;if(p.mode==='divide')for(let i=0;i<gain.length;i++)gain[i]/=b.fitted[i];units=p.mode==='divide'?'ratio':'AU';}
+  if(s.type==='filter'){y=filt(y,rate,p);if(!single&&x)x=filt(x,rate,p);if(prediction&&!physical)prediction=filt(prediction,rate,p);if(physical)physical=filt(physical,rate,p);}
   if(s.type==='regress'){qcInput={signal:y,reference:x};if(p.method==='dual-z'){const ref=wholeZ(x);y=wholeZ(y,gain).map((v,i)=>v-ref[i]);single=true;units='Z';}else{let q;if(p.method==='irls'){q=irls(x,y,p.tuning,p.iterations);if(!q.converged)warning.push('IRLS reached iteration limit ('+q.iterations+')');}else if(p.method==='lowess')q=N.lowess(x,y);else if(p.method==='iqr')q={estimated:iqrReference(x,y)};else{const f=N.regression(x,y);q={estimated:x.map(v=>f.intercept+f.slope*v)};}prediction=q.estimated;const before=y;y=y.map((v,i)=>v-prediction[i]);if(!finite(y)||!finite(prediction))throw Error('Non-finite regression output');single=true;}}
   if(s.type==='dff'){const denom=p.mode==='median'?new Float64Array(y.length).fill(med(prediction)):prediction;if(!(min(denom)>.05*Math.abs(med(prediction)))||min(denom)<=0)throw Error('Invalid ΔF/F denominator. Use positive channel ratios or raw fluorescence before regression.');for(let i=0;i<gain.length;i++)gain[i]*=100/denom[i];y=y.map((v,i)=>100*v/denom[i]);physical=y.slice();units='% ΔF/F';}
   if(s.type==='z'){qcInput??={signal:y,reference:x};y=p.mode==='whole'?wholeZ(y,gain):p.mode==='rolling'?rollingZ(y,rate,p.window,gain):zscore(t,y,p,gain);units='Z';single=true;}
   if(!finite(y))throw Error('Non-finite processing output');
   traceStages.push(s.type);onProgress?.();
  }
- const out={y,physical,units,warning,referenceR:corr(y,rec.x),traceStages};Object.defineProperty(out,'qcInput',{value:qcInput??{signal:y,reference:x}});Object.defineProperty(out,'qcGain',{value:med(gain)});onProgress?.();return out;
+ const out={y,physical,units,warning,referenceR:rec.x?corr(y,rec.x):null,traceStages};Object.defineProperty(out,'qcInput',{value:qcInput??{signal:y,reference:x}});Object.defineProperty(out,'qcGain',{value:med(gain)});onProgress?.();return out;
 }
 function epoch(t,y,e,rel,pre){const v=N.interpolate(rel,t,y,true,e);if(!finite(v))return null;const b=v.filter((_,i)=>rel[i]<-pre*.1);const ref=mean(b);return v.map(x=>x-ref);}
 function average(rows,n){if(!rows.length)return null;const a=new Float64Array(n);for(const r of rows)for(let i=0;i<n;i++)a[i]+=r[i]/rows.length;return a;}
@@ -413,5 +414,6 @@ function niceAxis(min,max,target=4,expand=false){
 }
 const api={VERSION,niceAxis,windowCorrelation,qcCorrelationSeries,overlapWindow,debleachedPair,traceDisplayStats,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,compatibleBleaching,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,eventStability,transientThresholds,prepareTransientMetrics,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls,wholeZ,rollingZ,iqrReference,movingAverage,availability};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);
+
 
 

@@ -7,10 +7,11 @@ function split(line,sep){const out=[];let q=false,v='';for(let i=0;i<line.length
 // duration is 10–300 min; the sampling interval prevents short ms files or
 // long second files from being mistaken for implausibly slow/fast recordings.
 function inferTimeUnit(header,rawDt,rawSpan,unit='auto'){
- if(unit==='ms'||unit==='s')return {unit,reason:'specified'};
+ if(unit==='ms'||unit==='s'||unit==='min')return {unit,reason:'specified'};
  const h=header.toLowerCase().replace(/[^a-z0-9]/g,'');
- if(/(?:ms|milliseconds)$/.test(h)&&h!=='timestamps')return {unit:'ms',reason:'header'};
- if(/^time(?:stamp)?(?:s|sec|seconds)$/.test(h)&&h!=='timestamps')return {unit:'s',reason:'header'};
+ if(/(?:ms|msec|milliseconds)$/.test(h)&&h!=='timestamps')return {unit:'ms',reason:'header'};
+ if(/(?:min|mins|minutes)$/.test(h))return {unit:'min',reason:'header'};
+ if(/(?:sec|secs|seconds)$/.test(h)||(!h.endsWith('timestamps')&&/^(?:(?:elapsed|relative|recording|sample|acquisition|experiment)?time(?:stamp)?|t)s$/.test(h)))return {unit:'s',reason:'header'};
  const choices=[{unit:'s',scale:1},{unit:'ms',scale:.001}].map(c=>({...c,rate:1/(rawDt*c.scale),duration:rawSpan*c.scale}));
  const plausible=choices.filter(c=>c.rate>=1&&c.rate<=1000);
  if(plausible.length===1)return {unit:plausible[0].unit,reason:'sampling interval'};
@@ -20,28 +21,82 @@ function inferTimeUnit(header,rawDt,rawSpan,unit='auto'){
  const best=pool.slice().sort((a,b)=>distance(a)-distance(b))[0];
  return {unit:best.unit,reason:'estimated from duration and sampling interval'};
 }
+// Identify channel labels before inferring from numeric structure. Wavelengths
+// identify optical channels, not arbitrary CH1/CH2, and event/index columns
+// are never considered candidate analogue signals.
+const columnKey=s=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
+const timeLabel=h=>/^(?:(?:elapsed|relative|recording|sample|acquisition|experiment)?time(?:stamp)?s?|t)(?:sec|secs|s|seconds|ms|msec|milliseconds|min|mins|minutes)?$/.test(h);
+const signalLabel=h=>/^(?:fluorescence|fluorescencesignal|fluo|fluor|f|signal|signalchannel|calcium|calciumsignal|gcamp|green|dff|df[f]?overf)(?:au|raw|z|volts|v)?$/.test(h)||/(?:465|470|490)(?:nm)?(?:signal|fluorescence|led|channel|ch[0-9]+|au|v)?$/.test(h)||/^(?:465|470|490)(?:nm)?(?:signal|fluorescence|led|channel|ch[0-9]+|au|v)/.test(h);
+const refLabel=h=>/^(?:isosbestic|isosbesticchannel|reference|referencechannel|referencesignal|uv|uvchannel|uvsignal|control|controlchannel)(?:au|raw|volts|v)?$/.test(h)||/(?:405|410|415)(?:nm)?(?:reference|uv|isosbestic|signal|led|channel|ch[0-9]+|au|v)?$/.test(h)||/^(?:405|410|415)(?:nm)?(?:reference|uv|isosbestic|signal|led|channel|ch[0-9]+|au|v)/.test(h);
+const metadataLabel=h=>/^(?:event|ttl|cue|trigger|tone|state|index|frame|sample(?:number|index|id)?|row|counter|trial|subject|animal|session|xposition|yposition|position|speed|motion|behavior|behaviour|label|unnamed|flags?|marker|digital|sync)/.test(h);
+const numeric=v=>v!==undefined&&v!==''&&Number.isFinite(Number(v));
+function columnProfile(rows,j){
+ const values=rows.map(row=>row[j]).filter(numeric).map(Number),n=values.length;
+ if(n<Math.min(10,rows.length)||n<rows.length*.75)return {usable:false};
+ let inc=0,dec=0,changes=0;const steps=[];
+ for(let i=1;i<n;i++){const d=values[i]-values[i-1];if(d>0){inc++;steps.push(d);}if(d<0)dec++;if(d!==0)changes++;}
+ const dt=steps.length?C.med(steps):0,regular=steps.length?steps.filter(d=>Math.abs(d-dt)<=Math.max(dt*.1,1e-9)).length/steps.length:0;
+ const unique=new Set(values).size;
+ return {usable:true,analog:unique>=Math.min(5,n)&&changes>=Math.min(5,n-1),time:inc>=.95*(n-1)&&regular>=.7,dt,integer:values.every(Number.isInteger),dec};
+}
+function inferColumns(lines){
+ let best=null,ambiguous='';
+ for(let i=0;i<Math.min(40,lines.length-2);i++){
+  for(const sep of [',','\t',';']){
+   const raw=split(lines[i],sep);if(raw.length<2||raw.length>1000)continue;
+   if(raw.every(v=>v===''||numeric(v))&&!raw.every(numeric))continue;
+   const headerless=raw.every(numeric),headers=headerless?raw.map((_,j)=>'Column '+(j+1)):raw,h=headers.map(columnKey);
+   if(headerless&&i>0&&split(lines[i-1],sep).length===raw.length)continue;
+   const rows=lines.slice(i+(headerless?0:1),i+(headerless?0:1)+80).map(l=>split(l,sep)).filter(r=>r.length===raw.length);
+   if(rows.length<3)continue;
+   const profile=headers.map((_,j)=>columnProfile(rows,j)),valid=profile.map((p,j)=>p.usable?j:-1).filter(j=>j>=0);
+   const named=fn=>valid.filter(j=>!headerless&&fn(h[j]));
+   const times=named(timeLabel),signals=named(signalLabel).filter(j=>!times.includes(j)),refs=named(refLabel).filter(j=>!times.includes(j)&&!signals.includes(j));
+   const plain=valid.filter(j=>!times.includes(j)&&!signals.includes(j)&&!refs.includes(j)&&!metadataLabel(h[j]));
+   let ti=times.length===1?times[0]:-1,yi=signals.length===1?signals[0]:-1,xi=refs.length===1?refs[0]:-1;
+   if(times.length>1||signals.length>1||refs.length>1){ambiguous='Multiple possible time, fluorescence, or UV columns. Rename the intended columns.';continue;}
+   if(ti<0){
+    // A sample counter is not a timestamp. Unlabelled regular time must be
+    // uniquely distinguishable; unit-step integers can simply be row indices.
+    const candidates=plain.filter(j=>profile[j].time&&(!profile[j].integer||profile[j].dt>1));
+    if(candidates.length===1)ti=candidates[0];
+   }
+   if(ti<0)continue;
+   if(yi<0){
+    const candidates=plain.filter(j=>j!==ti&&profile[j].analog&&(times.length===1||!profile[j].time));
+    if(candidates.length===1)yi=candidates[0];
+    else {ambiguous='Could not identify a unique fluorescence channel. Label it Fluorescence or 470.';continue;}
+   }
+   if(yi===ti||xi===ti||yi===xi)continue;
+   const score=100*(times.length+signals.length+refs.length)+20*(!headerless)+5*(xi>=0)-i*.1;
+   if(!best||score>best.score)best={head:i-(headerless?1:0),idx:[ti,yi,xi],sep,headers,score,headerless,inferred:!times.length||!signals.length,ignored:plain.filter(j=>j!==ti&&j!==yi&&j!==xi&&profile[j].analog).map(j=>headers[j])};
+  }
+ }
+ if(!best)throw Error((ambiguous||'Could not identify time and fluorescence columns.')+' Use a CSV with Time (s), Fluorescence, and optional UV (405/410) columns. See How to format data.');
+ return best;
+}
 function parseCSV(text,name,unit='auto'){
- const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(v=>v.trim()),norm=s=>s.toLowerCase().replace(/[^a-z0-9]/g,''),find=(h,patterns)=>h.findIndex(x=>patterns.some(p=>p.test(x)));
- let head=-1,idx,sep,headers;
- for(let i=0;i<Math.min(12,lines.length);i++){const d=lines[i].includes('\t')?'\t':lines[i].includes(';')&&!lines[i].includes(',')?';':',',raw=split(lines[i],d),h=raw.map(norm),ti=find(h,[/^time(stamp)?(sec|s|ms|seconds|milliseconds)?$/]),yi=find(h,[/^fluorescence$/, /^signal$/, /^ch1(470|465|490)(nm)?$/, /^470(nm)?$/, /^465(nm)?$/, /^signal470$/, /^calcium$/, /^green$/]),xi=find(h,[/^isosbestic$/, /^reference$/, /^uv$/, /^ch1(405|410|415)(nm)?$/, /^405(nm)?$/, /^410(nm)?$/, /^415(nm)?$/, /^reference405$/]);if(ti>=0&&yi>=0&&xi>=0){head=i;idx=[ti,yi,xi];sep=d;headers=raw;break;}}
- if(head<0)throw Error('Could not detect Time, Fluorescence/470 and Isosbestic/410 columns');
+ const lines=text.replace(/^\uFEFF/,'').split(/\r\n|\n|\r/).filter(v=>v.trim());
+ const {head,idx,sep,headers,headerless,inferred:inferredColumns,ignored}=inferColumns(lines),hasReference=idx[2]>=0;
  const eventCols=headers.map((v,i)=>({v,i})).filter(({v,i})=>!idx.includes(i)&&/^(event|ttl|cue|trigger|tone)/i.test(v));const t=[],y=[],x=[],events=Object.create(null),last={},rwdEdges=[];let missingRows=0;
- for(let i=head+1;i<lines.length;i++){const p=split(lines[i],sep);if(idx.some(j=>!p[j]||!Number.isFinite(+p[j]))){missingRows++;continue;}const a=+p[idx[0]];t.push(a);y.push(+p[idx[1]]);x.push(+p[idx[2]]);for(const {v,i:j} of eventCols){const val=p[j];if(!val){last[j]=null;continue;}if(/^events?$/i.test(v)){const marks=val.split(';').map(m=>m.trim().match(/^(.+)\*\d+\*([01])$/));if(marks.every(Boolean)){for(const m of marks)rwdEdges.push({time:a,name:m[1],state:+m[2]});last[j]=null;continue;}}const numeric=Number(val),isNum=Number.isFinite(numeric),label=v.replace(/^event[_ : -]*/i,'')||'Event',k=isNum?label:val.trim();if(isNum){if(numeric!==0&&last[j]!==numeric)(events[k]??=[]).push(a);last[j]=numeric;}else{if(last[j]!==val&&!/^(none|nan|false)$/i.test(val))(events[k]??=[]).push(a);last[j]=val;}}}
- if(t.length<24)throw Error('Not enough finite rows');
- const dif=[];for(let i=1;i<t.length;i++)if(t[i]>t[i-1])dif.push(t[i]-t[i-1]);if(!dif.length)throw Error('Non-increasing timestamps');
+ for(let i=head+1;i<lines.length;i++){const p=split(lines[i],sep);if(idx.some(j=>j>=0&&!numeric(p[j]))){missingRows++;continue;}const a=+p[idx[0]];t.push(a);y.push(+p[idx[1]]);if(hasReference)x.push(+p[idx[2]]);for(const {v,i:j} of eventCols){const val=p[j];if(!val){last[j]=null;continue;}if(/^events?$/i.test(v)){const marks=val.split(';').map(m=>m.trim().match(/^(.+)\*\d+\*([01])$/));if(marks.every(Boolean)){for(const m of marks)rwdEdges.push({time:a,name:m[1],state:+m[2]});last[j]=null;continue;}}const numeric=Number(val),isNum=Number.isFinite(numeric),label=v.replace(/^event[_ : -]*/i,'')||'Event',k=isNum?label:val.trim();if(isNum){if(numeric!==0&&last[j]!==numeric)(events[k]??=[]).push(a);last[j]=numeric;}else{if(last[j]!==val&&!/^(none|nan|false)$/i.test(val))(events[k]??=[]).push(a);last[j]=val;}}}
+ if(t.length<24)throw Error('Fewer than 24 finite sample rows. Check the time and fluorescence columns. See How to format data.');
+ const dif=[];for(let i=1;i<t.length;i++)if(t[i]>t[i-1])dif.push(t[i]-t[i-1]);if(!dif.length)throw Error('Timestamps must be increasing numeric values. See How to format data.');
  const rawDt=C.med(dif);
  let a=0,b=1,begin=0;for(let i=1;i<=t.length;i++){if(i===t.length||t[i]<=t[i-1]||t[i]-t[i-1]>3*rawDt){if(i-begin>b-a){a=begin;b=i;}begin=i;}}
- if(b-a<24)throw Error('No continuous recording with 24 samples');
- const inferred=inferTimeUnit(headers[idx[0]],rawDt,t[b-1]-t[a],unit),scale=inferred.unit==='ms'?.001:1,dt=rawDt*scale,rate=1/dt;
- if(!(rate>0&&rate<100000))throw Error('Invalid sampling rate');
+ if(b-a<24)throw Error('No continuous recording with 24 samples. Check timestamps and empty rows. See How to format data.');
+ const inferred=inferTimeUnit(headers[idx[0]],rawDt,t[b-1]-t[a],unit),scale=inferred.unit==='ms'?.001:inferred.unit==='min'?60:1,dt=rawDt*scale,rate=1/dt;
+ if(!(rate>0&&rate<100000))throw Error('Invalid sampling rate. Label Time (s), Time (ms), or Time (min). See How to format data.');
  const n=Math.floor((t[b-1]-t[a])/rawDt+1e-5)+1;if(n>2000000)throw Error('Recording exceeds 2 million samples; split it before importing');
- const grid=Float64Array.from({length:n},(_,i)=>i*dt),origin=t[a],yy=new Float64Array(n),xx=new Float64Array(n);let j=a+1;for(let i=0;i<n;i++){const v=origin+grid[i]/scale;while(j<b-1&&t[j]<v)j++;const f=Math.min(1,Math.max(0,(v-t[j-1])/(t[j]-t[j-1])));yy[i]=y[j-1]+(y[j]-y[j-1])*f;xx[i]=x[j-1]+(x[j]-x[j-1])*f;}
+ const grid=Float64Array.from({length:n},(_,i)=>i*dt),origin=t[a],yy=new Float64Array(n),xx=hasReference?new Float64Array(n):null;let j=a+1;for(let i=0;i<n;i++){const v=origin+grid[i]/scale;while(j<b-1&&t[j]<v)j++;const f=Math.min(1,Math.max(0,(v-t[j-1])/(t[j]-t[j-1])));yy[i]=y[j-1]+(y[j]-y[j-1])*f;if(hasReference)xx[i]=x[j-1]+(x[j]-x[j-1])*f;}
  for(const k of Object.keys(events))events[k]=events[k].filter(v=>v>=t[a]&&v<=t[b-1]).map(v=>(v-origin)*scale);
  for(const edge of rwdEdges)edge.time=(edge.time-origin)*scale;
  for(const [key,times] of Object.entries(rwdPulseEvents(rwdEdges,grid.at(-1),dt))) (events[key]??=[]).push(...times);
  for(const times of Object.values(events))times.sort((a,b)=>a-b);
- const integrity=T.inspect(t,y,x,scale,missingRows);integrity.retainedFraction=(b-a)/t.length;
- return {name,t:grid,y:yy,x:xx,rate,events,integrity,source:'upload',timeUnit:inferred.unit,note:'Uniform grid '+rate.toFixed(2)+' Hz · '+(b-a)+'/'+t.length+' finite rows in longest continuous run · '+(scale===.001?'ms':'s')+' input ('+inferred.reason+')',origin,scale,eventSource:'Fluorescence columns'};
+ const integrity=T.inspect(t,y,hasReference?x:null,scale,missingRows);integrity.retainedFraction=(b-a)/t.length;
+ const columns={time:headers[idx[0]],fluorescence:headers[idx[1]],uv:hasReference?headers[idx[2]]:null};
+ const importWarnings=[...(inferred.reason==='estimated from duration and sampling interval'?['Time unit estimated as '+inferred.unit+'; label the timestamp units to confirm.']:[]),...(inferredColumns?['Inferred columns: '+columns.time+' → Time; '+columns.fluorescence+' → Fluorescence. Verify these labels.']:[]),...(!hasReference?['No UV/reference channel detected. Reference regression, ΔF/F and full QC are unavailable.']:[]),...(ignored.length?['Unrecognized numeric columns ignored: '+ignored.join(', ')+'. Label UV/405/410 if present.']:[])];
+ return {name,t:grid,y:yy,x:xx,rate,events,integrity,columns,importWarnings,source:'upload',timeUnit:inferred.unit,note:'Uniform grid '+rate.toFixed(2)+' Hz · '+(b-a)+'/'+t.length+' finite rows in longest continuous run · '+inferred.unit+' input ('+inferred.reason+') · Time: '+columns.time+' · Fluorescence: '+columns.fluorescence+' · UV: '+(columns.uv||'not detected'),origin,scale,eventSource:'Fluorescence columns'};
 }
 // ZIP directory is read first; member data is inflated only when needed.
 // Keep a per-member safety guard, not an aggregate decompression limit.
@@ -209,4 +264,5 @@ async function importSingle(files,unit='auto'){
 }
 const api={inferTimeUnit,parseCSV,unzip,zipEntries,importFiles,importSingle,attachRWD,collectEntries,folderFiles};root.FPXImport=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);
+
 
