@@ -576,7 +576,7 @@ function bound(x,v,upper=false){let a=0,b=x.length;while(a<b){const m=(a+b)>>1;i
 // One shared gutter controls both trace plots and their hit testing.
 const traceRightPadding=()=>parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--trace-right-gutter'))||136;
 // One thin row per visible workflow, above (not over) the signal.
-const peakRasterHeight=n=>n?6*n+7:0;
+const peakRasterHeight=n=>n?5*n+5:0;
 function chart(id,series,opt={}){
  const c=$(id),rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(id==='threshold-chart'?110:id==='evoked-auc-chart'?145:180,rect.width),h=Math.max(90,rect.height);
  c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
@@ -630,15 +630,15 @@ function chart(id,series,opt={}){
  // one tick per pixel per workflow, never merge between workflows.
  if(raster){
   ctx.save();ctx.font='10px system-ui';ctx.textBaseline='middle';ctx.textAlign='right';ctx.fillStyle=color('--muted');
-  ctx.fillText('Peaks',left-5,8+(raster-7)/2);
+  ctx.fillText('Peaks',left-5,8+(raster-5)/2);
   ctx.beginPath();ctx.rect(left,8,right-left,raster-5);ctx.clip();
   primary.forEach((a,row)=>{
-   const indices=a.peaks||[],first=bound(a.x,lo),end=bound(a.x,hi,true),y=8+row*6;
+   const indices=a.peaks||[],first=bound(a.x,lo),end=bound(a.x,hi,true),y=8+row*5;
    ctx.strokeStyle=a.color;ctx.globalAlpha=.85;ctx.lineWidth=1;ctx.beginPath();let prev=-Infinity;
    for(let j=bound(indices,first);j<indices.length&&indices[j]<end;j++){
     const i=indices[j];if(!Number.isFinite(a.x[i]))continue;
     const pixel=Math.min(Math.floor(right)-1,Math.max(Math.ceil(left),Math.floor(X(a.x[i]))));if(pixel===prev)continue;prev=pixel;
-    ctx.moveTo(pixel+.5,y);ctx.lineTo(pixel+.5,y+4);
+    ctx.moveTo(pixel+.5,y);ctx.lineTo(pixel+.5,y+3);
    }
    ctx.stroke();
   });
@@ -992,5 +992,5 @@ $('settings-close').onclick=()=>$('settings-drawer').close();
 $('settings-drawer').onclick=e=>{if(e.target===$('settings-drawer')&&(e.clientX>$('settings-drawer').getBoundingClientRect().right))$('settings-drawer').close()};
 $('theme-light-switch').onchange=e=>{const mode=e.target.checked?'light':'dark';document.documentElement.dataset.theme=mode;try{localStorage.setItem('fpx-theme',mode)}catch{}themeUI();renderPlots()};
 const appHeader=document.querySelector('.app-header');const sizeHeader=()=>document.documentElement.style.setProperty('--header-height',appHeader.getBoundingClientRect().height+'px');sizeHeader();new ResizeObserver(sizeHeader).observe(appHeader);
-let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview,.rate-panel,.correlation-view,.transient-row'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
+let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview,.processed-panel .chart-container.large,.rate-panel,.correlation-view,.transient-row'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
 
