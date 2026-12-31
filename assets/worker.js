@@ -1,5 +1,5 @@
 'use strict';
-importScripts('numerics.js?v=0.2.17','technical-qc.js?v=0.2.17','fpviz-qc.js?v=0.2.17','peak-qc-shared.js?v=0.2.17','peak-qc.js?v=0.2.17','core.js?v=0.2.17');
+importScripts('numerics.js?v=0.2.18','technical-qc.js?v=0.2.18','fpviz-qc.js?v=0.2.18','peak-qc-shared.js?v=0.2.18','peak-qc.js?v=0.2.18','core.js?v=0.2.18');
 self.onmessage=({data})=>{
  if(data.mode==='rate'){
   // Run the full standard FPViz pipeline and score before taking any preview.
@@ -25,7 +25,7 @@ self.onmessage=({data})=>{
  for(const {recordId,workflowId} of jobs){
   const rec=rs.get(recordId),workflow=ws.get(workflowId),units=unitsFor(workflow);let done=0,result;
   const tick=()=>{if(done<units){done++;doneUnits++;progress();}};
-  try{const out=FPXCore.run(rec,workflow,tick),metrics=FPXCore.analyze(rec,out,cfg,tick);result={out,metrics};}
+  try{const out=FPXCore.run(rec,workflow,tick),metrics=FPXCore.analyze(rec,out,cfg,tick,true);const series=metrics.qc.referenceSeries;delete metrics.qc.referenceSeries;try{out.qcCorrelation=FPXCore.qcCorrelationSeries(rec,out,workflow,series);}catch(e){out.qcCorrelationError=e.message;}result={out,metrics};}
   catch(e){result={error:e.message};}
   // A failed workflow is finished too; its remaining phases are skipped.
   if(done<units){doneUnits+=units-done;progress();}
@@ -33,5 +33,6 @@ self.onmessage=({data})=>{
  }
  self.postMessage({type:'complete'});
 };
+
 
 

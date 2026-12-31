@@ -311,7 +311,7 @@ function review(record,includeSpectrum=false){
 }
 
 const rawCache=new WeakMap();
-function score(record,out,display=false,includeReview=true){
+function score(record,out,display=false,includeReview=true,includeReferenceSeries=false){
  const result={protocol:PROTOCOL,value:null,components:[]};
  const rate=Math.abs(record.rate-Math.round(record.rate))/record.rate<.001?Math.round(record.rate):record.rate;
  try{
@@ -335,9 +335,11 @@ function score(record,out,display=false,includeReview=true){
   const components=[{key:'peak_quality',name:'Peak quality',max:70,quality:f.peakQuality,raw:f.excess},{key:'reference_overlap',name:'Residual reference overlap',max:30,quality:100*clamp((.85-Math.abs(r))/.8),raw:r}].map(c=>({...c,points:c.max*c.quality/100}));
   let reference=null;
   if(display){const n=Math.min(160,residual.length);reference={x:[],y:[]};for(let i=0;i<n;i++){const j=Math.floor(i*(residual.length-1)/Math.max(1,n-1));reference.x.push(raw.ref[j]);reference.y.push(residual[j]);}}
-  return {...result,features:f,components,value:components.reduce((sum,c)=>sum+c.points,0),...(display?{spectrum:result.review?.spectrum??null,reference}: {})};
+  return {...result,features:f,components,value:components.reduce((sum,c)=>sum+c.points,0),...(display?{spectrum:result.review?.spectrum??null,reference}: {}),...(includeReferenceSeries?{referenceSeries:{x:raw.ref,y:residual,rate:5}}:{})};
  }catch(e){return {...result,reason:e.message};}
 }
-const api={PROTOCOL,REVIEW_THRESHOLDS,inspect:TechnicalQC.inspect,score,review};
+// Optional diagnostic only; numerical scoring above is unchanged.
+function referenceTrace(record,signal){const rate=Math.abs(record.rate-Math.round(record.rate))/record.rate<.001?Math.round(record.rate):record.rate;return detrend(TechnicalQC.resample5(signal,rate));}
+const api={PROTOCOL,REVIEW_THRESHOLDS,inspect:TechnicalQC.inspect,score,review,referenceTrace};
 root.FPSharedPeakQC=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);

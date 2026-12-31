@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.2.17';
+const VERSION='0.2.18';
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2,window:.25},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{mode:'percentile',percentile:25,window:15}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
 const presetName=name=>name==='FPViz legacy'||name==='FPViz original'?'FPViz':name;
@@ -306,8 +306,8 @@ function recovery(rec,out){
  if(rows.length){const mid=rec.t.at(-1)/2,early=rows.filter(x=>x.e<mid),late=rows.filter(x=>x.e>=mid);result[kind]={n:rows.length,error:med(rows.map(x=>x.error)),retained:med(rows.map(x=>x.ret)),early:early.length?med(early.map(x=>x.ret)):null,late:late.length?med(late.map(x=>x.ret)):null};}}
  return result;
 }
-function analyze(rec,out,cfg,onProgress){const event={};for(const k of Object.keys(rec.events))event[k]=epochs(rec,out.y,k,cfg.pre,cfg.post);onProgress?.();
- const P=typeof module!=='undefined'?require('./peak-qc.js'):root.FPXPeakQC;const qc=P.workflowScore(rec,out);onProgress?.();const prepared=prepareTransientMetrics(rec,out.y,cfg.exclude);out.transientPrepared=prepared;const peaks=transientMetrics(rec,out.y,cfg.prominence,cfg.exclude,true,prepared);onProgress?.();const recovered=recovery(rec,out);onProgress?.();
+function analyze(rec,out,cfg,onProgress,includeReferenceSeries=false){const event={};for(const k of Object.keys(rec.events))event[k]=epochs(rec,out.y,k,cfg.pre,cfg.post);onProgress?.();
+ const P=typeof module!=='undefined'?require('./peak-qc.js'):root.FPXPeakQC;const qc=P.workflowScore(rec,out,includeReferenceSeries);onProgress?.();const prepared=prepareTransientMetrics(rec,out.y,cfg.exclude);out.transientPrepared=prepared;const peaks=transientMetrics(rec,out.y,cfg.prominence,cfg.exclude,true,prepared);onProgress?.();const recovered=recovery(rec,out);onProgress?.();
  return {event,peaks,qc,recovery:recovered,referenceR:out.referenceR,units:out.units,warning:out.warning};}
 function rng(seed){let a=seed|0;return ()=>{a|=0;a=a+0x6D2B79F5|0;let x=Math.imul(a^a>>>15,1|a);x=x+Math.imul(x^x>>>7,61|x)^x;return ((x^x>>>14)>>>0)/4294967296;};}
 // Deterministic parameter variation for the random example button. The
@@ -348,6 +348,33 @@ function traceDisplayStats(y){
  let sum=0,n=0;for(const v of values)if(v>=lo&&v<=hi){sum+=v;n++;}
  return {lo,hi,center:n?sum/n:(lo+hi)/2};
 }
+// Diagnostic paired series match the whole-recording QC score exactly. For
+// the before-regression comparison, bypass correction and normalization but
+// apply the workflow's subsequent filters to the pre-regression fluorescence.
+function qcCorrelationSeries(rec,out,w,series){
+ if(!series)return null;
+ const shared=typeof module!=='undefined'?require('./peak-qc-shared.js'):root.FPSharedPeakQC;
+ const index=w.steps.findIndex(s=>s.enabled&&s.type==='regress');
+ let before=null,beforeError=null;
+ if(index>=0)try{
+  let signal=out.qcInput.signal;
+  for(const s of w.steps.slice(index+1))if(s.enabled&&s.type==='filter')signal=filt(signal,rec.rate,{...defaults.filter,...s.params});
+  before=shared.referenceTrace(rec,signal);
+  if(before.length!==series.x.length)throw Error('Paired diagnostic length mismatch');
+ }catch(e){before=null;beforeError=e.message;}
+ const t=Float64Array.from({length:series.x.length},(_,i)=>rec.t[0]+i/series.rate);
+ return {...series,t,before,beforeError,hasRegression:index>=0};
+}
+function overlapWindow(series,lo,hi,total){
+ if(!series)return null;
+ // When the full recording is selected, include any final resampled point
+ // whose time falls just beyond the last original sample.
+ if(lo<=series.t[0]+1e-8&&hi>=total-1e-8){lo=-Infinity;hi=Infinity;}
+ const xs={t:series.t,x:series.x};
+ const after=windowCorrelation({...xs,y:series.y},lo,hi),before=series.before?windowCorrelation({...xs,y:series.before},lo,hi):null;
+ const r=after?.r,points=Number.isFinite(r)?30*clamp((.85-Math.abs(r))/.8,0,1):null;
+ return {before,after,points};
+}
 // Fit both channels independently over the full recording, before reference correction.
 function debleachedPair(rec){
  if(!rec?.t?.length||rec.t.length!==rec.y?.length||rec.t.length!==rec.x?.length)throw Error('Paired recording required');
@@ -383,6 +410,7 @@ function niceAxis(min,max,target=4,expand=false){
  const ticks=[];for(let i=Math.ceil(lo/step-1e-9),end=Math.floor(hi/step+1e-9);i<=end&&ticks.length<50;i++)ticks.push(i*step||0);
  return {lo,hi,step,ticks};
 }
-const api={VERSION,niceAxis,windowCorrelation,debleachedPair,traceDisplayStats,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,compatibleBleaching,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,eventStability,transientThresholds,prepareTransientMetrics,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls,wholeZ,rollingZ,iqrReference,movingAverage,availability};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
+const api={VERSION,niceAxis,windowCorrelation,qcCorrelationSeries,overlapWindow,debleachedPair,traceDisplayStats,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,compatibleBleaching,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,eventStability,transientThresholds,prepareTransientMetrics,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls,wholeZ,rollingZ,iqrReference,movingAverage,availability};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);
+
 

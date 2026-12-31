@@ -76,6 +76,6 @@ function score(record){
  return {original:old,peak};
 }
 const Shared=typeof module!=='undefined'?require('./peak-qc-shared.js'):root.FPSharedPeakQC;
-function workflowScore(record,out){return Shared.score(record,out);}
+function workflowScore(record,out,includeReferenceSeries=false){return Shared.score(record,out,false,true,includeReferenceSeries);}
 const api={PROTOCOL,features,original,score,workflowScore};root.FPXPeakQC=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);

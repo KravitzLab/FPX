@@ -113,7 +113,7 @@ function renderWorkflows(reopenFilter=null){
  $('workflow-list').innerHTML=workflows.map(w=>'<div class="workflow-chip '+(w.id===active?'active':'')+'"><button type="button" class="workflow-eye" data-visibility="'+esc(w.id)+'" aria-pressed="'+w.selected+'" aria-label="Show '+esc(w.name)+'"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1.5 10s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S1.5 10 1.5 10Z"/><circle cx="10" cy="10" r="2.5"/><path class="eye-slash" d="M3 3l14 14"/></svg></button><button class="workflow-color" type="button" data-color="'+esc(w.id)+'" style="--swatch:'+esc(w.color)+'" aria-label="Change color for '+esc(w.name)+'" title="Change workflow color" aria-haspopup="dialog" aria-expanded="false"></button><button data-edit="'+esc(w.id)+'">'+esc(w.name)+'</button>'+workflowPaperLink(w.name)+'<div class="workflow-status"><button type="button" class="workflow-qc qc-score" data-workflow-qc="'+esc(w.id)+'" aria-haspopup="dialog" hidden disabled>—</button></div></div>').join('');
  $('workflow-list').querySelectorAll('[data-edit]').forEach(b=>{
   wireWorkflowMethodTip(b);b.title='Click to edit · double-click or F2 to rename';
-  b.onclick=()=>{if(active!==b.dataset.edit){active=b.dataset.edit;editNotice='';renderWorkflows();changed()}};
+  b.onclick=()=>{if(active!==b.dataset.edit){active=b.dataset.edit;editNotice='';renderWorkflows();changed();if(entryMode!=='rate')renderCorrelation(currentRec(),getProcessedView())}};
   b.ondblclick=()=>renameWorkflow(b);
   b.onkeydown=e=>{if(e.key==='F2'){e.preventDefault();renameWorkflow(b)}};
  });
@@ -885,36 +885,33 @@ function renderRecordingMetrics(){
 $('more-metrics').onclick=()=>{$('settings-drawer').close();$('metrics-dialog').showModal();};
 $('metrics-close').onclick=()=>$('metrics-dialog').close();
 for(const id of ['expanded-metrics','workflow-list'])$(id).addEventListener('click',e=>{const b=e.target.closest('[data-workflow-qc]');if(b){const r=results.find(r=>r.recordId===currentRec()?.id&&r.workflowId===b.dataset.workflowQc);showQC(r?.metrics?.qc,workflowBy(r?.workflowId)?.name);}});
-let correlationCache=null,correlationJob=null;
-const debleachedCache=new WeakMap();
-function prepareCorrelation(rec){
- if(correlationJob&&correlationJob.rec!==rec){correlationJob.worker.terminate();correlationJob=null;}
- if(!rec||debleachedCache.has(rec)||correlationJob)return;
- let w;
- const finish=(data)=>{if(correlationJob?.worker!==w)return;w.terminate();correlationJob=null;debleachedCache.set(rec,data);if(currentRec()===rec){correlationCache=null;renderCorrelation(rec,getProcessedView());}};
- try{
-  w=new Worker('assets/correlation-worker.js?v=0.2.17');correlationJob={rec,worker:w};
-  w.onmessage=({data})=>finish(data);w.onerror=()=>finish({error:'Bleaching fit could not be calculated'});
-  w.postMessage({t:rec.t,x:rec.x,y:rec.y});
- }catch(e){w?.terminate();correlationJob=null;debleachedCache.set(rec,{error:e.message});}
-}
+let correlationCache=null,correlationMode='after';
+for(const mode of ['before','after'])$('correlation-'+mode).onclick=()=>{correlationMode=mode;renderCorrelation(currentRec(),getProcessedView());};
 function renderCorrelation(rec,view){
  const c=$('correlation-chart'),rect=c.getBoundingClientRect(),w=Math.max(160,rect.width),h=Math.max(112,rect.height),dpr=Math.min(devicePixelRatio||1,2);
  c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
  const css=getComputedStyle(document.documentElement),color=k=>css.getPropertyValue(k).trim();
  ctx.fillStyle=color('--bg');ctx.fillRect(0,0,w,h);ctx.font='10px system-ui';
- prepareCorrelation(rec);
- const fit=rec&&debleachedCache.get(rec);
- const paired=fit&&!fit.error?{t:rec.t,x:fit.x,y:fit.y}:null;
- if(!correlationCache||correlationCache.rec!==rec||correlationCache.lo!==view.lo||correlationCache.hi!==view.hi)
-  correlationCache={rec,lo:view.lo,hi:view.hi,data:C.windowCorrelation(paired,view.lo,view.hi)};
- const a=correlationCache.data,r=Number.isFinite(a?.r)?a.r.toFixed(2):'—';
- $('correlation-r').textContent='r = '+r;
- const waiting=rec&&!fit,empty=waiting?'Fitting whole recording…':fit?.error?'Bleaching fit unavailable':'No paired samples';
- const summary=a?'Debleached paired samples (independent double-exponential subtraction fitted over the whole recording, before UV regression)'+' in the displayed window: '+a.n.toLocaleString()+'. Pearson r = '+r+'. Linear least-squares fit uses every finite pair. '+(a.points.length<a.n?'Shown dots are evenly thinned for display.':'Every pair is shown.'):empty+(fit?.error?' · '+fit.error:'');
- c.title=summary;c.setAttribute('aria-label','Fluorescence versus isosbestic UV. '+summary);$('correlation-r').title=summary;
- if(!a){ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.fillText(empty,w/2,h/2);return;}
- const left=50,right=w-13,top=22,bottom=h-33;
+ const row=ok().find(a=>a.recordId===rec?.id&&a.workflowId===active),series=row?.out?.qcCorrelation,method=workflowBy(active)||wf();
+ $('correlation-method').textContent=method?.name||'Reference overlap';
+ $('correlation-method').title='Selected analysis workflow. Click a workflow in the left panel to compare its reference overlap.';
+ if(!correlationCache||correlationCache.series!==series||correlationCache.lo!==view.lo||correlationCache.hi!==view.hi)
+  correlationCache={series,lo:view.lo,hi:view.hi,data:C.overlapWindow(series,view.lo,view.hi,rec?.t?.at(-1)??0)};
+ const data=correlationCache.data,before=$('correlation-before'),after=$('correlation-after'),badge=$('correlation-score');
+ before.textContent='Before r = '+fmt(data?.before?.r,2);after.textContent='After r = '+fmt(data?.after?.r,2);
+ before.disabled=!data?.before;after.disabled=!data?.after;
+ if(correlationMode==='before'&&!data?.before)correlationMode='after';
+ before.setAttribute('aria-pressed',String(correlationMode==='before'));after.setAttribute('aria-pressed',String(correlationMode==='after'));
+ before.title=series?.hasRegression===false?'This workflow has no reference-correction step.':series?.beforeError||'Fluorescence before reference correction, with the same workflow filters, against the acquired UV reference. Both are resampled to 5 Hz and detrended using the QC method.';
+ after.title='Final processed fluorescence against the acquired UV reference, using the exact 5 Hz resampling and 30-second moving-baseline subtraction used for FPViz QC.';
+ badge.textContent='Slice '+(Number.isFinite(data?.points)?fmt(data.points,1)+' / 30':'— / 30');
+ badge.title='Reference-overlap points in the displayed time window (30 possible). Not the full QC score.'+(view.span<179.5?' Short windows are provisional.':'')+(stale?' Previous workflow result.':'');
+ const a=data?.[correlationMode],r=fmt(a?.r,2);
+ const empty=!rec?'Load a recording':row?'Reference overlap unavailable':'Waiting for selected workflow…';
+ const summary=a?(method?.name||'Selected workflow')+' · '+(correlationMode==='before'?'Before reference correction (subsequent filters applied; normalization bypassed)':'After all processing')+' · Both channels use the QC 5 Hz resampling and 30-second detrending, performed over the full recording before selecting the displayed window. '+a.n.toLocaleString()+' pairs. Pearson r = '+r+'. Window overlap '+fmt(data.points,1)+' / 30 (based on after r). '+(a.points.length<a.n?'Dots thinned for display; fit and r use all pairs.':'Every pair shown.')+(stale?' Previous workflow result.':''):empty;
+ c.title=summary;c.setAttribute('aria-label',summary);
+ if(!a){ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.fillText(empty,w/2,Math.max(58,h/2));return;}
+ const left=50,right=w-13,top=46,bottom=h-30;
  const pad=(lo,hi)=>Math.max((hi-lo)*.055,Math.abs(lo)*1e-9,1e-9);
  const xp=pad(a.xmin,a.xmax),yp=pad(a.ymin,a.ymax),xa=C.niceAxis(a.xmin-xp,a.xmax+xp,w<270?3:4),ya=C.niceAxis(a.ymin-yp,a.ymax+yp,Math.max(2,Math.min(6,Math.floor((bottom-top)/40))));
  const X=x=>left+(x-xa.lo)/(xa.hi-xa.lo)*(right-left),Y=y=>bottom-(y-ya.lo)/(ya.hi-ya.lo)*(bottom-top);
@@ -924,11 +921,11 @@ function renderCorrelation(rec,view){
  ctx.textAlign='center';ctx.textBaseline='top';
  for(const x of xa.ticks){const p=X(x);ctx.beginPath();ctx.moveTo(p,top);ctx.lineTo(p,bottom);ctx.stroke();ctx.fillText(label(x,xa.step),p,bottom+5);}
  ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
- ctx.fillStyle='#38ad86';ctx.globalAlpha=a.points.length>2000?.22:.45;
+ ctx.fillStyle=method?.color||'#38ad86';ctx.globalAlpha=a.points.length>2000?.22:.45;
  for(const [x,y] of a.points)ctx.fillRect(X(x)-.8,Y(y)-.8,1.6,1.6);
  if(Number.isFinite(a.slope)){ctx.globalAlpha=.95;ctx.strokeStyle=color('--text');ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(X(a.xmin),Y(a.my+a.slope*(a.xmin-a.mx)));ctx.lineTo(X(a.xmax),Y(a.my+a.slope*(a.xmax-a.mx)));ctx.stroke();}
- ctx.restore();ctx.textBaseline='middle';ctx.textAlign='center';ctx.fillStyle='#659df0';ctx.fillText('Debleached UV (AU)',(left+right)/2,h-9);
- ctx.save();ctx.fillStyle='#38ad86';ctx.translate(10,(top+bottom)/2);ctx.rotate(-Math.PI/2);ctx.fillText('Debleached F (AU)',0,0);ctx.restore();
+ ctx.restore();ctx.textBaseline='middle';ctx.textAlign='center';ctx.fillStyle='#659df0';ctx.fillText('UV (detrended)',(left+right)/2,h-9);
+ ctx.save();ctx.fillStyle='#38ad86';ctx.translate(10,(top+bottom)/2);ctx.rotate(-Math.PI/2);ctx.fillText('F (detrended)',0,0);ctx.restore();
 }
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[],view=getRawView();
@@ -1070,4 +1067,5 @@ $('settings-drawer').onclick=e=>{if(e.target===$('settings-drawer')&&(e.clientX>
 $('theme-light-switch').onchange=e=>{const mode=e.target.checked?'light':'dark';document.documentElement.dataset.theme=mode;try{localStorage.setItem('fpx-theme',mode)}catch{}themeUI();renderPlots()};
 const appHeader=document.querySelector('.app-header');const sizeHeader=()=>document.documentElement.style.setProperty('--header-height',appHeader.getBoundingClientRect().height+'px');sizeHeader();new ResizeObserver(sizeHeader).observe(appHeader);
 let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview,.processed-panel .chart-container.large,.rate-panel,.correlation-view,.transient-row'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
+
 
