@@ -99,12 +99,18 @@ function showWorkflowMethodTip(el){
  const text=el.dataset.methodTip;if(!text)return;
  hideWorkflowMethodTip();const tip=$('workflow-method-tip');workflowTipTarget=el;tip.textContent=text;tip.hidden=false;el.setAttribute('aria-describedby',tip.id);
  const rect=el.getBoundingClientRect(),width=tip.offsetWidth,height=tip.offsetHeight;
- tip.style.left=Math.max(8,Math.min(innerWidth-width-8,rect.right+8))+'px';tip.style.top=Math.max(8,Math.min(innerHeight-height-8,rect.top))+'px';
+ const below=el.dataset.tipPlacement==='below',x=below?rect.left:rect.right+8,y=below?(rect.bottom+8+height<=innerHeight-8?rect.bottom+8:rect.top-height-8):rect.top;
+ tip.style.left=Math.max(8,Math.min(innerWidth-width-8,x))+'px';tip.style.top=Math.max(8,Math.min(innerHeight-height-8,y))+'px';
 }
 function wireWorkflowMethodTip(el){
  el.addEventListener('mouseenter',()=>showWorkflowMethodTip(el));el.addEventListener('mouseleave',hideWorkflowMethodTip);
  el.addEventListener('focus',()=>showWorkflowMethodTip(el));el.addEventListener('blur',hideWorkflowMethodTip);el.addEventListener('click',hideWorkflowMethodTip);
 }
+// Keep the diagnostic heading's explanation available on hover, keyboard focus and tap.
+const referenceFitHelp=$('reference-fit-help');
+for(const event of ['mouseenter','focus','click'])referenceFitHelp.addEventListener(event,()=>showWorkflowMethodTip(referenceFitHelp));
+for(const event of ['mouseleave','blur'])referenceFitHelp.addEventListener(event,hideWorkflowMethodTip);
+document.addEventListener('pointerdown',e=>{if(workflowTipTarget===referenceFitHelp&&!referenceFitHelp.contains(e.target))hideWorkflowMethodTip();});
 document.addEventListener('scroll',hideWorkflowMethodTip,true);window.addEventListener('resize',hideWorkflowMethodTip);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')hideWorkflowMethodTip()});
 function workflowPaperLink(name){

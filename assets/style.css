@@ -1260,3 +1260,9 @@ button.format-help-link.import-format{font-size:11px;font-weight:400;margin-top:
 /* FPViz is an app, not a paper; keep its beta label inside the existing link column. */
 .workspace aside .workflow-chip a.workflow-app-link{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;line-height:1.1}
 .workspace aside .workflow-chip a.workflow-app-link small{font-size:.9em}
+
+/* All six analysis tiles share the same heading type and responsive size. */
+.analysis-dashboard .analysis-section-heading{font-family:inherit;color:var(--text)}
+.analysis-dashboard .outcome-row .transient-heading>.analysis-section-heading{margin:0}
+.analysis-dashboard .reference-fit-help{font:inherit;color:inherit;border:0;background:none;padding:0;line-height:inherit;cursor:help;text-align:left}
+.analysis-dashboard .reference-fit-help:hover,.analysis-dashboard .reference-fit-help:focus-visible{background:none;text-decoration:underline dotted;text-underline-offset:3px}
