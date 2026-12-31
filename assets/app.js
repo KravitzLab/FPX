@@ -730,24 +730,32 @@ function trialMeanPeak(event){
 }
 function renderEvoked(list,kind){
  const ev=curves(list,'event',kind),rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).map(({w,run})=>({w,peaks:(run?.metrics.event[kind]?.trials??[]).map(t=>t.peak).filter(Number.isFinite)})).filter(r=>r.peaks.length);
- let lo=0,hi=0;
+ let lo=0,hi=0,trialLo=0,trialHi=0;
  for(const s of ev)for(const v of s.y)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
- for(const {peaks} of rows)for(const v of peaks){lo=Math.min(lo,v);hi=Math.max(hi,v);}
+ for(const {peaks} of rows)for(const v of peaks){trialLo=Math.min(trialLo,v);trialHi=Math.max(trialHi,v);}
  const pad=(hi-lo||1)*.085;
- chart('event-chart',ev,{event:true,yLabel:'Z',xLabel:'Time (s)',yBounds:[lo-pad,hi+pad],rightPadding:14,topPadding:17,empty:'No aligned events with valid baselines',inset:({ctx,Y,left,right,top,bottom,color})=>{
+ chart('event-chart',ev,{event:true,yLabel:'Z',xLabel:'Time (s)',yBounds:[lo-pad,hi+pad],rightPadding:14,topPadding:17,empty:'No aligned events with valid baselines',inset:({ctx,left,right,top,bottom,color})=>{
   if(!rows.length)return;
-  const span=right-left,band=Math.min(Math.max(84,20+rows.length*17),span*.46),l=right-band,r=right-3,gap=(r-l)/rows.length;
+  const span=right-left,band=Math.min(Math.max(110,34+rows.length*17),span*.48),l=right-band,r=right-3,sl=l+28,gap=(r-sl)/rows.length;
+  const a=top+5,b=Math.min(bottom-8,top+Math.max(48,(bottom-top)*.56)),range=trialHi-trialLo||1,low=trialHi===trialLo?-.5:trialLo-range*.07,high=trialHi===trialLo?.5:trialHi+range*.07;
+  const Y=v=>b-(v-low)/Math.max(high-low,1e-9)*(b-a);
+  const stepTarget=range*.48,pow=10**Math.floor(Math.log10(stepTarget)),scale=([5,2,1].find(k=>k*pow<=stepTarget)??1)*pow;
   ctx.save();ctx.fillStyle=color('--text');ctx.textAlign='center';ctx.textBaseline='top';ctx.font='600 10px system-ui';ctx.fillText('Trial peaks · mean',(l+r)/2,2);
   ctx.beginPath();ctx.rect(left,top,span,bottom-top);ctx.clip();
+  // An independent inset scale avoids compressing the waveform; zero and a labeled unit bar identify it.
+  const sy=Y(0),barBottom=b-2,barTop=barBottom-(Y(0)-Y(scale)),sx=l+9;
+  ctx.strokeStyle=color('--muted');ctx.globalAlpha=.7;ctx.lineWidth=.8;ctx.setLineDash([2,3]);ctx.beginPath();ctx.moveTo(sl,sy);ctx.lineTo(r,sy);ctx.stroke();ctx.setLineDash([]);
+  ctx.globalAlpha=1;ctx.strokeStyle=color('--muted');ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(sx,barTop);ctx.lineTo(sx,barBottom);ctx.moveTo(sx-2,barTop);ctx.lineTo(sx+2,barTop);ctx.moveTo(sx-2,barBottom);ctx.lineTo(sx+2,barBottom);ctx.stroke();
+  ctx.fillStyle=color('--muted');ctx.font='9px system-ui';ctx.textBaseline='bottom';ctx.fillText(Number(scale.toPrecision(2))+' Z',sx,barTop-2);ctx.textAlign='right';ctx.textBaseline='middle';ctx.fillText('0',sl-3,sy);
   rows.forEach(({w,peaks},i)=>{
-   const x=l+(i+.5)*gap,half=Math.min(7,gap*.35);ctx.fillStyle=w.color;ctx.globalAlpha=.55;
+   const x=sl+(i+.5)*gap,half=Math.min(7,gap*.35);ctx.fillStyle=w.color;ctx.globalAlpha=.55;
    ctx.beginPath();peaks.forEach((v,j)=>{const xx=x+((j*.61803398875)%1-.5)*gap*.55,yy=Y(v),radius=Math.min(2.4,gap*.14);ctx.moveTo(xx+radius,yy);ctx.arc(xx,yy,radius,0,Math.PI*2);});ctx.fill();
    const yy=Y(C.mean(peaks));ctx.globalAlpha=1;ctx.lineCap='round';ctx.strokeStyle=color('--bg');ctx.lineWidth=4.5;ctx.beginPath();ctx.moveTo(x-half,yy);ctx.lineTo(x+half,yy);ctx.stroke();ctx.strokeStyle=w.color;ctx.lineWidth=2.5;ctx.stroke();ctx.lineCap='butt';
   });ctx.restore();
  }});
  const post=runCfg?.post??5,pre=runCfg?.pre??3;
- $('event-chart').setAttribute('aria-label','Mean event-aligned response and individual post-event maxima in pre-event Z units. '+rows.map(({w,peaks})=>w.name+': '+peaks.length+' trials, mean peak '+C.mean(peaks).toPrecision(3)+' Z').join('; '));
- $('event-chart').title='Mean event-aligned Z response. Colored dots: individual trial maxima from 0 to '+post+' s; horizontal bars: arithmetic means. Swarm horizontal positions are categorical, not peak latencies. Each trial uses its own '+pre+' s pre-event baseline.';
+ $('event-chart').setAttribute('aria-label','Mean event-aligned response and independently scaled individual post-event maxima in pre-event Z units. '+rows.map(({w,peaks})=>w.name+': '+peaks.length+' trials, mean peak '+C.mean(peaks).toPrecision(3)+' Z').join('; '));
+ $('event-chart').title='Mean event-aligned Z response uses the main Y axis. Inset: colored dots are individual trial maxima from 0 to '+post+' s; horizontal bars are arithmetic means. The inset has its own Z scale bar and dashed zero baseline. Swarm horizontal positions are categorical, not peak latencies. Each trial uses its own '+pre+' s pre-event baseline.';
 }
 function renderRecordingMetrics(){
  syncWorkflowQC();
@@ -804,7 +812,7 @@ function prepareCorrelation(rec){
  let w;
  const finish=(data)=>{if(correlationJob?.worker!==w)return;w.terminate();correlationJob=null;debleachedCache.set(rec,data);if(currentRec()===rec){correlationCache=null;renderCorrelation(rec,getProcessedView());}};
  try{
-  w=new Worker('assets/correlation-worker.js?v=0.2.6');correlationJob={rec,worker:w};
+  w=new Worker('assets/correlation-worker.js?v=0.2.7');correlationJob={rec,worker:w};
   w.onmessage=({data})=>finish(data);w.onerror=()=>finish({error:'Bleaching fit could not be calculated'});
   w.postMessage({t:rec.t,x:rec.x,y:rec.y});
  }catch(e){w?.terminate();correlationJob=null;debleachedCache.set(rec,{error:e.message});}
@@ -895,10 +903,12 @@ function plotKey(e,mode){
  e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?v.total-v.span:v.lo+(e.key==='ArrowLeft'?-1:1)*v.span*(e.shiftKey?1:.1);panView(mode,next);
 }
 rawCanvas.onkeydown=e=>plotKey(e,'raw');processedCanvas.onkeydown=e=>plotKey(e,'processed');
-// The range traverses the existing threshold grid (finer steps below 1 SD).
+// Threshold control uses half-SD increments, 1 to 10 SD.
 function setPeakThreshold(value){
  if(!Number.isFinite(value))return;
- peakThreshold=C.transientThresholds.reduce((best,t)=>Math.abs(t-value)<Math.abs(best-value)?t:best,0);$('threshold-selection').textContent=peakThreshold+' SD';$('prominence-slider').value=String(C.transientThresholds.indexOf(peakThreshold));$('prominence-slider').setAttribute('aria-valuetext',peakThreshold+' SD');
+ peakThreshold=Math.max(1,Math.min(10,Math.round(value*2)/2));const slider=$('prominence-slider'),label=$('threshold-selection'),p=(10-peakThreshold)/9;
+ slider.value=String(peakThreshold);slider.setAttribute('aria-valuetext',peakThreshold+' SD');label.textContent=peakThreshold+' SD';
+ label.style.top='calc('+(p*100)+'% + '+(8-16*p)+'px)';
 }
 function refreshTransientResults(){
  if(!runCfg)return;
@@ -972,9 +982,8 @@ function updatePeakThreshold(){
 }
 function choosePeakThreshold(value){setPeakThreshold(value);if(runCfg?.prominence!==peakThreshold&&!peakThresholdFrame)peakThresholdFrame=requestAnimationFrame(updatePeakThreshold);}
 const prominenceSlider=$('prominence-slider');
-prominenceSlider.max=String(C.transientThresholds.length-1);
-prominenceSlider.value=String(C.transientThresholds.indexOf(peakThreshold));
-prominenceSlider.oninput=()=>choosePeakThreshold(C.transientThresholds[Number(prominenceSlider.value)]);
+setPeakThreshold(peakThreshold);
+prominenceSlider.oninput=()=>choosePeakThreshold(Number(prominenceSlider.value));
 function renderPlots(){if(entryMode==='rate'){renderRate();return;}renderTraces();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
  const list=visibleRuns(valid),kind=$('event-type').value;renderRecordingMetrics();renderSpontaneous(list);renderEvoked(list,kind);
  const pre=runCfg?.pre??3,post=runCfg?.post??5,skipped=list.reduce((n,r)=>n+(r.metrics.event[kind]?.excludedBaseline??0),0);$('event-note').textContent=skipped?skipped+' trial'+(skipped===1?'':'s')+' excluded across visible workflows (invalid pre-event SD).':'';
