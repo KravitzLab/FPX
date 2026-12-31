@@ -409,18 +409,46 @@ function qcRawSpectrum(review){
  const ticks=[.1,1,2,5].map(f=>'<text x="'+x(f)+'" y="100" text-anchor="middle">'+f+'</text>').join('');
  return '<svg viewBox="0 0 320 112" role="img" aria-label="Raw power spectrum; above 2 Hz shaded red. Diagnostic only." style="width:100%;max-width:480px;color:var(--muted);font-size:9px;fill:currentColor"><rect x="'+Math.max(L,split)+'" y="'+T+'" width="'+Math.max(0,end-split)+'" height="'+(B-T)+'" fill="var(--danger)" opacity=".30"/><path d="M'+L+' '+T+'V'+B+'H'+R+'" stroke="currentColor" fill="none" opacity=".6"/><path d="M'+split+' '+T+'V'+B+'" stroke="currentColor" stroke-dasharray="3 3"/><polyline points="'+pts.map(([f,p])=>x(f).toFixed(2)+','+y(p).toFixed(2)).join(' ')+'" stroke="var(--accent)" fill="none" stroke-width="1.4"/><text x="26" y="'+(T+4)+'" text-anchor="end">'+hi+'</text><text x="26" y="'+B+'" text-anchor="end">'+lo+'</text>'+ticks+'<text x="310" y="110" text-anchor="end">Hz (log)</text><text x="32" y="9">Power (dB/Hz)</text></svg>';
 }
+// Explain the actual scoring terms, not speculative biological/artifact causes.
+function qcDeductionRows(c,f){
+ if(!Number.isFinite(c?.points)||!Number.isFinite(c?.max))return [];
+ const lost=Math.max(0,c.max-c.points);
+ if(c.key==='peak_quality'&&Number.isFinite(f?.excess)){
+  const strength=c.max*Math.max(0,Math.min(1,f.excess/6));
+  const strengthLoss=Math.min(lost,Math.max(0,c.max-strength)),shapeLoss=Math.max(0,lost-strengthLoss);
+  const rows=[];
+  if(strengthLoss>=.05)rows.push({loss:strengthLoss,text:'Upward peaks exceed downward dips by '+fmt(f.excess,1)+'× background noise (full points: ≥6×).'});
+  if(shapeLoss>=.05)rows.push({loss:shapeLoss,text:Number.isFinite(f.ratio)?'Fall time is '+fmt(f.ratio,2)+'× rise time (full points: ≥1.2×).':'Too few measurable peaks to assess rise and fall.'});
+  if(!rows.length)rows.push({loss:0,text:'Upward peaks stand out from noise and fall more slowly than they rise.'});
+  return rows;
+ }
+ if(c.key==='reference_overlap'&&Number.isFinite(c.raw)){
+  const r=Math.abs(c.raw);
+  return [{loss:lost,text:lost>=.05?'Processed signal still correlates with UV (|r| = '+fmt(r,2)+'; full points: ≤0.05).':'Little remaining correlation with UV (|r| = '+fmt(r,2)+').'}];
+ }
+ return [{loss:lost,text:lost>=.05?'Deduction in '+c.name+'.':'No points deducted.'}];
+}
 function showQC(q,name){
  if(!q)return;
  $('recording-qc-title').textContent='FPViz QC · '+name;
- const details=(q.components||[]).map(c=>'<div class="tech-factor"><span>'+esc(c.name)+'</span><strong>'+fmt(c.points,1)+' / '+c.max+'</strong><div class="tech-bar"><i style="width:'+Math.max(0,Math.min(100,100*(c.points??0)/c.max)).toFixed(2)+'%"></i></div></div>').join('');
  const f=q.features;
+ const details=(q.components||[]).map(c=>{
+  const rows=qcDeductionRows(c,f);
+  const explanations=rows.map(r=>'<div class="qc-deduction"><span class="'+(r.loss>=.05?'qc-loss':'qc-full')+'">'+(r.loss>=.05?'−'+fmt(r.loss,1)+' pts':'No loss')+'</span><span>'+esc(r.text)+'</span></div>').join('');
+  const n=c.key==='reference_overlap'?'Reference overlap (UV)':c.name;
+  return '<div class="tech-factor"><span>'+esc(n)+'</span><strong>'+fmt(c.points,1)+' / '+c.max+'</strong><div class="tech-bar"><i style="width:'+Math.max(0,Math.min(100,100*(c.points??0)/c.max)).toFixed(2)+'%"></i></div><div class="qc-deductions">'+explanations+'</div></div>';
+ }).join('');
  const peakDetails=f?'<h3>Peak quality calculation</h3><p class="hint">Positive excursion: '+fmt(f.positive,5)+' · negative: '+fmt(f.negative,5)+' · quiet-pair noise: '+fmt(f.noise,5)+' (input-equivalent fluorescence units). Positive excess: '+fmt(f.excess,2)+' × quiet noise. Decay / rise: '+fmt(f.ratio,2)+' ('+f.shapeCount+' timed peaks). '+f.k+' ranked excursions per direction.</p>':'';
+ const reference=(q.components||[]).find(c=>c.key==='reference_overlap');
+ const refDetails=Number.isFinite(reference?.raw)?'<h3>Reference overlap calculation</h3><p class="hint">Pearson r = '+fmt(reference.raw,3)+' between detrended processed fluorescence and detrended raw reference, resampled to 5 Hz. The score uses |r|, not the debleached raw-channel scatter plot.</p>':'';
  const review=q.review, flags=review?.flags??[];
  const warning=flags.length?'<h3>Suggested review · not scored</h3>'+flags.map(flag=>'<p class="hint" style="color:var(--warn)">⚠ '+esc(flag.label)+' · '+esc(flag.detail)+(Number.isFinite(flag.time)?' · '+Math.floor(flag.time/60)+':'+String(Math.floor(flag.time%60)).padStart(2,'0'):'')+'</p>').join(''):'';
  const spectrum=review&&Number.isFinite(review.highFraction)?'<h3>Raw high-frequency power</h3><p class="hint">'+fmt(100*review.highFraction,1)+'% at or above '+fmt(review.cutoff,2)+' Hz · '+fmt(100*review.highThreshold,1)+'% flags review; no points.</p>'+qcRawSpectrum(review):'';
  const integrity=(q.warnings??[]).map(w=>'<p class="hint">'+esc(w)+'</p>').join('');
- $('recording-qc-detail').innerHTML='<div class="tech-total"><span class="qc-score qc-score-large '+qcClass(q)+'">'+qcShield(q)+'</span><span> / 100</span></div>'+(q.reason?'<p class="tech-reason">'+esc(q.reason)+'</p>':'')+details+peakDetails+spectrum+warning+integrity;
- $('recording-qc-explanation').textContent='FPViz QC (70/30) rewards larger upward peaks, a fast rise and slower fall, and a quiet background (70 points), plus little residual reference overlap (30 points). Review flags do not deduct points. Constant positive normalization does not change the score. Quiet or negative-going biology may score poorly; not an exclusion threshold.';
+ const technical=peakDetails||refDetails||spectrum||integrity?'<details class="qc-technical"><summary>Technical details</summary>'+peakDetails+refDetails+spectrum+integrity+'</details>':'';
+ const total=Number.isFinite(q.value)?'<span class="qc-total-loss">'+fmt(Math.max(0,100-q.value),1)+' points deducted</span>':'';
+ $('recording-qc-detail').innerHTML='<div class="tech-total"><span class="qc-score qc-score-large '+qcClass(q)+'">'+qcShield(q)+'</span><span> / 100</span>'+total+'</div>'+(q.reason?'<p class="tech-reason">'+esc(q.reason)+'</p>':'')+details+warning+technical;
+ $('recording-qc-explanation').textContent='QC favors upward, fast-rise/slow-fall peaks. Quiet, sustained or negative-going biology may score poorly. Review flags do not deduct points. This is not an exclusion threshold.';
  $('recording-qc-dialog').showModal();
 }
 function showLoadControls(open){
@@ -843,7 +871,7 @@ function prepareCorrelation(rec){
  let w;
  const finish=(data)=>{if(correlationJob?.worker!==w)return;w.terminate();correlationJob=null;debleachedCache.set(rec,data);if(currentRec()===rec){correlationCache=null;renderCorrelation(rec,getProcessedView());}};
  try{
-  w=new Worker('assets/correlation-worker.js?v=0.2.15');correlationJob={rec,worker:w};
+  w=new Worker('assets/correlation-worker.js?v=0.2.16');correlationJob={rec,worker:w};
   w.onmessage=({data})=>finish(data);w.onerror=()=>finish({error:'Bleaching fit could not be calculated'});
   w.postMessage({t:rec.t,x:rec.x,y:rec.y});
  }catch(e){w?.terminate();correlationJob=null;debleachedCache.set(rec,{error:e.message});}
