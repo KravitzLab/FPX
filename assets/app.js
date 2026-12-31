@@ -574,7 +574,7 @@ $('play').onclick=()=>{
 $('event-type').onchange=renderPlots;$('window').onchange=()=>setProcessedView(Number($('time-slider').value),$('window').value);$('time-slider').oninput=()=>{if(playing){playPosition=Number($('time-slider').value);playClock=performance.now();}renderTraces();};
 function bound(x,v,upper=false){let a=0,b=x.length;while(a<b){const m=(a+b)>>1;if(x[m]<v||(upper&&x[m]===v))a=m+1;else b=m;}return a;}
 // One shared gutter controls both trace plots and their hit testing.
-const traceRightPadding=()=>parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--trace-right-gutter'))||136;
+const traceRightPadding=()=>parseFloat(getComputedStyle($('trace-chart')).getPropertyValue('--trace-right-gutter'))||136;
 // One thin row per visible workflow, above (not over) the signal.
 const peakRasterHeight=n=>n?5*n+5:0;
 function chart(id,series,opt={}){
@@ -812,7 +812,7 @@ function prepareCorrelation(rec){
  let w;
  const finish=(data)=>{if(correlationJob?.worker!==w)return;w.terminate();correlationJob=null;debleachedCache.set(rec,data);if(currentRec()===rec){correlationCache=null;renderCorrelation(rec,getProcessedView());}};
  try{
-  w=new Worker('assets/correlation-worker.js?v=0.2.7');correlationJob={rec,worker:w};
+  w=new Worker('assets/correlation-worker.js?v=0.2.8');correlationJob={rec,worker:w};
   w.onmessage=({data})=>finish(data);w.onerror=()=>finish({error:'Bleaching fit could not be calculated'});
   w.postMessage({t:rec.t,x:rec.x,y:rec.y});
  }catch(e){w?.terminate();correlationJob=null;debleachedCache.set(rec,{error:e.message});}
