@@ -50,7 +50,7 @@
   let storage;try{storage=root.localStorage}catch{storage={getItem:()=>{throw Error('Storage unavailable')},setItem:()=>{throw Error('Storage unavailable')},removeItem:()=>{}}}
   const api=createAnalytics({storage,navigator:root.navigator,location:root.location,crypto:root.crypto,fetch:root.fetch.bind(root),schedule:fn=>setTimeout(fn,0),version:()=>document.querySelector('.version')?.textContent.match(/\d+\.\d+\.\d+/)?.[0],doNotTrack:root.doNotTrack});
   const cb=document.getElementById('analytics-consent'),status=document.getElementById('analytics-status');
-  function refresh(){cb.checked=api.enabled();cb.disabled=!api.available();status.textContent=api.privateBrowser()?'Off · browser privacy signal':!api.hosted()?'Off · hosted FPX only':!api.available()?'Off · storage unavailable':cb.checked?'On · optional':'Off · opted out'}
+  function refresh(){cb.checked=api.enabled();cb.disabled=!api.available();status.textContent=api.privateBrowser()?'Off because of your browser privacy settings.':!api.hosted()?'Usage sharing is off when FPX is not hosted.':!api.available()?'Usage sharing is off because browser storage is unavailable.':'';status.hidden=!status.textContent}
   cb.onchange=()=>{api.set(cb.checked);refresh()};refresh();root.FPXAnalytics={...api,refresh};
  }
 })(globalThis);
