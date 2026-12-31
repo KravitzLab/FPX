@@ -578,7 +578,7 @@ const traceRightPadding=()=>parseFloat(getComputedStyle(document.documentElement
 // One thin row per visible workflow, above (not over) the signal.
 const peakRasterHeight=n=>n?6*n+7:0;
 function chart(id,series,opt={}){
- const c=$(id),rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(180,rect.width),h=Math.max(90,rect.height);
+ const c=$(id),rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(id==='evoked-auc-chart'?145:180,rect.width),h=Math.max(90,rect.height);
  c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
  const css=getComputedStyle(document.documentElement),color=k=>css.getPropertyValue(k).trim();
  ctx.fillStyle=color('--bg');ctx.fillRect(0,0,w,h);ctx.font='10px system-ui';ctx.fillStyle=color('--muted');
@@ -722,17 +722,6 @@ function renderTraces(skipRaw=false){
  if(!skipRaw)renderCorrelation(r,v);
  $('trace-chart').title='Drag a box to zoom in time. Swipe or scroll to pan. Double-click to show the full recording. Colored ticks above the signal mark detected spontaneous transients, one row per visible method in legend order. Overlapping ticks may merge at overview zoom. Y axis auto-scales to all visible traces when zoomed or panned. Full recording uses the 0.1st–99.9th percentiles with padding; extreme values may be clipped visually only.'+(mixed?' Mixed workflow units are standardized for display only.':'')+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
 }
-function renderEventPeak(list,kind){
- const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).filter(({run})=>run?.metrics.event[kind]?.trials?.length).map(({w,run})=>({w,units:'Z',summary:run.metrics.event[kind].stability??C.eventStability(run.metrics.event[kind].trials)}));
- const ready=rows.filter(r=>r.summary.n>=10),units=new Set(ready.map(r=>r.units)),mixed=units.size>1,post=runCfg?.post??5;
- const signed=(v,d=0)=>{const s=Number(v.toFixed(d));return (s>0?'+':s<0?'−':'')+Math.abs(s);};
- const series=ready.map(({w,summary:s})=>({name:w.name,x:[0,1],y:[s.first,s.last],color:w.color,alpha:workflowTraceAlpha,points:true,width:1.8,endLabel:s.percent!==null?signed(s.percent)+'%':'Δ '+Number(s.delta.toPrecision(3))}));
- const n=rows.length?Math.min(...rows.map(r=>r.summary.n)):0,maxN=rows.length?Math.max(...rows.map(r=>r.summary.n)):0;
- chart('evoked-peak-chart',mixed?[]:series,{lo:-.12,hi:1.02,categories:[{x:0,label:'First 5'},{x:1,label:'Last 5'}],endLabels:true,zeroLine:true,rightPadding:76,yLabel:units.size===1?'Peak ('+[...units][0]+')':'Peak',empty:mixed?'Use workflows with the same output units':rows.length?'At least 10 complete events required':'No complete events'});
- $('evoked-peak-count').textContent=rows.length?(n===maxN?String(n):n+'–'+maxN)+' valid event'+(n===1&&maxN===1?'':'s'):'';
- $('evoked-peak-note').textContent=ready.length>0&&ready.length<rows.length?'Some workflows have fewer than 10 valid events.':'';
- $('evoked-peak-chart').setAttribute('aria-label',mixed?'Mixed units cannot be compared directly.':ready.length?'Evoked response stability. '+ready.map(({w,summary:s,units:u})=>w.name+': first five '+s.first.toPrecision(3)+' '+u+', last five '+s.last.toPrecision(3)+' '+u+', '+(s.percent===null?'absolute change '+s.delta.toPrecision(3):'change '+signed(s.percent)+' percent')).join('; '):'Evoked response stability: at least 10 valid events required.');
-}
 // Signed area across the selected event's entire post-event window.
 // Each jittered dot is one valid trial; the horizontal bar is the arithmetic mean.
 function renderEventAUC(list,kind){
@@ -763,6 +752,14 @@ function renderRecordingMetrics(){
   ['Ref r','Correlation between processed output and original reference channel.',m=>fmt(m?.referenceR,3)]
  ];
  if(!rows.some(({r})=>r.metrics?.event[kind]))labels.splice(3,4);
+ else{
+  const stability=m=>m?.event[kind]?.stability;
+  labels.splice(7,0,
+   ['First 5 mean trial peak (Z)','Mean peak of the first five valid events. Requires at least ten valid events.',m=>fmt(stability(m)?.first)],
+   ['Last 5 mean trial peak (Z)','Mean peak of the last five valid events. Requires at least ten valid events.',m=>fmt(stability(m)?.last)],
+   ['Last − first mean peak (Z)','Last five minus first five mean trial peak.',m=>fmt(stability(m)?.delta)],
+   ['Evoked peak change (%)','Percentage change from first to last five mean peaks; unavailable if the initial mean is nonpositive or too small.',m=>fmt(stability(m)?.percent)]);
+ }
  if(rows.some(({r})=>r.metrics?.recovery)){
   labels.push(['GT trace error','Synthetic ground-truth normalized RMS error.',m=>fmt(m?.recovery?.traceNRMSE)],
    ['GT evoked / spont. error','Median synthetic ground-truth response / spontaneous transient error.',m=>pair(m?.recovery?.evoked?.error,m?.recovery?.spontaneous?.error)],
@@ -985,8 +982,8 @@ thresholdCanvas.onpointercancel=e=>endThresholdDrag(e,false);
 thresholdCanvas.onlostpointercapture=e=>endThresholdDrag(e,false);
 thresholdCanvas.onkeydown=e=>{if(thresholdCanvas.getAttribute('aria-disabled')==='true'||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return;e.preventDefault();const grid=C.transientThresholds,i=grid.indexOf(peakThreshold),next=e.key==='Home'?0:e.key==='End'?grid.length-1:i+(['ArrowLeft','ArrowDown'].includes(e.key)?-1:1);choosePeakThreshold(grid[Math.max(0,Math.min(grid.length-1,next))]);};
 function renderPlots(){if(entryMode==='rate'){renderRate();return;}renderTraces();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
- const list=visibleRuns(valid),kind=$('event-type').value,ev=curves(list,'event',kind);chart('event-chart',ev,{event:true,yLabel:'Mean (Z)',xLabel:'Time (s)',empty:'No aligned events with valid baselines'});renderRecordingMetrics();renderSpontaneous(list);renderEventPeak(list,kind);renderEventAUC(list,kind);
- const pre=runCfg?.pre??3,post=runCfg?.post??5,skipped=list.reduce((n,r)=>n+(r.metrics.event[kind]?.excludedBaseline??0),0);$('event-note').textContent=skipped?skipped+' trial'+(skipped===1?'':'s')+' excluded across visible workflows (invalid pre-event SD).':'';const norm=' Each trial is Z-scored using its own '+pre+' s pre-event baseline.';$('event-chart').title='Mean event-aligned response.'+norm;$('evoked-peak-chart').title='Mean trial peak, 0–'+post+' s after event. First and last five valid events; absolute Δ shown when percentage is unreliable.'+norm;$('evoked-auc-chart').title='Signed area from event onset to '+post+' s. Dots: individual trials; horizontal bar: mean.'+norm;
+ const list=visibleRuns(valid),kind=$('event-type').value,ev=curves(list,'event',kind);chart('event-chart',ev,{event:true,yLabel:'Mean (Z)',xLabel:'Time (s)',empty:'No aligned events with valid baselines'});renderRecordingMetrics();renderSpontaneous(list);renderEventAUC(list,kind);
+ const pre=runCfg?.pre??3,post=runCfg?.post??5,skipped=list.reduce((n,r)=>n+(r.metrics.event[kind]?.excludedBaseline??0),0);$('event-note').textContent=skipped?skipped+' trial'+(skipped===1?'':'s')+' excluded across visible workflows (invalid pre-event SD).':'';const norm=' Each trial is Z-scored using its own '+pre+' s pre-event baseline.';$('event-chart').title='Mean event-aligned response.'+norm;$('evoked-auc-chart').title='Signed area from event onset to '+post+' s. Dots: individual trials; horizontal bar: mean.'+norm;
 }
 function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.peaks.rise,m?.peaks.fall,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late,m?.peaks.count,v?.stability?.first,v?.stability?.last,v?.stability?.delta,v?.stability?.percent,v?.meanAUC];}
 const columns=['Events','Evoked peak (Z)','Evoked effect','Early response (Z)','Late response (Z)','Peaks/min','Prom. SD','Rise (s)','Fall (s)','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained','Spontaneous peaks','First 5 mean trial peak (Z)','Last 5 mean trial peak (Z)','Last − first mean trial peak (Z)','Evoked peak change (%)','Mean signed evoked AUC (Z·s)'];
@@ -1001,5 +998,5 @@ $('settings-close').onclick=()=>$('settings-drawer').close();
 $('settings-drawer').onclick=e=>{if(e.target===$('settings-drawer')&&(e.clientX>$('settings-drawer').getBoundingClientRect().right))$('settings-drawer').close()};
 $('theme-light-switch').onchange=e=>{const mode=e.target.checked?'light':'dark';document.documentElement.dataset.theme=mode;try{localStorage.setItem('fpx-theme',mode)}catch{}themeUI();renderPlots()};
 const appHeader=document.querySelector('.app-header');const sizeHeader=()=>document.documentElement.style.setProperty('--header-height',appHeader.getBoundingClientRect().height+'px');sizeHeader();new ResizeObserver(sizeHeader).observe(appHeader);
-let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview,.rate-panel,.correlation-view,.transient-row,.evoked-row'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
+let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview,.rate-panel,.correlation-view,.transient-row'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
 
