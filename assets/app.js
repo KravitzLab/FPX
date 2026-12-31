@@ -517,7 +517,7 @@ async function load(files,mode='explore'){
  if(!files.length)return;const token=++loadEpoch;showReadProgress({fraction:0,phase:'Reading',done:0,total:files.length},mode);
  try{const a=await I.importFiles(files,'auto',info=>{if(token===loadEpoch)showReadProgress(info,mode);});if(token!==loadEpoch)return;if(!a.records.length)throw Error(a.errors[0]||'No valid recording found.');
  batchRecords=a.records.map(r=>({...r,id:uid(),selected:true}));batchIndex=0;batchRates=new Map();batchErrors=a.errors;ratingIndex=-1;
- batchRecords.forEach((r,i)=>FPXAnalytics.imported(a.recordFiles[i]||files[0],r));
+ batchRecords.forEach((r,i)=>FPXAnalytics.imported(a.recordFiles[i]||files[0],r,a.recordPaths[i]));
  setRecording(batchRecords[0],mode,true);loadStatus(a.errors.length?'Skipped '+a.errors.length+' file(s). '+a.errors[0]:'');}
  catch(e){if(token===loadEpoch)loadStatus(e.message,true)}
 }
@@ -583,7 +583,7 @@ function startComparison(plan,force=false){
  function complete(){
   if(activePlan!==plan)return;
   stopPending();cache=next;runCfg=plan.cfg;runRecords=plan.records;runWorkflows=plan.workflows.map(w=>({...w,color:workflows.find(v=>v.id===w.id)?.color??w.color,selected:workflows.find(v=>v.id===w.id)?.selected??w.selected}));
-  baseResults=plan.records.flatMap(r=>plan.workflows.map(w=>next.get(pairKey(r,w,plan.cfg))).filter(Boolean));refreshTransientResults();committedKey=plan.key;markStale(false);validate();renderPlots();syncMetricExports();if(results.some(r=>!r.error))FPXAnalytics.analyzed(plan.records[0]);reportComplete(reused,performance.now()-started);
+  baseResults=plan.records.flatMap(r=>plan.workflows.map(w=>next.get(pairKey(r,w,plan.cfg))).filter(Boolean));refreshTransientResults();committedKey=plan.key;markStale(false);validate();renderPlots();syncMetricExports();const successful=new Set(results.filter(r=>!r.error).map(r=>r.recordId));for(const rec of plan.records)if(successful.has(rec.id))FPXAnalytics.analyzed(rec);reportComplete(reused,performance.now()-started);
  }
  function fail(message){if(activePlan!==plan)return;stopPending();markStale(true);validate();status(message+' · previous results retained.','error');}
  if(!jobs.length){complete();return;}

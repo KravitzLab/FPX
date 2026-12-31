@@ -26,8 +26,18 @@
   }
   function visit(){if(enabled()&&!visited){visited=true;send('visit')}}
   function record(event,key,rec){if(!enabled()||seen[event].has(key))return;seen[event].add(key);visit();send(event,1,Math.round(rec.t.at(-1)/36)/100)}
-  function imported(file,rec){if(!enabled()||!file||!rec||rec.source!=='upload')return;const key=JSON.stringify([file.name,file.size,file.lastModified]);files.set(rec.id,key);record('import',key,rec)}
-  function analyzed(rec){const key=rec&&files.get(rec.id);if(key)record('analysis',key,rec)}
+  // A ZIP File may supply many recordings. Preserve the entry's distinct local
+  // path in the dedup key. Nothing in these keys is included in send().
+  function imported(file,rec,path){if(!enabled()||!file||!rec||rec.source!=='upload')return;const key=JSON.stringify(['upload',file.name,file.size,file.lastModified,path||file.name]);files.set(rec.id,key);record('import',key,rec)}
+  function analyzed(rec){
+   if(!enabled()||!rec)return;
+   let key=files.get(rec.id);
+   if(rec.source==='KravitzLab example')key=JSON.stringify(['example',rec.name]);
+   else if(rec.source==='synthetic'){
+    const p=rec.config??{};key=JSON.stringify(['synthetic',rec.name,Object.keys(p).sort().map(k=>[k,p[k]])]);
+   }
+   if(key)record('analysis',key,rec);
+  }
   function set(on){
    if(on&&available()&&write(choice,'yes')){disabled=false;visit()}
    else{disabled=true;write(choice,'no');remove(visitorKey);generation++;visitor=session=null;visited=false;files.clear();seen.import.clear();seen.analysis.clear()}
@@ -44,3 +54,4 @@
   cb.onchange=()=>{api.set(cb.checked);refresh()};refresh();root.FPXAnalytics={...api,refresh};
  }
 })(globalThis);
+

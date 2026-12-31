@@ -234,7 +234,7 @@ function folderFiles(entries){
  return entries.map(({file,path})=>({name:file.name,path,size:file.size,lastModified:file.lastModified,text:()=>file.text(),arrayBuffer:()=>file.arrayBuffer(),...(typeof file.slice==='function'?{slice:(start,end)=>file.slice(start,end)}:{})}));
 }
 async function importFiles(files,unit='auto',onProgress){
- const entries=[],errors=[...(files.scanErrors??[])],records=[],recordFiles=[];
+ const entries=[],errors=[...(files.scanErrors??[])],records=[],recordFiles=[],recordPaths=[];
  const report=(phase,done,total,offset)=>onProgress?.({phase,done,total,fraction:offset+.5*(total?Math.min(1,done/total):1)});
  const breathe=()=>new Promise(resolve=>setTimeout(resolve,0));
  for(let i=0;i<files.length;i++){
@@ -251,10 +251,10 @@ async function importFiles(files,unit='auto',onProgress){
   const ev=group.get('events.csv'),native=group.get('fluorescence-unaligned.csv');
   try{if(ev)attachRWD(rec,await ev.text());if(native)attachNativeIntegrity(rec,await native.text());}catch(e){errors.push(f.name+': '+e.message);continue;}
   if(label==='fluorescence.csv'&&parent(f.name)){const folders=parent(f.name).split('/').filter(Boolean);rec.name=(folders.at(-2)&&!folders.at(-2).toLowerCase().endsWith('.zip')?folders.at(-2)+' / ':'')+folders.at(-1)+' / '+rec.name;}
-  records.push(rec);recordFiles.push(f.sourceFile);
+  records.push(rec);recordFiles.push(f.sourceFile);recordPaths.push(f.name);
  }
  report('Parsing',candidates.length,candidates.length,.5);
- return {records,errors,recordFiles};
+ return {records,errors,recordFiles,recordPaths};
 }
 async function importSingle(files,unit='auto'){
  const {records,errors,recordFiles}=await importFiles(files,unit);
