@@ -816,7 +816,7 @@ function drawOutcomeSummary({ctx,right,top,bottom,w,h,color},rows,title,unit,zer
  const [lo,hi]=alignedZeroBounds(summaryBounds(rows),zeroFraction),range=hi-lo;
  const Y=v=>bottom-(v-lo)/range*(bottom-top);
  const target=range*.32,power=10**Math.floor(Math.log10(target)),scale=([5,2,1].find(k=>k*power<=target)??1)*power;
- ctx.save();ctx.globalAlpha=1;ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='bottom';ctx.font='10px system-ui';ctx.fillText(title,(sl+sr)/2+4,Y(0)-4);
+ ctx.save();ctx.globalAlpha=1;
  ctx.strokeStyle=color('--muted');ctx.lineWidth=.8;ctx.globalAlpha=.65;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(sl,Y(0));ctx.lineTo(sr,Y(0));ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
  ctx.font='10px system-ui';const maxWidth=Math.max(1,...rows.map(r=>ctx.measureText(r.center.toFixed(1)).width)),labelFont=Math.max(7,Math.min(10,Math.floor(10*(gap-1)/maxWidth)));
  const sx=w-13,anchor=hi>=scale?0:-scale,barBottom=Y(anchor),barTop=Y(anchor+scale);
@@ -827,7 +827,26 @@ function drawOutcomeSummary({ctx,right,top,bottom,w,h,color},rows,title,unit,zer
   if(Number.isFinite(lower)&&Number.isFinite(upper)){ctx.globalAlpha=.8;ctx.beginPath();ctx.moveTo(x,Y(lower));ctx.lineTo(x,Y(upper));ctx.stroke();}
   ctx.globalAlpha=1;ctx.beginPath();ctx.arc(x,y,Math.min(3.5,Math.max(2,gap*.25)),0,Math.PI*2);ctx.fill();ctx.strokeStyle=color('--bg');ctx.lineWidth=.7;ctx.stroke();
   ctx.fillStyle=w.color;ctx.font=labelFont+'px system-ui';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(center.toFixed(1),x,Y(Number.isFinite(upper)?Math.max(center,upper):center)-3);
- });ctx.restore();
+ });
+ // Keep the caption just above zero unless a marker, error line or value label
+ // intersects it. If so, choose the closest clear position below zero.
+ ctx.font='10px system-ui';const cx=(sl+sr)/2+4,half=ctx.measureText(title).width/2,captionHeight=12;
+ const hits=(yTop,yBottom)=>rows.some(({center,lower,upper},i)=>{
+  const x=sl+(i+.5)*gap,radius=Math.min(3.5,Math.max(2,gap*.25))+1;
+  const intersects=(x0,x1,y0,y1)=>x0<=cx+half+2&&x1>=cx-half-2&&y0<=yBottom+2&&y1>=yTop-2;
+  if(intersects(x-radius,x+radius,Y(center)-radius,Y(center)+radius))return true;
+  if(Number.isFinite(lower)&&Number.isFinite(upper)&&intersects(x-2,x+2,Math.min(Y(lower),Y(upper)),Math.max(Y(lower),Y(upper))))return true;
+  ctx.font=labelFont+'px system-ui';const valueHalf=ctx.measureText(center.toFixed(1)).width/2,valueBottom=Y(Number.isFinite(upper)?Math.max(center,upper):center)-3;
+  return intersects(x-valueHalf,x+valueHalf,valueBottom-labelFont-2,valueBottom);
+ });
+ let captionBottom=Y(0)-4;
+ if(hits(captionBottom-captionHeight,captionBottom)){
+  captionBottom=Y(0)+4+captionHeight;
+  while(captionBottom<h-5&&hits(captionBottom-captionHeight,captionBottom))captionBottom++;
+  captionBottom=Math.min(captionBottom,h-5);
+ }
+ ctx.font='10px system-ui';ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(title,cx,captionBottom);
+ ctx.restore();
 }
 function renderEvoked(list,kind,zeroFraction=.2){
  const ev=curves(list,'event',kind),rows=trialSummaryRows(list,kind);
