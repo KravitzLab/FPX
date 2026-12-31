@@ -637,8 +637,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     return { sections, order };
   }
 
-  function zeroPhase(values, { sections, order }, output) {
-    const edge = 3 * (order + 1);
+  function zeroPhase(values, { sections, order }, output, edge = 3 * (order + 1)) {
     const last = values.length - 1;
     const extended = new Float64Array(values.length + 2 * edge);
     extended.set(values, edge);

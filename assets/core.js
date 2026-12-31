@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.2.35';
+const VERSION='0.2.36';
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2,window:.25},regress:{method:'ols',tuning:1.4,iterations:100,freqMin:10,freqMax:100},dff:{mode:'prediction'},z:{mode:'percentile',percentile:25,window:15}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
 const presetName=name=>name==='FPViz legacy'||name==='FPViz original'?'FPViz':name;
@@ -201,6 +201,17 @@ function frequencyReference(x,y,rate,lo=10,hi=100){
  if(!Number.isFinite(scale))throw Error('Invalid frequency scale');
  return {estimated:x.map(v=>ym+scale*(v-xm)),scale};
 }
+// PASTa supplies normalized frequencies to MATLAB butter(): round(f/floor(fs/2),6).
+// Convert back to Hz for FPX's stable second-order-section implementation.
+// If that convention would make a filter invalid, use the actual Nyquist instead.
+function pastaFilterParams(p,rate){
+ const nyquist=Math.floor(rate/2);
+ if(!(nyquist>0))return null;
+ const normalized=f=>Math.round(f/nyquist*1e6)/1e6;
+ const low=normalized(p.cutoff),high=p.mode==='band'?normalized(p.high):null;
+ if(!(low>0&&low<1)||(high!==null&&!(high>low&&high<1)))return null;
+ return {...p,cutoff:low*rate/2,...(high===null?{}:{high:high*rate/2})};
+}
 // Resolve sampling-rate adaptations without mutating the saved workflow.
 function effectiveStep(rec,s){
  if(!rec||!s.enabled)return {step:s,note:''};
@@ -208,16 +219,17 @@ function effectiveStep(rec,s){
  const adjusted=(params,note)=>({step:{...s,params:{...p,...params}},note});
  const hz=v=>Number(v.toPrecision(5))+' Hz';
  if(s.type==='regress'&&p.method==='frequency'&&p.frequencyFallback==='ols'){
-  if(!rec.x)return {step:s,note:'No UV: reference scaling and ΔF/F bypassed'};
-  if(rate/2<=p.freqMin*(1+1e-9))return adjusted({method:'ols'},'PASTa OLS fallback: '+hz(rate)+' sampling cannot resolve frequencies above '+hz(p.freqMin));
+  if(!rec.x)return {step:s,note:'No UV/reference channel: skipping the reference correction and percent fluorescence change.'};
+  if(rate/2<=p.freqMin*(1+1e-9))return adjusted({method:'ols'},'Using a standard linear fit (OLS): at '+hz(rate)+' sampling, the fast noise above '+hz(p.freqMin)+' cannot be measured.');
  }
  if(s.type==='filter'&&p.nyquistFallback&&p.mode!=='moving'&&rate>0){
   const limit=rate/2*(1-1e-9),safe=.4*rate;
   if(p.mode==='band'&&p.high>=limit){
    const low=p.cutoff<safe?p.cutoff:safe/2;
-   return adjusted({cutoff:low,high:safe},'Band-pass adapted from '+hz(p.cutoff)+'–'+hz(p.high)+' to '+hz(low)+'–'+hz(safe)+' for '+hz(rate)+' sampling');
+   return adjusted({cutoff:low,high:safe},'Band-pass filter changed from '+hz(p.cutoff)+'–'+hz(p.high)+' to '+hz(low)+'–'+hz(safe)+' to work with '+hz(rate)+' sampling.');
   }
-  if(p.mode!=='band'&&p.cutoff>=limit)return adjusted({cutoff:safe},(p.mode==='high'?'High-pass':'Low-pass')+' adapted from '+hz(p.cutoff)+' to '+hz(safe)+' for '+hz(rate)+' sampling');
+  if(p.mode!=='band'&&p.cutoff>=limit)return adjusted({cutoff:safe},(p.mode==='high'?'High-pass':'Low-pass')+' filter changed from '+hz(p.cutoff)+' to '+hz(safe)+' to work with '+hz(rate)+' sampling.');
+  if(p.paddingFraction===.1&&!pastaFilterParams(p,rate))return adjusted({},'PASTa’s MATLAB cutoff rounding is not usable at '+hz(rate)+' sampling. FPX uses the actual sampling rate to design this filter.');
  }
  return {step:s,note:''};
 }
@@ -239,15 +251,24 @@ function availability(rec,w){
  const special=w.steps.some(s=>s.enabled&&s.type==='filter'&&s.params?.syntheticOnly);return special&&rec.source!=='synthetic'?'Synthetic only · published 10 Hz filter requires >20 Hz':special&&rec.rate<=20?'Synthetic sampling must exceed 20 Hz for the 10 Hz filter':'';}
 function filt(v,r,p){
  if(p.mode==='moving')return movingAverage(v,r,p.window);
- // The PASTa preset adds a reflected tenth of the recording at each end.
- if(p.paddingFraction===.1){
-  const pad=Math.floor(v.length*.1);if(pad){const extended=new Float64Array(v.length+2*pad);extended.set(v,pad);for(let i=0;i<pad;i++){extended[i]=v[pad-1-i];extended[v.length+pad+i]=v[v.length-1-i];}
-   return filt(extended,r,{...p,paddingFraction:0}).slice(pad,pad+v.length);}
- }
  if(p.cutoff>=r/2||(p.mode==='band'&&p.high>=r/2))throw Error('Cutoff must be below Nyquist ('+(r/2).toFixed(2)+' Hz)');
- if(v.length<=3*(p.order+1)+1)throw Error('Recording too short for this filter');
- const lp=(a,f)=>N.zeroPhase(a,N.butterworth(p.order,f,r));
- const hp=(a,f)=>{const base=N.butterworth(p.order,r/2-f,r),sections=base.sections.map(s=>({a:s.a.map((x,i)=>i%2?-x:x),b:s.b.map((x,i)=>i%2?-x:x)})),edge=3*(p.order+1),v=new Float64Array(a.length+2*edge);v.set(a,edge);for(let i=0;i<edge;i++){v[i]=2*a[0]-a[edge-i];v[edge+a.length+i]=2*a.at(-1)-a[a.length-2-i];}
+ // PASTa pads 10% of the signal at either end, then applies high- and low-pass
+ // filtfilt consecutively. Its normalized cutoff and classical filtfilt edge
+ // length are specific to this preset; do not change other FPX workflows.
+ const pasta=p.paddingFraction===.1;
+ const settings=pasta?(pastaFilterParams(p,r)||p):p;
+ const edge=3*(p.order+(pasta?0:1)),pad=pasta?Math.floor(v.length*.1):0;
+ if(pad){
+  const extended=new Float64Array(v.length+2*pad);extended.set(v,pad);
+  for(let i=0;i<pad;i++){extended[i]=v[pad-1-i];extended[v.length+pad+i]=v[v.length-1-i];}
+  return butterFilter(extended,r,settings,edge,pasta).slice(pad,pad+v.length);
+ }
+ return butterFilter(v,r,settings,edge,pasta);
+}
+function butterFilter(v,r,p,edge,pasta){
+ if(v.length<=edge+(pasta?0:1))throw Error('Recording too short for this filter');
+ const lp=(a,f)=>N.zeroPhase(a,N.butterworth(p.order,f,r),undefined,edge);
+ const hp=(a,f)=>{const base=N.butterworth(p.order,r/2-f,r),sections=base.sections.map(s=>({a:s.a.map((x,i)=>i%2?-x:x),b:s.b.map((x,i)=>i%2?-x:x)})),v=new Float64Array(a.length+2*edge);v.set(a,edge);for(let i=0;i<edge;i++){v[i]=2*a[0]-a[edge-i];v[edge+a.length+i]=2*a.at(-1)-a[a.length-2-i];}
  for(const dir of [1,-1])for(const sec of sections){const start=dir===1?0:v.length-1,end=dir===1?v.length:-1,initial=v[start],gain=sec.b.reduce((a,b)=>a+b,0)/sec.a.reduce((a,b)=>a+b,0),state=new Float64Array(sec.a.length-1);for(let j=state.length-1;j>=0;j--)state[j]=(state[j+1]||0)+(sec.b[j+1]-sec.a[j+1]*gain)*initial;for(let i=start;i!==end;i+=dir){const x=v[i],y=sec.b[0]*x+state[0];for(let j=0;j<state.length;j++)state[j]=(state[j+1]||0)+sec.b[j+1]*x-sec.a[j+1]*y;v[i]=y;}}return v.slice(edge,edge+a.length);};
  return p.mode==='low'?lp(v,p.cutoff):p.mode==='high'?hp(v,p.cutoff):lp(hp(v,p.cutoff),p.high);
 }

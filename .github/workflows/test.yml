@@ -11,6 +11,7 @@ jobs:
         with:
           node-version: '22'
       - run: node tests/core.test.cjs
+      - run: node tests/donka-frequency.test.cjs
       - run: node tests/analytics.test.cjs
       - run: node tests/folder-drop.test.cjs
       - run: node tests/rate-controls.test.cjs
