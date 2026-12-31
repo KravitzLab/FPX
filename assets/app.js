@@ -865,7 +865,7 @@ function renderEvoked(list,kind,zeroFraction=.2){
 function renderRecordingMetrics(){
  syncWorkflowQC();
  const kind=$('event-type').value,rows=runWorkflows.map(w=>({w,r:results.find(a=>a.workflowId===w.id&&a.recordId===currentRec()?.id)})).filter(a=>a.r);
- const expanded=$('expanded-metrics'),link=$('more-metrics');link.disabled=!rows.length;
+ const expanded=$('expanded-metrics');
  if(!rows.length){expanded.innerHTML='';if($('metrics-dialog').open)$('metrics-dialog').close();return;}
  const pair=(a,b,d=2)=>fmt(a,d)+' / '+fmt(b,d);
  const labels=[
@@ -907,7 +907,6 @@ function renderRecordingMetrics(){
  expanded.innerHTML=makeTable(labels);
 
 }
-$('more-metrics').onclick=()=>{$('settings-drawer').close();$('metrics-dialog').showModal();};
 $('metrics-close').onclick=()=>$('metrics-dialog').close();
 for(const id of ['expanded-metrics','workflow-list'])$(id).addEventListener('click',e=>{const b=e.target.closest('[data-workflow-qc]');if(b){const r=results.find(r=>r.recordId===currentRec()?.id&&r.workflowId===b.dataset.workflowQc);showQC(r?.metrics?.qc,workflowBy(r?.workflowId)?.name);}});
 let correlationCache=null;
