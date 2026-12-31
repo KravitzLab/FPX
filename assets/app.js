@@ -926,11 +926,10 @@ function renderSpontaneous(list){
  $('threshold-chart').title=valid.length?'Peak rate at '+peakThreshold+' SD. '+valid.map(({w,p})=>w.name+': '+fmt(p.rate)+' peaks/min').join(' · '):'No valid peak rates';
  const axis=spontaneousAxis(currentRec()?.id,all,allRuns);
  const prominence=rows.filter(({p})=>Number.isFinite(p.prom));
- // Reserve a narrow right-hand strip for categorical prominence, rather than
- // extending the time coordinates. Grid and whiskers use the waveform's Y map.
- const width=$('peak-chart').getBoundingClientRect().width,insetWidth=Math.min(Math.max(98,20+prominence.length*17),Math.max(98,width*.36)),rightPadding=insetWidth+14;
+ // Draw categorical prominence markers over the right portion of the same axes.
+ // Horizontal placement is visual only; time coordinates apply to the waveform.
  const plotSeries=series.length?series:prominence.length?[{x:[-1,2],y:[NaN,NaN],color:'transparent'}]:[];
- chart('peak-chart',plotSeries,{lo:-1,hi:2,yAxis:axis,yBounds:[axis.lo,axis.hi],event:true,yLabel:'SD',xLabel:'Time from peak (s)',xValues:[-1,0,1,2],rightPadding,topPadding:22,empty:'No detected transients',overlay:({ctx,X,left,right,top,bottom,color})=>{
+ chart('peak-chart',plotSeries,{lo:-1,hi:2,yAxis:axis,yBounds:[axis.lo,axis.hi],event:true,yLabel:'SD',xLabel:'Time from peak (s)',xValues:[-1,0,1,2],rightPadding:14,topPadding:17,empty:'No detected transients',overlay:({ctx,X,left,right,top,bottom,color})=>{
   const kinetics=rows.filter(({p})=>Number.isFinite(p.peakTime)&&(Number.isFinite(p.rise)||Number.isFinite(p.fall)));
   const slot=Math.min(14,(bottom-top)*.39/Math.max(1,kinetics.length));
   const barHalf=Math.min(4,Math.max(1.5,slot*.36));ctx.font='10px system-ui';ctx.textBaseline='middle';ctx.fillStyle=color('--muted');ctx.textAlign='left';if(kinetics.length)ctx.fillText('Rise / fall',left+3,top+6);
@@ -938,19 +937,18 @@ function renderSpontaneous(list){
    const y=top+slot*(i+.5),x=X(p.peakTime),a=Number.isFinite(p.rise)?X(p.peakTime-p.rise):x,b=Number.isFinite(p.fall)?X(p.peakTime+p.fall):x;
    ctx.fillStyle=w.color;ctx.globalAlpha=.55;ctx.fillRect(Math.min(a,x),y-barHalf,Math.max(0,x-a),barHalf*2);ctx.globalAlpha=.27;ctx.fillRect(x,y-barHalf,Math.max(0,b-x),barHalf*2);ctx.globalAlpha=.92;ctx.fillRect(x-.65,y-barHalf,1.3,barHalf*2);
   });
- },inset:({ctx,Y,right,top,bottom,w,color,yAxis})=>{
-  const l=right+5,r=w-8;
-  ctx.save();ctx.fillStyle=color('--panel');ctx.fillRect(l,top,r-l,bottom-top);
-  ctx.strokeStyle=color('--grid');ctx.lineWidth=.65;for(const v of yAxis.ticks){ctx.beginPath();ctx.moveTo(right,Y(v));ctx.lineTo(r,Y(v));ctx.stroke();}
-  ctx.strokeRect(l,top,r-l,bottom-top);ctx.fillStyle=color('--text');ctx.textAlign='center';ctx.textBaseline='top';ctx.font='600 10px system-ui';ctx.fillText('Prominence',(l+r)/2,1);ctx.fillStyle=color('--muted');ctx.font='9px system-ui';ctx.fillText('Median · IQR',(l+r)/2,12);
-  ctx.beginPath();ctx.rect(l,top,r-l,bottom-top);ctx.clip();
+ },inset:({ctx,Y,left,right,top,bottom,color})=>{
+  if(!prominence.length)return;
+  const span=right-left,band=Math.min(Math.max(84,20+prominence.length*17),span*.46),l=right-band,r=right-3;
+  ctx.save();ctx.fillStyle=color('--text');ctx.textAlign='center';ctx.textBaseline='top';ctx.font='600 10px system-ui';ctx.fillText('Median Prominence',(l+r)/2,2);
+  ctx.beginPath();ctx.rect(left,top,span,bottom-top);ctx.clip();
   prominence.forEach(({w,p},i)=>{const x=l+(i+.5)*(r-l)/Math.max(1,prominence.length),y=Y(p.prom),cap=Math.min(4,(r-l)/Math.max(1,prominence.length)*.25);ctx.strokeStyle=w.color;ctx.fillStyle=w.color;ctx.lineWidth=1.6;
    if(Number.isFinite(p.promQ1)&&Number.isFinite(p.promQ3)){const a=Y(p.promQ1),b=Y(p.promQ3);ctx.globalAlpha=.8;ctx.beginPath();ctx.moveTo(x,a);ctx.lineTo(x,b);ctx.moveTo(x-cap,a);ctx.lineTo(x+cap,a);ctx.moveTo(x-cap,b);ctx.lineTo(x+cap,b);ctx.stroke();}
    ctx.globalAlpha=1;ctx.beginPath();ctx.arc(x,y,Math.min(3.8,cap),0,Math.PI*2);ctx.fill();ctx.strokeStyle=color('--bg');ctx.lineWidth=.8;ctx.stroke();
   });ctx.restore();
  }});
  $('peak-chart').setAttribute('aria-label','Mean transient and median prominence (SD). '+rows.map(({w,p})=>w.name+': rise '+fmt(p.rise)+' s, fall '+fmt(p.fall)+' s; median prominence '+fmt(p.prom)+' (IQR '+fmt(p.promQ1)+'–'+fmt(p.promQ3)+')').join('; '));
- $('peak-chart').title='Bars align to the peak of each mean transient: darker = half-height rise, lighter = peak to half-height fall. Right inset: median and interquartile range of individual peak prominences on the same SD scale, not the absolute mean waveform amplitude. Colors match the processed trace legend.';
+ $('peak-chart').title='Bars align to the peak of each mean transient: darker = half-height rise, lighter = peak to half-height fall. Median prominence markers and interquartile ranges are overlaid on the same SD axis. Their horizontal positions are categorical, not peak times. Colors match the processed trace legend.';
  $('prominence-slider').setAttribute('aria-valuetext',peakThreshold+' SD');
 }
 function updatePeakThreshold(){
