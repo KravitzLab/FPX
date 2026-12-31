@@ -689,11 +689,11 @@ $('legend').onclick=e=>{
  toggleWorkflowVisibility(b.dataset.trace);
 };
 function viewRange(total,start=0,span='all'){
- total=Math.max(0,total||0);const width=span==='all'?total:Math.min(total,Math.max(0,Number(span)||total));
+ total=Math.max(0,total||0);const width=span==='all'?total:Math.min(total,Math.max(60,Number(span)||total));
  const lo=Math.max(0,Math.min(total-width,Number(start)||0));return {lo,hi:lo+width,span:width,total};
 }
 function setWindowValue(select,span){
- const value=span==='all'?'all':String(Math.max(.1,Math.round(Number(span)*10)/10));
+ const value=span==='all'?'all':String(Math.max(60,Math.round(Number(span)*10)/10));
  for(const option of [...select.options])if(option.dataset.custom&&option.value!==value)option.remove();
  if(![...select.options].some(o=>o.value===value)){
   const option=document.createElement('option');option.value=value;option.dataset.custom='1';option.textContent=Number(value)>=60?(Number(value)/60).toFixed(1).replace(/\.0$/,'')+' min':value+' s';select.append(option);
@@ -704,7 +704,7 @@ function setWindowValue(select,span){
 function getProcessedView(){return viewRange(currentRec()?.t.at(-1)||0,$('time-slider').value,$('window').value);}
 function getRawView(){return getProcessedView();}
 function setRawView(start,span){setProcessedView(start,span);}
-function setProcessedView(start,span){pausePlayback();setWindowValue($('window'),span);const v=viewRange(currentRec()?.t.at(-1)||0,start,$('window').value),slider=$('time-slider');slider.max=Math.max(0,v.total-v.span);slider.value=v.lo;renderTraces();}
+function setProcessedView(start,span){pausePlayback();if(span!=='all'&&Number(span)<60){start=Number(start)+(Number(span)-60)/2;span=60;}setWindowValue($('window'),span);const v=viewRange(currentRec()?.t.at(-1)||0,start,$('window').value),slider=$('time-slider');slider.max=Math.max(0,v.total-v.span);slider.value=v.lo;renderTraces();}
 function renderTraces(skipRaw=false){
  const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id),v=getProcessedView(),{lo,hi,span:win,total:maxT}=v,slider=$('time-slider');
  slider.max=Math.max(0,maxT-win);slider.value=lo;slider.disabled=!r||win>=maxT;$('play').disabled=slider.disabled;$('window').disabled=!r;$('trace-chart').tabIndex=r?0:-1;$('trace-chart').setAttribute('aria-disabled',String(!r));if($('play').disabled&&playing)pausePlayback();$('time-label').textContent=r?duration(lo)+' – '+duration(hi):'';
@@ -718,7 +718,7 @@ function renderTraces(skipRaw=false){
  $('trace-chart').parentElement.style.setProperty('--peak-raster-height',peakRasterHeight(visible.length)+'px');
  const units=new Set(visible.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,alpha:workflowTraceAlpha,peaks:a.metrics.peaks.indices}));
- chart('trace-chart',processed,{lo,hi,...(win<maxT?{expandY:false}:fixedTraceScale(processed)),markers,showPeaks:true,rightPadding:traceRightPadding(),yLabel:visible.length?(mixed||units.has('Z')?'Fluorescence (z)':'Fluorescence ('+[...units][0]+')'):'Fluorescence (z)',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
+ chart('trace-chart',processed,{lo,hi,...(win<maxT?{expandY:false}:fixedTraceScale(processed)),markers,showPeaks:true,rightPadding:traceRightPadding(),yLabel:visible.length?(mixed||units.has('Z')?'Fluorescence (Z)':'Fluorescence ('+[...units][0]+')'):'Fluorescence (Z)',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
  const traceCanvas=$('trace-chart'),plot=traceCanvas._plot;traceCanvas.parentElement.style.setProperty('--trace-legend-center',plot?(plot.top+plot.bottom)/2+'px':'50%');traceCanvas.parentElement.style.setProperty('--trace-legend-height',plot?Math.max(24,plot.bottom-plot.top)+'px':'100%');
  if(!skipRaw)renderCorrelation(r,v);
  $('trace-chart').title='Drag a box to zoom in time. Swipe or scroll to pan. Double-click to show the full recording. Colored ticks above the signal mark detected spontaneous transients, one row per visible method in legend order. Overlapping ticks may merge at overview zoom. Y axis auto-scales to all visible traces when zoomed or panned. Full recording uses the 0.1st–99.9th percentiles with padding; extreme values may be clipped visually only.'+(mixed?' Mixed workflow units are standardized for display only.':'')+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
@@ -735,7 +735,7 @@ function renderEvoked(list,kind){
  for(const s of ev)for(const v of s.y)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
  for(const {peaks} of rows)for(const v of peaks){trialLo=Math.min(trialLo,v);trialHi=Math.max(trialHi,v);}
  const pad=(hi-lo||1)*.055;
- chart('event-chart',ev,{event:true,yLabel:'Z',xLabel:'Time (s)',yBounds:[lo-pad,hi+pad],expandY:false,rightPadding:30,topPadding:17,empty:'No aligned events with valid baselines',inset:({ctx,left,right,top,bottom,color})=>{
+ chart('event-chart',ev,{event:true,yLabel:'Fluorescence (Z)',xLabel:'Time (s)',yBounds:[lo-pad,hi+pad],expandY:false,rightPadding:30,topPadding:17,empty:'No aligned events with valid baselines',inset:({ctx,left,right,top,bottom,color})=>{
   if(!rows.length)return;
   const span=right-left,band=Math.min(Math.max(110,34+rows.length*17),span*.48),l=right-band,r=right-3,sl=l+4,gap=(r-sl)/rows.length;
   const a=top+5,b=Math.min(bottom-8,top+Math.max(48,(bottom-top)*.56)),range=trialHi-trialLo||1,low=trialHi===trialLo?-.5:trialLo-range*.07,high=trialHi===trialLo?.5:trialHi+range*.07;
@@ -812,7 +812,7 @@ function prepareCorrelation(rec){
  let w;
  const finish=(data)=>{if(correlationJob?.worker!==w)return;w.terminate();correlationJob=null;debleachedCache.set(rec,data);if(currentRec()===rec){correlationCache=null;renderCorrelation(rec,getProcessedView());}};
  try{
-  w=new Worker('assets/correlation-worker.js?v=0.2.9');correlationJob={rec,worker:w};
+  w=new Worker('assets/correlation-worker.js?v=0.2.10');correlationJob={rec,worker:w};
   w.onmessage=({data})=>finish(data);w.onerror=()=>finish({error:'Bleaching fit could not be calculated'});
   w.postMessage({t:rec.t,x:rec.x,y:rec.y});
  }catch(e){w?.terminate();correlationJob=null;debleachedCache.set(rec,{error:e.message});}
@@ -951,13 +951,14 @@ function renderSpontaneous(list){
  // Draw categorical prominence markers over the right portion of the same axes.
  // Horizontal placement is visual only; time coordinates apply to the waveform.
  const plotSeries=series.length?series:prominence.length?[{x:[-1,2],y:[NaN,NaN],color:'transparent'}]:[];
- chart('peak-chart',plotSeries,{lo:-1,hi:2,yAxis:axis,yBounds:[axis.lo,axis.hi],event:true,yLabel:'SD',xLabel:'Time from peak (s)',xValues:[-1,0,1,2],rightPadding:14,topPadding:17,empty:'No detected transients',overlay:({ctx,X,left,right,top,bottom,color})=>{
+ chart('peak-chart',plotSeries,{lo:-1,hi:2,yAxis:axis,yBounds:[axis.lo,axis.hi],event:true,yLabel:'Fluorescence (Z)',xLabel:'Time from peak (s)',xValues:[-1,0,1,2],rightPadding:14,topPadding:17,empty:'No detected transients',overlay:({ctx,X,left,right,top,bottom,color})=>{
   const kinetics=rows.filter(({p})=>Number.isFinite(p.peakTime)&&(Number.isFinite(p.rise)||Number.isFinite(p.fall)));
-  const slot=Math.min(6,(bottom-top)*.19/Math.max(1,kinetics.length));
-  const barHalf=Math.min(3.5,Math.max(1.5,slot*.67));ctx.font='10px system-ui';ctx.textBaseline='middle';ctx.fillStyle=color('--muted');ctx.textAlign='left';if(kinetics.length)ctx.fillText('Rise / fall',left+3,top+6);
+  const mid=(top+bottom)/2,slot=Math.max(0,(bottom-mid-13)/Math.max(1,kinetics.length));
+  const barHalf=Math.min(6,Math.max(1.6,slot*.42));ctx.font='10px system-ui';
   kinetics.forEach(({w,p},i)=>{
-   const y=top+3+slot*(i+.5),x=X(p.peakTime),a=Number.isFinite(p.rise)?X(p.peakTime-p.rise):x,b=Number.isFinite(p.fall)?X(p.peakTime+p.fall):x;
-   ctx.fillStyle=w.color;ctx.globalAlpha=.55;ctx.fillRect(Math.min(a,x),y-barHalf,Math.max(0,x-a),barHalf*2);ctx.globalAlpha=.27;ctx.fillRect(x,y-barHalf,Math.max(0,b-x),barHalf*2);ctx.globalAlpha=.92;ctx.fillRect(x-.65,y-barHalf,1.3,barHalf*2);
+   const y=mid+slot*(i+.5),x=X(p.peakTime),a=Number.isFinite(p.rise)?X(p.peakTime-p.rise):x,b=Number.isFinite(p.fall)?X(p.peakTime+p.fall):x;
+   ctx.fillStyle=w.color;ctx.globalAlpha=.45;ctx.fillRect(Math.min(a,x),y-barHalf,Math.max(0,x-a),barHalf*2);ctx.globalAlpha=.25;ctx.fillRect(x,y-barHalf,Math.max(0,b-x),barHalf*2);ctx.globalAlpha=.8;ctx.fillRect(x-.65,y-barHalf,1.3,barHalf*2);
+   if(i===kinetics.length-1){ctx.globalAlpha=1;ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='bottom';if(Number.isFinite(p.rise))ctx.fillText('Rise',Math.max(left+13,Math.min(x-12,(a+x)/2)),bottom-2);if(Number.isFinite(p.fall))ctx.fillText('Fall',Math.min(right-13,Math.max(x+12,(b+x)/2)),bottom-2);}
   });
  },inset:({ctx,Y,left,right,top,bottom,color})=>{
   if(!prominence.length)return;

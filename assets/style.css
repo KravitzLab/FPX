@@ -1106,3 +1106,15 @@ body:not(.awaiting-recording):not(.rating-recording) .workspace{margin-top:12px}
  .analysis-dashboard .trace-pair>.threshold-panel{min-height:110px}
  .analysis-dashboard .processed-panel>.prominence-slider{height:min(180px,calc(100% - 32px))}
 }
+
+/* Keep outcome charts open and unframed. */
+.analysis-dashboard .transient-row.outcome-row>.card{border:0!important;border-radius:0}
+/* Neutral, slim range control, with its full interaction target retained. */
+.threshold-slider-track #prominence-slider{appearance:none;-webkit-appearance:none;background:transparent;border:0;accent-color:var(--slider-thumb);opacity:.82}
+.threshold-slider-track #prominence-slider:hover,.threshold-slider-track #prominence-slider:focus-visible{opacity:1}
+.threshold-slider-track #prominence-slider:disabled{opacity:.4}
+#prominence-slider::-webkit-slider-runnable-track{width:3px;height:100%;background:var(--slider-track);border-radius:3px}
+#prominence-slider::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:12px;height:12px;margin-left:-4.5px;border:1px solid var(--slider-outline);border-radius:50%;background:var(--slider-thumb)}
+#prominence-slider::-moz-range-track{width:3px;height:100%;background:var(--slider-track);border-radius:3px}
+#prominence-slider::-moz-range-progress{background:transparent}
+#prominence-slider::-moz-range-thumb{box-sizing:border-box;width:12px;height:12px;border:1px solid var(--slider-outline);border-radius:50%;background:var(--slider-thumb)}
