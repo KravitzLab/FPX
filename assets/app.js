@@ -804,7 +804,7 @@ function prepareCorrelation(rec){
  let w;
  const finish=(data)=>{if(correlationJob?.worker!==w)return;w.terminate();correlationJob=null;debleachedCache.set(rec,data);if(currentRec()===rec){correlationCache=null;renderCorrelation(rec,getProcessedView());}};
  try{
-  w=new Worker('assets/correlation-worker.js?v=0.2.5-corr1');correlationJob={rec,worker:w};
+  w=new Worker('assets/correlation-worker.js?v=0.2.6');correlationJob={rec,worker:w};
   w.onmessage=({data})=>finish(data);w.onerror=()=>finish({error:'Bleaching fit could not be calculated'});
   w.postMessage({t:rec.t,x:rec.x,y:rec.y});
  }catch(e){w?.terminate();correlationJob=null;debleachedCache.set(rec,{error:e.message});}

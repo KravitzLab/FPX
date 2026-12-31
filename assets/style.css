@@ -1036,3 +1036,6 @@ body:not(.awaiting-recording):not(.rating-recording) .workspace{margin-top:12px}
  .analysis-dashboard .trace-pair{grid-template-rows:auto;align-self:start}
  .analysis-dashboard .processed-panel .chart-container.large{height:calc(clamp(158px,24vh,240px) + var(--peak-raster-height,0px))}
 }
+
+/* Keep the icon tucked beside the wordmark. */
+.brand .fpx-wordmark{gap:2px}
