@@ -277,8 +277,14 @@ function syncRateActions(){
  const single=batchRecords.length===1,source=batchRecords[0]?.source;
  $('rate-batch-tools').hidden=batchRecords.length<2;
  const button=$('rate-another');button.hidden=!single;
+ $('rate-explore').hidden=!single;
  button.title=source==='synthetic'?'Generate and rate another synthetic trace':source==='KravitzLab example'?'Rate the next real example':'Choose another recording to rate';
 }
+function exploreRatedRecording(index){
+ const rec=batchRecords[index];if(entryMode!=='rate'||!rec)return;
+ ++loadEpoch;batchIndex=index;setRecording(rec,'explore',true);
+}
+$('rate-explore').onclick=()=>{if(batchRecords.length===1)exploreRatedRecording(0);};
 $('rate-another').onclick=async()=>{
  const button=$('rate-another');
  if(entryMode!=='rate'||batchRecords.length!==1||button.disabled)return;
@@ -302,11 +308,11 @@ function renderRate(){
   rateCards.clear();list.replaceChildren();
   batchRecords.forEach((rec,index)=>{
    const card=document.createElement('article');card.className='rate-card';card.innerHTML=
-    '<div class="rate-card-heading"><div><h3>'+esc(rec.name)+'</h3><p class="hint">'+esc(duration(rec.t.at(-1)-rec.t[0])+' · '+fmt(rec.rate,1)+' Hz')+'</p></div><button type="button" class="rate-explore-button">Explore this recording</button></div>'+
+    '<div class="rate-card-heading"><div><h3>'+esc(rec.name)+'</h3><p class="hint">'+esc(duration(rec.t.at(-1)-rec.t[0])+' · '+fmt(rec.rate,1)+' Hz')+'</p></div>'+(batchRecords.length>1?'<button type="button" class="rate-explore-link rate-explore-button">Explore this recording</button>':'')+'</div>'+
     '<div class="rate-trace"><canvas id="rate-chart-'+index+'" class="rate-chart" aria-label="'+(rec.t.at(-1)-rec.t[0]<300?'Full processed recording':'First five minutes of processed recording')+'"></canvas></div>'+
-    '<div class="rate-score"><button type="button" class="qc-score qc-score-large unscored" aria-haspopup="dialog"></button><p class="rate-review" hidden></p><p class="rate-error" hidden></p></div>';
-   const node={card,chart:card.querySelector('canvas'),button:card.querySelector('.qc-score'),review:card.querySelector('.rate-review'),error:card.querySelector('.rate-error'),lastPhase:null,lastResult:null,lastSize:null,start:rec.t[0],drag:null,frame:0};
-   card.querySelector('.rate-explore-button').onclick=()=>{++loadEpoch;batchIndex=index;setRecording(rec,'explore',true);};
+    '<div class="rate-score"><button type="button" class="qc-score qc-score-large unscored" aria-haspopup="dialog" aria-controls="recording-qc-dialog"></button><button type="button" class="rate-why-score" aria-haspopup="dialog" aria-controls="recording-qc-dialog" hidden>Why this score?</button><p class="rate-review" hidden></p><p class="rate-error" hidden></p></div>';
+   const node={card,chart:card.querySelector('canvas'),button:card.querySelector('.qc-score'),why:card.querySelector('.rate-why-score'),review:card.querySelector('.rate-review'),error:card.querySelector('.rate-error'),lastPhase:null,lastResult:null,lastSize:null,start:rec.t[0],drag:null,frame:0};
+   const explore=card.querySelector('.rate-explore-button');if(explore)explore.onclick=()=>exploreRatedRecording(index);
    rateCards.set(rec.id,node);list.append(card);bindRatePan(rec,node);
   });
  }
@@ -320,7 +326,8 @@ function renderRate(){
    const button=node.button;button.className='qc-score qc-score-large '+qcClass(q);button.innerHTML=qcShield(q,!result);button.disabled=!q;
    button.dataset.review=flags.length?'1':'0';button.title=q?'FPViz QC for the whole recording · click for breakdown':result?'FPViz QC unavailable':'FPViz QC pending';
    button.setAttribute('aria-label',q?'FPViz QC: '+fmt(q.value,0)+' out of 100':result?'FPViz QC unavailable':phase==='rating'?'Calculating FPViz QC':'Waiting for QC');
-   button.onclick=()=>showQC(q,'FPViz');
+   const showDetails=()=>showQC(q,'FPViz');
+   button.onclick=showDetails;node.why.hidden=!q;node.why.textContent=Number.isFinite(q?.value)?'Why this score?':'Why unavailable?';node.why.onclick=showDetails;
    node.review.hidden=!flags.length;node.review.textContent=flags.map(f=>f.label).join(' · ');
    node.error.hidden=!error;node.error.textContent=error;node.error.style.color=q?.reason&&!rec.x?'var(--muted)':'';node.lastPhase=phase;node.lastResult=result;
   }
