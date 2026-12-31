@@ -753,15 +753,16 @@ $('legend').onclick=e=>{
  const b=e.target.closest('button[data-trace]');if(!b)return;
  toggleWorkflowVisibility(b.dataset.trace);
 };
+const MIN_TRACE_ZOOM=5; // manual zoom limit, not a dropdown preset
 function viewRange(total,start=0,span='all'){
- total=Math.max(0,total||0);const width=span==='all'?total:Math.min(total,Math.max(60,Number(span)||total));
+ total=Math.max(0,total||0);const width=span==='all'?total:Math.min(total,Math.max(MIN_TRACE_ZOOM,Number(span)||total));
  const lo=Math.max(0,Math.min(total-width,Number(start)||0));return {lo,hi:lo+width,span:width,total};
 }
 function setWindowValue(select,span){
- const value=span==='all'?'all':String(Math.max(60,Math.round(Number(span)*10)/10));
+ const value=span==='all'?'all':String(Math.max(MIN_TRACE_ZOOM,Math.round(Number(span)*10)/10));
  for(const option of [...select.options])if(option.dataset.custom&&option.value!==value)option.remove();
  if(![...select.options].some(o=>o.value===value)){
-  const option=document.createElement('option');option.value=value;option.dataset.custom='1';option.textContent=Number(value)>=60?(Number(value)/60).toFixed(1).replace(/\.0$/,'')+' min':value+' s';select.append(option);
+  const option=document.createElement('option');option.value=value;option.dataset.custom='1';option.hidden=option.disabled=Number(value)<60;option.textContent=Number(value)>=60?(Number(value)/60).toFixed(1).replace(/\.0$/,'')+' min':value+' s';select.append(option);
  }
  select.value=value;return value;
 }
@@ -769,7 +770,7 @@ function setWindowValue(select,span){
 function getProcessedView(){return viewRange(currentRec()?.t.at(-1)||0,$('time-slider').value,$('window').value);}
 function getRawView(){return getProcessedView();}
 function setRawView(start,span){setProcessedView(start,span);}
-function setProcessedView(start,span){pausePlayback();if(span!=='all'&&Number(span)<60){start=Number(start)+(Number(span)-60)/2;span=60;}setWindowValue($('window'),span);const v=viewRange(currentRec()?.t.at(-1)||0,start,$('window').value),slider=$('time-slider');slider.max=Math.max(0,v.total-v.span);slider.value=v.lo;renderTraces();}
+function setProcessedView(start,span){pausePlayback();if(span!=='all'&&Number(span)<MIN_TRACE_ZOOM){start=Number(start)+(Number(span)-MIN_TRACE_ZOOM)/2;span=MIN_TRACE_ZOOM;}setWindowValue($('window'),span);const v=viewRange(currentRec()?.t.at(-1)||0,start,$('window').value),slider=$('time-slider');slider.max=Math.max(0,v.total-v.span);slider.value=v.lo;renderTraces();}
 function renderTraces(skipRaw=false){
  const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id),v=getProcessedView(),{lo,hi,span:win,total:maxT}=v,slider=$('time-slider');
  slider.max=Math.max(0,maxT-win);slider.value=lo;slider.disabled=!r||win>=maxT;$('play').disabled=slider.disabled;$('window').disabled=!r;$('trace-chart').tabIndex=r?0:-1;$('trace-chart').setAttribute('aria-disabled',String(!r));if($('play').disabled&&playing)pausePlayback();$('time-label').textContent=r?duration(lo)+' – '+duration(hi):'';
@@ -783,7 +784,7 @@ function renderTraces(skipRaw=false){
  $('trace-chart').parentElement.style.setProperty('--peak-raster-height',peakRasterHeight(visible.length)+'px');
  const units=new Set(visible.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,alpha:workflowTraceAlpha,peaks:a.metrics.peaks.indices}));
- chart('trace-chart',processed,{lo,hi,...(win<maxT?{expandY:false}:fixedTraceScale(processed)),markers,showPeaks:true,rightPadding:traceRightPadding(),yLabel:visible.length?(mixed||units.has('Z')?'Fluorescence (Z)':'Fluorescence ('+[...units][0]+')'):'Fluorescence (Z)',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
+ chart('trace-chart',processed,{lo,hi,...(win<maxT?{expandY:false}:fixedTraceScale(processed)),markers,showPeaks:true,rightPadding:traceRightPadding(),yLabel:visible.length?(mixed||units.has('Z')?'Fluorescence (Z)':'Fluorescence ('+[...units][0]+')'):'Fluorescence (Z)',xLabel:win<60?'Time (s)':'Time (min)',xUnit:win<60?1:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
  const traceCanvas=$('trace-chart'),plot=traceCanvas._plot;traceCanvas.parentElement.style.setProperty('--trace-legend-center',plot?(plot.top+plot.bottom)/2+'px':'50%');traceCanvas.parentElement.style.setProperty('--trace-legend-height',plot?Math.max(24,plot.bottom-plot.top)+'px':'100%');
  if(!skipRaw)renderCorrelation(r,v);
  $('trace-chart').title='Drag a box to zoom in time. Swipe or scroll to pan. Double-click to show the full recording. Colored ticks above the signal mark detected spontaneous transients, one row per visible method in legend order. Overlapping ticks may merge at overview zoom. Y axis auto-scales to all visible traces when zoomed or panned. Full recording uses the 0.1st–99.9th percentiles with padding; extreme values may be clipped visually only.'+(mixed?' Mixed workflow units are standardized for display only.':'')+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
@@ -966,7 +967,7 @@ function renderCorrelation(rec,view){
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[],view=getRawView();
  $('raw-chart').tabIndex=r?0:-1;$('raw-chart').setAttribute('aria-disabled',String(!r));
- chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},...(r.x?[{x:r.t,y:r.x,color:'#659df0',width:1,name:'Isosbestic',aux:true}]:[])]:[],{lo:view.lo,hi:view.hi,markers,rightPadding:traceRightPadding(),splitChannels:true,yLabel:'Fluorescence',rightYLabel:'Isosbestic',xLabel:'Time (min)',xUnit:60,xTicks:5,empty:'Load a recording'});
+ chart('raw-chart',r?[{x:r.t,y:r.y,color:'#38ad86',width:1,name:'Fluorescence'},...(r.x?[{x:r.t,y:r.x,color:'#659df0',width:1,name:'Isosbestic',aux:true}]:[])]:[],{lo:view.lo,hi:view.hi,markers,rightPadding:traceRightPadding(),splitChannels:true,yLabel:'Fluorescence',rightYLabel:'Isosbestic',xLabel:view.span<60?'Time (s)':'Time (min)',xUnit:view.span<60?1:60,xTicks:5,empty:'Load a recording'});
 }
 // A drag selects a time interval on either chart; a short click on raw still
 // centers the shared time window.
@@ -991,7 +992,7 @@ function bindPlotZoom(canvas,box,mode){
   if(!commit||currentRec()?.id!==d.recordId)return;
   if(d.touch){if(d.view.span<d.view.total&&Math.abs(e.clientX-d.x)>=4)panView(mode,d.view.lo-(e.clientX-d.x)*d.view.span/d.width);return;}
   if(Math.abs(xFor(d,e.clientX)-xFor(d,d.x))<5){if(mode==='raw'){const v=getProcessedView();if(v.span<v.total)setProcessedView(timeFor(d,e.clientX)-v.span/2,$('window').value);}return;}
-  const x1=timeFor(d,d.x),x2=timeFor(d,e.clientX),lo=Math.min(x1,x2),span=Math.max(Math.min(1,d.view.total),Math.abs(x2-x1));
+  const x1=timeFor(d,d.x),x2=timeFor(d,e.clientX),lo=Math.min(x1,x2),span=Math.abs(x2-x1);
   if(mode==='raw')setRawView(lo,span);else setProcessedView(lo,span);
  };
  canvas.onpointerup=e=>finish(e,true);canvas.onpointercancel=e=>finish(e,false);canvas.onlostpointercapture=e=>finish(e,false);

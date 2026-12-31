@@ -10,6 +10,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: node tests/zoom.test.cjs
       - run: node tests/core.test.cjs
       - run: node tests/donka-frequency.test.cjs
       - run: node tests/analytics.test.cjs
