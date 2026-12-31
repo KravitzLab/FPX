@@ -816,7 +816,7 @@ function drawOutcomeSummary({ctx,right,top,bottom,w,h,color},rows,title,unit,zer
  const [lo,hi]=alignedZeroBounds(summaryBounds(rows),zeroFraction),range=hi-lo;
  const Y=v=>bottom-(v-lo)/range*(bottom-top);
  const target=range*.32,power=10**Math.floor(Math.log10(target)),scale=([5,2,1].find(k=>k*power<=target)??1)*power;
- ctx.save();ctx.globalAlpha=1;ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='10px system-ui';ctx.fillText(title,(sl+sr)/2+4,h-6);
+ ctx.save();ctx.globalAlpha=1;ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='bottom';ctx.font='10px system-ui';ctx.fillText(title,(sl+sr)/2+4,Y(0)-4);
  ctx.strokeStyle=color('--muted');ctx.lineWidth=.8;ctx.globalAlpha=.65;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(sl,Y(0));ctx.lineTo(sr,Y(0));ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
  ctx.font='10px system-ui';const maxWidth=Math.max(1,...rows.map(r=>ctx.measureText(r.center.toFixed(1)).width)),labelFont=Math.max(7,Math.min(10,Math.floor(10*(gap-1)/maxWidth)));
  const sx=w-13,anchor=hi>=scale?0:-scale,barBottom=Y(anchor),barTop=Y(anchor+scale);
@@ -1025,12 +1025,12 @@ function renderSpontaneous(list,zeroFraction=.2){
  const plotSeries=series.length?series:prominence.length?[{x:[-1,2],y:[NaN,NaN],color:'transparent'}]:[];
  chart('peak-chart',plotSeries,{lo:-1,hi:2,yAxis:axis,yBounds:[axis.lo,axis.hi],event:true,yLabel:'Fluorescence (Z)',xLabel:'Time from peak (s)',xValues:[-1,0,1,2],rightPadding:outcomePadding('peak-chart',prominence.length),topPadding:8,zeroLine:true,empty:'No detected transients',overlay:({ctx,X,left,right,top,bottom,color})=>{
   const kinetics=rows.filter(({p})=>Number.isFinite(p.peakTime)&&(Number.isFinite(p.rise)||Number.isFinite(p.fall)));
-  const mid=(top+bottom)/2,slot=Math.max(0,(bottom-mid-13)/Math.max(1,kinetics.length));
+  const mid=(top+bottom)/2,barTop=top+14,slot=Math.max(0,(mid-barTop)/Math.max(1,kinetics.length));
   const barHalf=Math.min(6,Math.max(1.6,slot*.42));ctx.font='10px system-ui';
   kinetics.forEach(({w,p},i)=>{
-   const y=mid+slot*(i+.5),x=X(p.peakTime),a=Number.isFinite(p.rise)?X(p.peakTime-p.rise):x,b=Number.isFinite(p.fall)?X(p.peakTime+p.fall):x;
+   const y=barTop+slot*(i+.5),x=X(p.peakTime),a=Number.isFinite(p.rise)?X(p.peakTime-p.rise):x,b=Number.isFinite(p.fall)?X(p.peakTime+p.fall):x;
    ctx.fillStyle=w.color;ctx.globalAlpha=.45;ctx.fillRect(Math.min(a,x),y-barHalf,Math.max(0,x-a),barHalf*2);ctx.globalAlpha=.25;ctx.fillRect(x,y-barHalf,Math.max(0,b-x),barHalf*2);ctx.globalAlpha=.8;ctx.fillRect(x-.65,y-barHalf,1.3,barHalf*2);
-   if(i===kinetics.length-1){ctx.globalAlpha=1;ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='bottom';if(Number.isFinite(p.rise))ctx.fillText('Rise',Math.max(left+13,Math.min(x-12,(a+x)/2)),bottom-2);if(Number.isFinite(p.fall))ctx.fillText('Fall',Math.min(right-13,Math.max(x+12,(b+x)/2)),bottom-2);}
+   if(i===kinetics.length-1){ctx.globalAlpha=1;ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='top';if(Number.isFinite(p.rise))ctx.fillText('Rise',Math.max(left+13,Math.min(x-12,(a+x)/2)),top+2);if(Number.isFinite(p.fall))ctx.fillText('Fall',Math.min(right-13,Math.max(x+12,(b+x)/2)),top+2);}
   });
  },inset:args=>drawOutcomeSummary(args,prominence,'Median Prominence','SD',zeroFraction)});
  $('peak-chart').setAttribute('aria-label','Mean transient and median prominence (SD). '+rows.map(({w,p})=>w.name+': rise '+fmt(p.rise)+' s, fall '+fmt(p.fall)+' s; median prominence '+fmt(p.prom)+' (IQR '+fmt(p.promQ1)+'–'+fmt(p.promQ3)+')').join('; '));
