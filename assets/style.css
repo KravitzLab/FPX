@@ -1180,3 +1180,20 @@ button.format-help-link:hover,button.format-help-link:focus-visible{color:var(--
 .format-example{padding:10px;background:var(--bg);border:1px solid var(--grid);border-radius:6px;overflow:auto;font-size:12px}
 .import-warning{font-size:11px;color:var(--warn);margin:4px 0 0;line-height:1.35;overflow-wrap:anywhere}
 .step[data-reference-locked]{cursor:not-allowed}
+
+/* A familiar spreadsheet preview instead of raw CSV syntax. */
+#format-dialog{width:min(540px,calc(100vw - 24px))}
+#format-dialog>p{margin:10px 0}
+.format-sheet{overflow-x:auto;border:1px solid var(--grid);border-radius:6px}
+.format-table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.format-table th,.format-table td{text-align:center;padding:6px 8px;border-bottom:1px solid var(--grid);border-right:1px solid var(--grid)}
+.format-table thead th{background:var(--surface,var(--bg));font-weight:600}
+.format-table th:last-child,.format-table td:last-child{border-right:0}
+.format-table tr:last-child td{border-bottom:0;color:var(--muted)}
+.format-table .format-signal{color:#38ad86}
+.format-table .format-uv{color:#659df0}
+.format-columns{display:grid;grid-template-columns:max-content 1fr;gap:6px 12px;margin:12px 0;font-size:13px;line-height:1.4}
+.format-columns dt{font-weight:600}
+.format-columns dd{margin:0}
+.format-help-footer{border-top:1px solid var(--grid);padding-top:10px}
+@media(max-width:430px){.format-columns{grid-template-columns:1fr;gap:3px}.format-columns dd{margin-bottom:5px}}
