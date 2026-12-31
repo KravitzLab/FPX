@@ -777,21 +777,45 @@ function trialPeakSD(event){
  if(peaks.length<2)return null;
  const mean=C.mean(peaks);return Math.sqrt(peaks.reduce((sum,v)=>sum+(v-mean)**2,0)/(peaks.length-1));
 }
+// Independent amplitudes use a common fraction of the plot height below zero.
+function waveformBounds(series){
+ let lo=0,hi=0,seen=false;
+ for(const s of series)for(const v of s.y)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);seen=true;}
+ if(!seen)return null;
+ const pad=Math.max(.08,(hi-lo)*.055);return [lo-pad,hi+pad];
+}
+function summaryBounds(rows){
+ if(!rows.length)return null;
+ let lo=0,hi=0;
+ for(const {center,lower,upper} of rows)for(const v of [center,lower,upper])if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
+ if(lo===hi){lo=-.5;hi=.5;}
+ const range=hi-lo;return [lo-range*.04,hi+range*.20];
+}
+function alignedZeroBounds(bounds,fraction){
+ const [lo,hi]=bounds??[-1,1],f=Math.max(.05,Math.min(.95,fraction)),span=Math.max(-lo/f,hi/(1-f),1e-6);
+ return [-f*span,(1-f)*span];
+}
+function trialSummaryRows(list,kind){
+ return runWorkflows.map(w=>({w,event:list.find(a=>a.workflowId===w.id)?.metrics.event[kind]})).map(({w,event})=>{const center=trialMeanPeak(event),sd=trialPeakSD(event);return {w,center,sd,lower:sd===null?null:center-sd,upper:sd===null?null:center+sd,n:(event?.trials??[]).filter(t=>Number.isFinite(t.peak)).length};}).filter(r=>Number.isFinite(r.center));
+}
+function commonOutcomeZero(list,kind){
+ const prom=list.map(({metrics:{peaks:p}})=>({center:p.prom,lower:p.promQ1,upper:p.promQ3})).filter(p=>Number.isFinite(p.center));
+ const ranges=[waveformBounds(curves(list,'peak')),waveformBounds(curves(list,'event',kind)),summaryBounds(prom),summaryBounds(trialSummaryRows(list,kind))].filter(Boolean);
+ const f=ranges.map(([lo,hi])=>-lo/(hi-lo));
+ return f.length?Math.max(.05,Math.min(.95,(Math.min(...f)+Math.max(...f))/2)):.2;
+}
 // A categorical summary strip sits outside the waveform's time axes.
 function outcomePadding(id,count){
  const w=Math.max(180,$(id).getBoundingClientRect().width);
  return count?Math.min(Math.max(112,40+count*20),Math.max(88,w*.43)):14;
 }
-function drawOutcomeSummary({ctx,right,top,bottom,w,h,color},rows,title,unit){
+function drawOutcomeSummary({ctx,right,top,bottom,w,h,color},rows,title,unit,zeroFraction=.2){
  if(!rows.length)return;
  const sl=right+10,sr=w-31,gap=(sr-sl)/rows.length;
  if(gap<=0)return;
- let lo=0,hi=0;
- for(const {center,lower,upper} of rows)for(const v of [center,lower,upper])if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
- if(hi===lo){lo=-.5;hi=.5;}
- const range=hi-lo,low=lo-range*.055,high=hi+range*.055,a=top+16,b=bottom-4;
- const Y=v=>b-(v-low)/(high-low)*(b-a);
- const target=range*.43,power=10**Math.floor(Math.log10(target)),scale=([5,2,1].find(k=>k*power<=target)??1)*power;
+ const [lo,hi]=alignedZeroBounds(summaryBounds(rows),zeroFraction),range=hi-lo;
+ const Y=v=>bottom-(v-lo)/range*(bottom-top);
+ const target=range*.32,power=10**Math.floor(Math.log10(target)),scale=([5,2,1].find(k=>k*power<=target)??1)*power;
  ctx.save();ctx.globalAlpha=1;ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='10px system-ui';ctx.fillText(title,(sl+sr)/2+4,h-6);
  ctx.strokeStyle=color('--muted');ctx.lineWidth=.8;ctx.globalAlpha=.65;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(sl,Y(0));ctx.lineTo(sr,Y(0));ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
  ctx.font='10px system-ui';const maxWidth=Math.max(1,...rows.map(r=>ctx.measureText(r.center.toFixed(1)).width)),labelFont=Math.max(7,Math.min(10,Math.floor(10*(gap-1)/maxWidth)));
@@ -805,12 +829,10 @@ function drawOutcomeSummary({ctx,right,top,bottom,w,h,color},rows,title,unit){
   ctx.fillStyle=w.color;ctx.font=labelFont+'px system-ui';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(center.toFixed(1),x,Y(Number.isFinite(upper)?Math.max(center,upper):center)-3);
  });ctx.restore();
 }
-function renderEvoked(list,kind){
- const ev=curves(list,'event',kind),rows=runWorkflows.map(w=>({w,event:list.find(a=>a.workflowId===w.id)?.metrics.event[kind]})).map(({w,event})=>{const center=trialMeanPeak(event),sd=trialPeakSD(event);return {w,center,sd,lower:sd===null?null:center-sd,upper:sd===null?null:center+sd,n:(event?.trials??[]).filter(t=>Number.isFinite(t.peak)).length};}).filter(r=>Number.isFinite(r.center));
- let lo=0,hi=0;
- for(const s of ev)for(const v of s.y)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
- const pad=(hi-lo||1)*.055;
- chart('event-chart',ev,{event:true,yLabel:'Fluorescence (Z)',xLabel:'Time (s)',yBounds:[lo-pad,hi+pad],expandY:false,rightPadding:outcomePadding('event-chart',rows.length),topPadding:8,zeroLine:true,empty:'No aligned events with valid baselines',inset:args=>drawOutcomeSummary(args,rows,'Evoked max','Z')});
+function renderEvoked(list,kind,zeroFraction=.2){
+ const ev=curves(list,'event',kind),rows=trialSummaryRows(list,kind);
+ const bounds=alignedZeroBounds(waveformBounds(ev),zeroFraction);
+ chart('event-chart',ev,{event:true,yLabel:'Fluorescence (Z)',xLabel:'Time (s)',yBounds:bounds,expandY:false,rightPadding:outcomePadding('event-chart',rows.length),topPadding:8,zeroLine:true,empty:'No aligned events with valid baselines',inset:args=>drawOutcomeSummary(args,rows,'Evoked max','Z',zeroFraction)});
  const post=runCfg?.post??5,pre=runCfg?.pre??3;
  $('event-chart').setAttribute('aria-label','Mean event-aligned response and mean individual post-event maximum with sample standard deviation in pre-event Z units. '+rows.map(({w,center,sd,n})=>w.name+': '+n+' trials, mean peak '+fmt(center)+' Z, SD '+fmt(sd)).join('; '));
  $('event-chart').title='Mean event-aligned Z response uses the main Y axis. Separate summary: dot = arithmetic mean of individual trial maxima from 0 to '+post+' s; vertical line = ±1 sample SD (omitted for fewer than two trials). Its own Z scale bar is at the right edge. Each trial uses its own '+pre+' s pre-event baseline.';
@@ -871,7 +893,7 @@ function prepareCorrelation(rec){
  let w;
  const finish=(data)=>{if(correlationJob?.worker!==w)return;w.terminate();correlationJob=null;debleachedCache.set(rec,data);if(currentRec()===rec){correlationCache=null;renderCorrelation(rec,getProcessedView());}};
  try{
-  w=new Worker('assets/correlation-worker.js?v=0.2.16');correlationJob={rec,worker:w};
+  w=new Worker('assets/correlation-worker.js?v=0.2.17');correlationJob={rec,worker:w};
   w.onmessage=({data})=>finish(data);w.onerror=()=>finish({error:'Bleaching fit could not be calculated'});
   w.postMessage({t:rec.t,x:rec.x,y:rec.y});
  }catch(e){w?.terminate();correlationJob=null;debleachedCache.set(rec,{error:e.message});}
@@ -987,7 +1009,7 @@ function spontaneousAxis(recordId,all,rows){
  return C.niceAxis(lo-pad,hi+pad,5,false);
 }
 const briefName=w=>w.name.replace(/\s+\d{4}$/,'');
-function renderSpontaneous(list){
+function renderSpontaneous(list,zeroFraction=.2){
  const allRuns=ok().filter(a=>a.recordId===currentRec()?.id),series=curves(list,'peak'),all=curves(allRuns,'peak');
  const rows=runWorkflows.flatMap(w=>list.filter(r=>r.workflowId===w.id).map(r=>({w,p:r.metrics.peaks})));
  const valid=rows.filter(r=>Number.isFinite(r.p.rate));
@@ -1004,7 +1026,7 @@ function renderSpontaneous(list){
  }});
  $('threshold-chart').setAttribute('aria-label','Spontaneous peaks per minute at '+peakThreshold+' SD. '+valid.map(({w,p})=>w.name+': '+fmt(p.rate)+' peaks/min').join('; '));
  $('threshold-chart').title=valid.length?'Peak rate at '+peakThreshold+' SD. '+valid.map(({w,p})=>w.name+': '+fmt(p.rate)+' peaks/min').join(' · '):'No valid peak rates';
- const axis=spontaneousAxis(currentRec()?.id,all,allRuns);
+ const axis=C.niceAxis(...alignedZeroBounds(waveformBounds(all),zeroFraction),5,false);
  const prominence=rows.filter(({p})=>Number.isFinite(p.prom)).map(({w,p})=>({w,center:p.prom,lower:p.promQ1,upper:p.promQ3}));
  // The categorical prominence strip is outside the waveform's time axes.
  const plotSeries=series.length?series:prominence.length?[{x:[-1,2],y:[NaN,NaN],color:'transparent'}]:[];
@@ -1017,21 +1039,21 @@ function renderSpontaneous(list){
    ctx.fillStyle=w.color;ctx.globalAlpha=.45;ctx.fillRect(Math.min(a,x),y-barHalf,Math.max(0,x-a),barHalf*2);ctx.globalAlpha=.25;ctx.fillRect(x,y-barHalf,Math.max(0,b-x),barHalf*2);ctx.globalAlpha=.8;ctx.fillRect(x-.65,y-barHalf,1.3,barHalf*2);
    if(i===kinetics.length-1){ctx.globalAlpha=1;ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='bottom';if(Number.isFinite(p.rise))ctx.fillText('Rise',Math.max(left+13,Math.min(x-12,(a+x)/2)),bottom-2);if(Number.isFinite(p.fall))ctx.fillText('Fall',Math.min(right-13,Math.max(x+12,(b+x)/2)),bottom-2);}
   });
- },inset:args=>drawOutcomeSummary(args,prominence,'Median Prominence','SD')});
+ },inset:args=>drawOutcomeSummary(args,prominence,'Median Prominence','SD',zeroFraction)});
  $('peak-chart').setAttribute('aria-label','Mean transient and median prominence (SD). '+rows.map(({w,p})=>w.name+': rise '+fmt(p.rise)+' s, fall '+fmt(p.fall)+' s; median prominence '+fmt(p.prom)+' (IQR '+fmt(p.promQ1)+'–'+fmt(p.promQ3)+')').join('; '));
  $('peak-chart').title='Bars align to the peak of each mean transient: darker = half-height rise, lighter = peak to half-height fall. Median prominence markers and interquartile ranges have a separate SD scale bar. Vertical lines show the interquartile range, without caps. Their horizontal positions are categorical, not peak times. Colors match the processed trace legend.';
  $('prominence-slider').setAttribute('aria-valuetext',peakThreshold+' SD');
 }
 function updatePeakThreshold(){
  peakThresholdFrame=0;if(!runCfg||runCfg.prominence===peakThreshold)return;
- refreshTransientResults();renderTraces(true);renderRecordingMetrics();renderSpontaneous(visibleRuns(ok().filter(a=>a.recordId===currentRec()?.id)));
+ refreshTransientResults();renderTraces(true);renderRecordingMetrics();const list=visibleRuns(ok().filter(a=>a.recordId===currentRec()?.id)),kind=$('event-type').value,zero=commonOutcomeZero(list,kind);renderSpontaneous(list,zero);renderEvoked(list,kind,zero);
 }
 function choosePeakThreshold(value){setPeakThreshold(value);if(runCfg?.prominence!==peakThreshold&&!peakThresholdFrame)peakThresholdFrame=requestAnimationFrame(updatePeakThreshold);}
 const prominenceSlider=$('prominence-slider');
 setPeakThreshold(peakThreshold);
 prominenceSlider.oninput=()=>choosePeakThreshold(Number(prominenceSlider.value));
 function renderPlots(){if(entryMode==='rate'){renderRate();return;}renderTraces();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
- const list=visibleRuns(valid),kind=$('event-type').value;renderRecordingMetrics();renderSpontaneous(list);renderEvoked(list,kind);
+ const list=visibleRuns(valid),kind=$('event-type').value,zero=commonOutcomeZero(list,kind);renderRecordingMetrics();renderSpontaneous(list,zero);renderEvoked(list,kind,zero);
  const pre=runCfg?.pre??3,post=runCfg?.post??5,skipped=list.reduce((n,r)=>n+(r.metrics.event[kind]?.excludedBaseline??0),0);$('event-note').textContent=skipped?skipped+' trial'+(skipped===1?'':'s')+' excluded across visible workflows (invalid pre-event SD).':'';
 }
 function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.peaks.rise,m?.peaks.fall,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late,m?.peaks.count,v?.stability?.first,v?.stability?.last,v?.stability?.delta,v?.stability?.percent,v?.meanAUC,trialMeanPeak(v),trialPeakSD(v)];}
