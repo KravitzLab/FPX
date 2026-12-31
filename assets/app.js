@@ -729,33 +729,45 @@ function trialMeanPeak(event){
  const peaks=(event?.trials??[]).map(t=>t.peak).filter(Number.isFinite);
  return peaks.length?C.mean(peaks):null;
 }
+function trialPeakSD(event){
+ const peaks=(event?.trials??[]).map(t=>t.peak).filter(Number.isFinite);
+ if(peaks.length<2)return null;
+ const mean=C.mean(peaks);return Math.sqrt(peaks.reduce((sum,v)=>sum+(v-mean)**2,0)/(peaks.length-1));
+}
+// A categorical summary strip sits outside the waveform's time axes.
+function outcomePadding(id,count){
+ const w=Math.max(180,$(id).getBoundingClientRect().width);
+ return count?Math.min(Math.max(108,34+count*17),Math.max(88,w*.40)):14;
+}
+function drawOutcomeSummary({ctx,right,top,bottom,w,color},rows,title,unit){
+ if(!rows.length)return;
+ const sl=right+10,sr=w-31,gap=(sr-sl)/rows.length;
+ if(gap<=0)return;
+ let lo=0,hi=0;
+ for(const {center,lower,upper} of rows)for(const v of [center,lower,upper])if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
+ if(hi===lo){lo=-.5;hi=.5;}
+ const range=hi-lo,low=lo-range*.055,high=hi+range*.055,a=top+5,b=bottom-5;
+ const Y=v=>b-(v-low)/(high-low)*(b-a);
+ const target=range*.43,power=10**Math.floor(Math.log10(target)),scale=([5,2,1].find(k=>k*power<=target)??1)*power;
+ ctx.save();ctx.globalAlpha=1;ctx.fillStyle=color('--text');ctx.textAlign='center';ctx.textBaseline='top';ctx.font='600 10px system-ui';ctx.fillText(title,(sl+sr)/2+4,2);
+ const sx=w-13,anchor=hi>=scale?0:-scale,barBottom=Y(anchor),barTop=Y(anchor+scale);
+ ctx.strokeStyle=color('--muted');ctx.lineWidth=1.1;ctx.beginPath();ctx.moveTo(sx,barTop);ctx.lineTo(sx,barBottom);ctx.moveTo(sx-2,barTop);ctx.lineTo(sx+2,barTop);ctx.moveTo(sx-2,barBottom);ctx.lineTo(sx+2,barBottom);ctx.stroke();
+ ctx.fillStyle=color('--muted');ctx.font='9px system-ui';ctx.textBaseline='bottom';ctx.textAlign='right';ctx.fillText(Number(scale.toPrecision(2))+' '+unit,w-2,barTop-2);
+ rows.forEach(({w,center,lower,upper},i)=>{
+  const x=sl+(i+.5)*gap,y=Y(center);ctx.strokeStyle=w.color;ctx.fillStyle=w.color;ctx.lineWidth=2;ctx.lineCap='round';
+  if(Number.isFinite(lower)&&Number.isFinite(upper)){ctx.globalAlpha=.8;ctx.beginPath();ctx.moveTo(x,Y(lower));ctx.lineTo(x,Y(upper));ctx.stroke();}
+  ctx.globalAlpha=1;ctx.beginPath();ctx.arc(x,y,Math.min(3.5,Math.max(2,gap*.25)),0,Math.PI*2);ctx.fill();ctx.strokeStyle=color('--bg');ctx.lineWidth=.7;ctx.stroke();
+ });ctx.restore();
+}
 function renderEvoked(list,kind){
- const ev=curves(list,'event',kind),rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).map(({w,run})=>({w,peaks:(run?.metrics.event[kind]?.trials??[]).map(t=>t.peak).filter(Number.isFinite)})).filter(r=>r.peaks.length);
- let lo=0,hi=0,trialLo=0,trialHi=0;
+ const ev=curves(list,'event',kind),rows=runWorkflows.map(w=>({w,event:list.find(a=>a.workflowId===w.id)?.metrics.event[kind]})).map(({w,event})=>{const center=trialMeanPeak(event),sd=trialPeakSD(event);return {w,center,sd,lower:sd===null?null:center-sd,upper:sd===null?null:center+sd,n:(event?.trials??[]).filter(t=>Number.isFinite(t.peak)).length};}).filter(r=>Number.isFinite(r.center));
+ let lo=0,hi=0;
  for(const s of ev)for(const v of s.y)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
- for(const {peaks} of rows)for(const v of peaks){trialLo=Math.min(trialLo,v);trialHi=Math.max(trialHi,v);}
  const pad=(hi-lo||1)*.055;
- chart('event-chart',ev,{event:true,yLabel:'Fluorescence (Z)',xLabel:'Time (s)',yBounds:[lo-pad,hi+pad],expandY:false,rightPadding:30,topPadding:17,empty:'No aligned events with valid baselines',inset:({ctx,left,right,top,bottom,color})=>{
-  if(!rows.length)return;
-  const span=right-left,band=Math.min(Math.max(110,34+rows.length*17),span*.48),l=right-band,r=right-3,sl=l+4,gap=(r-sl)/rows.length;
-  const a=top+5,b=Math.min(bottom-8,top+Math.max(48,(bottom-top)*.56)),range=trialHi-trialLo||1,low=trialHi===trialLo?-.5:trialLo-range*.07,high=trialHi===trialLo?.5:trialHi+range*.07;
-  const Y=v=>b-(v-low)/Math.max(high-low,1e-9)*(b-a);
-  const stepTarget=range*.48,pow=10**Math.floor(Math.log10(stepTarget)),scale=([5,2,1].find(k=>k*pow<=stepTarget)??1)*pow;
-  ctx.save();ctx.fillStyle=color('--text');ctx.textAlign='center';ctx.textBaseline='top';ctx.font='600 10px system-ui';ctx.fillText('Trial peaks · mean',(l+r)/2,2);
-  // Independent amplitude scale is placed beyond the waveform axes, never on the lines.
-  const barBottom=trialHi>=scale?Y(0):b-2,barTop=barBottom-(Y(0)-Y(scale)),sx=right+14;
-  ctx.globalAlpha=1;ctx.strokeStyle=color('--muted');ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(sx,barTop);ctx.lineTo(sx,barBottom);ctx.moveTo(sx-2,barTop);ctx.lineTo(sx+2,barTop);ctx.moveTo(sx-2,barBottom);ctx.lineTo(sx+2,barBottom);ctx.stroke();
-  ctx.fillStyle=color('--muted');ctx.font='9px system-ui';ctx.textBaseline='bottom';ctx.fillText(Number(scale.toPrecision(2))+' Z',sx,barTop-2);
-  ctx.beginPath();ctx.rect(left,top,span,bottom-top);ctx.clip();
-  rows.forEach(({w,peaks},i)=>{
-   const x=sl+(i+.5)*gap,half=Math.min(7,gap*.35);ctx.fillStyle=w.color;ctx.globalAlpha=.55;
-   ctx.beginPath();peaks.forEach((v,j)=>{const xx=x+((j*.61803398875)%1-.5)*gap*.55,yy=Y(v),radius=Math.min(2.4,gap*.14);ctx.moveTo(xx+radius,yy);ctx.arc(xx,yy,radius,0,Math.PI*2);});ctx.fill();
-   const yy=Y(C.mean(peaks));ctx.globalAlpha=1;ctx.lineCap='round';ctx.strokeStyle=color('--bg');ctx.lineWidth=4.5;ctx.beginPath();ctx.moveTo(x-half,yy);ctx.lineTo(x+half,yy);ctx.stroke();ctx.strokeStyle=w.color;ctx.lineWidth=2.5;ctx.stroke();ctx.lineCap='butt';
-  });ctx.restore();
- }});
+ chart('event-chart',ev,{event:true,yLabel:'Fluorescence (Z)',xLabel:'Time (s)',yBounds:[lo-pad,hi+pad],expandY:false,rightPadding:outcomePadding('event-chart',rows.length),topPadding:17,empty:'No aligned events with valid baselines',inset:args=>drawOutcomeSummary(args,rows,'Mean trial peak · SD','Z')});
  const post=runCfg?.post??5,pre=runCfg?.pre??3;
- $('event-chart').setAttribute('aria-label','Mean event-aligned response and independently scaled individual post-event maxima in pre-event Z units. '+rows.map(({w,peaks})=>w.name+': '+peaks.length+' trials, mean peak '+C.mean(peaks).toPrecision(3)+' Z').join('; '));
- $('event-chart').title='Mean event-aligned Z response uses the main Y axis. Inset: colored dots are individual trial maxima from 0 to '+post+' s; horizontal bars are arithmetic means. The inset has its own Z scale bar at the right edge. Swarm horizontal positions are categorical, not peak latencies. Each trial uses its own '+pre+' s pre-event baseline.';
+ $('event-chart').setAttribute('aria-label','Mean event-aligned response and mean individual post-event maximum with sample standard deviation in pre-event Z units. '+rows.map(({w,center,sd,n})=>w.name+': '+n+' trials, mean peak '+fmt(center)+' Z, SD '+fmt(sd)).join('; '));
+ $('event-chart').title='Mean event-aligned Z response uses the main Y axis. Separate summary: dot = arithmetic mean of individual trial maxima from 0 to '+post+' s; vertical line = ±1 sample SD (omitted for fewer than two trials). Its own Z scale bar is at the right edge. Each trial uses its own '+pre+' s pre-event baseline.';
 }
 function renderRecordingMetrics(){
  syncWorkflowQC();
@@ -777,7 +789,8 @@ function renderRecordingMetrics(){
  else{
   const stability=m=>m?.event[kind]?.stability;
   labels.splice(7,0,
-   ['Mean trial peak (Z)','Arithmetic mean of individual post-event maximum amplitudes (the overlaid trial-peak bars).',m=>fmt(trialMeanPeak(m?.event[kind]))],
+   ['Mean trial peak (Z)','Arithmetic mean of individual post-event maximum amplitudes (the trial-peak markers).',m=>fmt(trialMeanPeak(m?.event[kind]))],
+   ['Trial peak SD (Z)','Sample standard deviation of trial maximum amplitudes (the vertical error lines).',m=>fmt(trialPeakSD(m?.event[kind]))],
    ['First 5 mean trial peak (Z)','Mean peak of the first five valid events. Requires at least ten valid events.',m=>fmt(stability(m)?.first)],
    ['Last 5 mean trial peak (Z)','Mean peak of the last five valid events. Requires at least ten valid events.',m=>fmt(stability(m)?.last)],
    ['Last − first mean peak (Z)','Last five minus first five mean trial peak.',m=>fmt(stability(m)?.delta)],
@@ -812,7 +825,7 @@ function prepareCorrelation(rec){
  let w;
  const finish=(data)=>{if(correlationJob?.worker!==w)return;w.terminate();correlationJob=null;debleachedCache.set(rec,data);if(currentRec()===rec){correlationCache=null;renderCorrelation(rec,getProcessedView());}};
  try{
-  w=new Worker('assets/correlation-worker.js?v=0.2.10');correlationJob={rec,worker:w};
+  w=new Worker('assets/correlation-worker.js?v=0.2.11');correlationJob={rec,worker:w};
   w.onmessage=({data})=>finish(data);w.onerror=()=>finish({error:'Bleaching fit could not be calculated'});
   w.postMessage({t:rec.t,x:rec.x,y:rec.y});
  }catch(e){w?.terminate();correlationJob=null;debleachedCache.set(rec,{error:e.message});}
@@ -923,7 +936,6 @@ function refreshTransientResults(){
 function spontaneousAxis(recordId,all,rows){
  let lo=0,hi=0,seen=false;
  for(const s of all)for(let i=0;i<s.x.length;i++)if(s.x[i]>=-1&&s.x[i]<=2&&Number.isFinite(s.y[i])){lo=Math.min(lo,s.y[i]);hi=Math.max(hi,s.y[i]);seen=true;}
- for(const r of rows){const p=r.metrics.peaks;for(const v of [p.promQ1,p.prom,p.promQ3])if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);seen=true;}}
  if(!seen)return C.niceAxis(-1,3,4);
  const pad=Math.max(.08,(hi-lo)*.055);
  return C.niceAxis(lo-pad,hi+pad,5,false);
@@ -947,11 +959,10 @@ function renderSpontaneous(list){
  $('threshold-chart').setAttribute('aria-label','Spontaneous peaks per minute at '+peakThreshold+' SD. '+valid.map(({w,p})=>w.name+': '+fmt(p.rate)+' peaks/min').join('; '));
  $('threshold-chart').title=valid.length?'Peak rate at '+peakThreshold+' SD. '+valid.map(({w,p})=>w.name+': '+fmt(p.rate)+' peaks/min').join(' · '):'No valid peak rates';
  const axis=spontaneousAxis(currentRec()?.id,all,allRuns);
- const prominence=rows.filter(({p})=>Number.isFinite(p.prom));
- // Draw categorical prominence markers over the right portion of the same axes.
- // Horizontal placement is visual only; time coordinates apply to the waveform.
+ const prominence=rows.filter(({p})=>Number.isFinite(p.prom)).map(({w,p})=>({w,center:p.prom,lower:p.promQ1,upper:p.promQ3}));
+ // The categorical prominence strip is outside the waveform's time axes.
  const plotSeries=series.length?series:prominence.length?[{x:[-1,2],y:[NaN,NaN],color:'transparent'}]:[];
- chart('peak-chart',plotSeries,{lo:-1,hi:2,yAxis:axis,yBounds:[axis.lo,axis.hi],event:true,yLabel:'Fluorescence (Z)',xLabel:'Time from peak (s)',xValues:[-1,0,1,2],rightPadding:14,topPadding:17,empty:'No detected transients',overlay:({ctx,X,left,right,top,bottom,color})=>{
+ chart('peak-chart',plotSeries,{lo:-1,hi:2,yAxis:axis,yBounds:[axis.lo,axis.hi],event:true,yLabel:'Fluorescence (Z)',xLabel:'Time from peak (s)',xValues:[-1,0,1,2],rightPadding:outcomePadding('peak-chart',prominence.length),topPadding:17,empty:'No detected transients',overlay:({ctx,X,left,right,top,bottom,color})=>{
   const kinetics=rows.filter(({p})=>Number.isFinite(p.peakTime)&&(Number.isFinite(p.rise)||Number.isFinite(p.fall)));
   const mid=(top+bottom)/2,slot=Math.max(0,(bottom-mid-13)/Math.max(1,kinetics.length));
   const barHalf=Math.min(6,Math.max(1.6,slot*.42));ctx.font='10px system-ui';
@@ -960,18 +971,9 @@ function renderSpontaneous(list){
    ctx.fillStyle=w.color;ctx.globalAlpha=.45;ctx.fillRect(Math.min(a,x),y-barHalf,Math.max(0,x-a),barHalf*2);ctx.globalAlpha=.25;ctx.fillRect(x,y-barHalf,Math.max(0,b-x),barHalf*2);ctx.globalAlpha=.8;ctx.fillRect(x-.65,y-barHalf,1.3,barHalf*2);
    if(i===kinetics.length-1){ctx.globalAlpha=1;ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='bottom';if(Number.isFinite(p.rise))ctx.fillText('Rise',Math.max(left+13,Math.min(x-12,(a+x)/2)),bottom-2);if(Number.isFinite(p.fall))ctx.fillText('Fall',Math.min(right-13,Math.max(x+12,(b+x)/2)),bottom-2);}
   });
- },inset:({ctx,Y,left,right,top,bottom,color})=>{
-  if(!prominence.length)return;
-  const span=right-left,band=Math.min(Math.max(84,20+prominence.length*17),span*.46),l=right-band,r=right-3;
-  ctx.save();ctx.fillStyle=color('--text');ctx.textAlign='center';ctx.textBaseline='top';ctx.font='600 10px system-ui';ctx.fillText('Median Prominence',(l+r)/2,2);
-  ctx.beginPath();ctx.rect(left,top,span,bottom-top);ctx.clip();
-  prominence.forEach(({w,p},i)=>{const x=l+(i+.5)*(r-l)/Math.max(1,prominence.length),y=Y(p.prom),cap=Math.min(4,(r-l)/Math.max(1,prominence.length)*.25);ctx.strokeStyle=w.color;ctx.fillStyle=w.color;ctx.lineWidth=1.6;
-   if(Number.isFinite(p.promQ1)&&Number.isFinite(p.promQ3)){const a=Y(p.promQ1),b=Y(p.promQ3);ctx.globalAlpha=.8;ctx.beginPath();ctx.moveTo(x,a);ctx.lineTo(x,b);ctx.moveTo(x-cap,a);ctx.lineTo(x+cap,a);ctx.moveTo(x-cap,b);ctx.lineTo(x+cap,b);ctx.stroke();}
-   ctx.globalAlpha=1;ctx.beginPath();ctx.arc(x,y,Math.min(3.8,cap),0,Math.PI*2);ctx.fill();ctx.strokeStyle=color('--bg');ctx.lineWidth=.8;ctx.stroke();
-  });ctx.restore();
- }});
+ },inset:args=>drawOutcomeSummary(args,prominence,'Median Prominence','SD')});
  $('peak-chart').setAttribute('aria-label','Mean transient and median prominence (SD). '+rows.map(({w,p})=>w.name+': rise '+fmt(p.rise)+' s, fall '+fmt(p.fall)+' s; median prominence '+fmt(p.prom)+' (IQR '+fmt(p.promQ1)+'–'+fmt(p.promQ3)+')').join('; '));
- $('peak-chart').title='Bars align to the peak of each mean transient: darker = half-height rise, lighter = peak to half-height fall. Median prominence markers and interquartile ranges are overlaid on the same SD axis. Their horizontal positions are categorical, not peak times. Colors match the processed trace legend.';
+ $('peak-chart').title='Bars align to the peak of each mean transient: darker = half-height rise, lighter = peak to half-height fall. Median prominence markers and interquartile ranges have a separate SD scale bar. Vertical lines show the interquartile range, without caps. Their horizontal positions are categorical, not peak times. Colors match the processed trace legend.';
  $('prominence-slider').setAttribute('aria-valuetext',peakThreshold+' SD');
 }
 function updatePeakThreshold(){
@@ -986,8 +988,8 @@ function renderPlots(){if(entryMode==='rate'){renderRate();return;}renderTraces(
  const list=visibleRuns(valid),kind=$('event-type').value;renderRecordingMetrics();renderSpontaneous(list);renderEvoked(list,kind);
  const pre=runCfg?.pre??3,post=runCfg?.post??5,skipped=list.reduce((n,r)=>n+(r.metrics.event[kind]?.excludedBaseline??0),0);$('event-note').textContent=skipped?skipped+' trial'+(skipped===1?'':'s')+' excluded across visible workflows (invalid pre-event SD).':'';
 }
-function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.peaks.rise,m?.peaks.fall,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late,m?.peaks.count,v?.stability?.first,v?.stability?.last,v?.stability?.delta,v?.stability?.percent,v?.meanAUC,trialMeanPeak(v)];}
-const columns=['Events','Evoked peak (Z)','Evoked effect','Early response (Z)','Late response (Z)','Peaks/min','Prom. SD','Rise (s)','Fall (s)','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained','Spontaneous peaks','First 5 mean trial peak (Z)','Last 5 mean trial peak (Z)','Last − first mean trial peak (Z)','Evoked peak change (%)','Mean signed evoked AUC (Z·s)','Mean trial peak (Z)'];
+function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.peaks.rise,m?.peaks.fall,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late,m?.peaks.count,v?.stability?.first,v?.stability?.last,v?.stability?.delta,v?.stability?.percent,v?.meanAUC,trialMeanPeak(v),trialPeakSD(v)];}
+const columns=['Events','Evoked peak (Z)','Evoked effect','Early response (Z)','Late response (Z)','Peaks/min','Prom. SD','Rise (s)','Fall (s)','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained','Spontaneous peaks','First 5 mean trial peak (Z)','Last 5 mean trial peak (Z)','Last − first mean trial peak (Z)','Evoked peak change (%)','Mean signed evoked AUC (Z·s)','Mean trial peak (Z)','Trial peak SD (Z)'];
 function syncMetricExports(){['export-metrics','export-session'].forEach(id=>$(id).disabled=stale||!results.length);}
 const csvVal=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
 function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type','Evoked normalization','Evoked baseline (s)','Evoked excluded baseline trials','Prominence threshold (SD)',...columns,'FPViz QC','Review flags','Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,r.metrics?.event[kind]?.normalization,r.metrics?.event[kind]?.baselineSeconds,r.metrics?.event[kind]?.excludedBaseline,runCfg?.prominence,...metrics(r,kind),r.metrics?.qc?.value,r.metrics?.qc?.review?.flags?.map(f=>f.label+' — '+f.detail).join('; '),r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}

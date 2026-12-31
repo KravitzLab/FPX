@@ -1,3 +1,3 @@
 'use strict';
-importScripts('numerics.js?v=0.2.10','core.js?v=0.2.10');
+importScripts('numerics.js?v=0.2.11','core.js?v=0.2.11');
 self.onmessage=({data})=>{try{const {x,y}=FPXCore.debleachedPair(data);self.postMessage({x,y},[x.buffer,y.buffer]);}catch(e){self.postMessage({error:e.message});}};
