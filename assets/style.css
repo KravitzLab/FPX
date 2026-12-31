@@ -1255,3 +1255,7 @@ button.format-help-link.import-format{font-size:11px;font-weight:400;margin-top:
  .rate-panel .rate-explore-link{font-size:12px}
  .rate-panel .rate-why-score{font-size:10px}
 }
+
+/* FPViz is an app, not a paper; keep its beta label inside the existing link column. */
+.workspace aside .workflow-chip a.workflow-app-link{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;line-height:1.1}
+.workspace aside .workflow-chip a.workflow-app-link small{font-size:.9em}

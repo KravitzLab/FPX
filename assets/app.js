@@ -3,9 +3,10 @@ const C=FPXCore,I=FPXImport,$=id=>document.getElementById(id),uid=()=>globalThis
 const make=(name,i)=>({...C.preset(name),steps:C.editorSteps(C.preset(name).steps),id:uid(),selected:true,color:palette[i%palette.length]});
 const canonicalWorkflowName=name=>name==='FPViz legacy'||name==='FPViz original'?'FPViz':name;
 const presetNames=['FPViz','Keevers 2025','GuPPy 2021','pMAT 2021','PhAT 2023','Pyfiber 2023','Simpson 2024','Donka 2025'],retiredPresetNames=['Double + OLS','Double + IRLS','Direct IRLS'],DEFAULT_PRESET_SET=5;
-const publishedSources={'Keevers 2025':'https://doi.org/10.1117/1.NPh.12.2.025003','GuPPy 2021':'https://doi.org/10.1038/s41598-021-03626-9','pMAT 2021':'https://doi.org/10.1016/j.pbb.2020.173093','PhAT 2023':'https://doi.org/10.1002/cpz1.763','Pyfiber 2023':'https://doi.org/10.1038/s41598-023-43565-1','Simpson 2024':'https://doi.org/10.1016/j.neuron.2023.11.016','Donka 2025':'https://doi.org/10.1002/cpz1.70161'};
+const publishedSources={'FPViz':'https://kravitzlab.github.io/FPViz/','Keevers 2025':'https://doi.org/10.1117/1.NPh.12.2.025003','GuPPy 2021':'https://doi.org/10.1038/s41598-021-03626-9','pMAT 2021':'https://doi.org/10.1016/j.pbb.2020.173093','PhAT 2023':'https://doi.org/10.1002/cpz1.763','Pyfiber 2023':'https://doi.org/10.1038/s41598-023-43565-1','Simpson 2024':'https://doi.org/10.1016/j.neuron.2023.11.016','Donka 2025':'https://doi.org/10.1002/cpz1.70161'};
 // These describe the stock presets, not necessarily the user's edited workflow.
 const publishedNotes={
+ 'FPViz':'The Kravitz Lab’s default workflow. Removes slow fading in both channels, then fits and subtracts the control channel to reduce shared changes. Uses the lowest 25% of the remaining signal as a baseline and expresses fluorescence in standard deviations from that baseline (Z-scores). Finally, smooths away fast noise with a 2 Hz low-pass filter.',
  'Keevers 2025':'Smooths both channels at 3 Hz, then fits the control channel while reducing the influence of large signal changes. Converts the result to percent fluorescence change. FPX also divides by the typical signal size (null Z) for comparison; this is not required by the paper.',
  'GuPPy 2021':'Smooths the signal and control channels, then uses a straight-line fit to remove shared changes. Converts to percent fluorescence change and then Z-scores across the recording. FPX uses a 0.25-second smoothing window instead of a fixed number of samples.',
  'pMAT 2021':'This is pMAT’s transient-counting option, not its standard smoothed percent-change workflow. Subtracts a fitted control and compares the signal with its nearby 15-second baseline and typical variation. No extra smoothing filter.',
@@ -108,7 +109,8 @@ document.addEventListener('scroll',hideWorkflowMethodTip,true);window.addEventLi
 document.addEventListener('keydown',e=>{if(e.key==='Escape')hideWorkflowMethodTip()});
 function workflowPaperLink(name){
  const url=Object.hasOwn(publishedSources,name)?publishedSources[name]:null;
- return url?'<a class="workflow-paper" data-method-tip="'+esc(Object.hasOwn(publishedNotes,name)?publishedNotes[name]:'')+'" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" aria-label="Paper for '+esc(name)+' (opens in a new tab)">Paper ↗</a>':'<span class="workflow-paper" aria-hidden="true"></span>';
+ const fpviz=name==='FPViz',label=fpviz?'FPViz (beta)':'Paper for '+name,content=fpviz?'<span>FPViz ↗</span><small>(beta)</small>':'Paper ↗';
+ return url?'<a class="workflow-paper'+(fpviz?' workflow-app-link':'')+'" data-method-tip="'+esc(Object.hasOwn(publishedNotes,name)?publishedNotes[name]:'')+'" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(label)+' (opens in a new tab)">'+content+'</a>':'<span class="workflow-paper" aria-hidden="true"></span>';
 }
 function renderWorkflows(reopenFilter=null){
  hideWorkflowMethodTip();closeWorkflowColorPicker();if($('z-info-popover').matches(':popover-open'))$('z-info-popover').hidePopover();
