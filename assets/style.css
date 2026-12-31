@@ -1224,3 +1224,16 @@ button.format-help-link.import-format{font-size:11px;font-weight:400;margin-top:
  .workspace aside .workflow-chip button.workflow-color{width:18px;height:18px;min-width:18px}
  .workspace aside .workflow-chip .workflow-eye{width:20px;height:20px;flex-basis:20px}
 }
+
+/* Compact mobile workflow rows without changing the desktop sidebar. */
+@media(max-width:720px){
+ .workspace aside .workflow-list{gap:1px}
+ .workspace aside .workflow-chip{min-height:34px;padding:0 3px;gap:4px}
+ .workspace aside .workflow-chip .workflow-qc.qc-score{--qc-size:26px;--qc-font:12px;height:30px;flex:0 0 30px;width:32px;min-width:32px}
+ .workspace aside .workflow-chip .workflow-status{gap:0}
+ .workspace aside .workflow-chip button.workflow-color{width:20px;height:20px;min-width:20px}
+ .workspace aside .workflow-chip .workflow-eye{height:30px}
+ .workspace aside .workflow-chip [data-edit],.workspace aside .workflow-chip .workflow-paper{min-height:30px}
+ .workspace aside .workflow-chip .workflow-paper{display:flex;align-items:center}
+ .workspace aside #workflow-editor{margin-top:9px}
+}
