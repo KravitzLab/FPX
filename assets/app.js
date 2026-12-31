@@ -783,19 +783,39 @@ function renderRecordingMetrics(){
 $('more-metrics').onclick=()=>$('metrics-dialog').showModal();
 $('metrics-close').onclick=()=>$('metrics-dialog').close();
 for(const id of ['expanded-metrics','workflow-list'])$(id).addEventListener('click',e=>{const b=e.target.closest('[data-workflow-qc]');if(b){const r=results.find(r=>r.recordId===currentRec()?.id&&r.workflowId===b.dataset.workflowQc);showQC(r?.metrics?.qc,workflowBy(r?.workflowId)?.name);}});
-let correlationCache=null;
+let correlationCache=null,correlationMode='debleached',correlationJob=null;
+const debleachedCache=new WeakMap();
+function prepareCorrelation(rec){
+ if(correlationJob&&correlationJob.rec!==rec){correlationJob.worker.terminate();correlationJob=null;}
+ if(!rec||correlationMode==='raw'||debleachedCache.has(rec)||correlationJob)return;
+ let w;
+ const finish=(data)=>{if(correlationJob?.worker!==w)return;w.terminate();correlationJob=null;debleachedCache.set(rec,data);if(currentRec()===rec){correlationCache=null;renderCorrelation(rec,getProcessedView());}};
+ try{
+  w=new Worker('assets/correlation-worker.js?v=0.2.5-corr1');correlationJob={rec,worker:w};
+  w.onmessage=({data})=>finish(data);w.onerror=()=>finish({error:'Bleaching fit could not be calculated'});
+  w.postMessage({t:rec.t,x:rec.x,y:rec.y});
+ }catch(e){w?.terminate();correlationJob=null;debleachedCache.set(rec,{error:e.message});}
+}
+for(const button of document.querySelectorAll('[data-correlation-mode]'))button.onclick=()=>{
+ correlationMode=button.dataset.correlationMode;correlationCache=null;renderCorrelation(currentRec(),getProcessedView());
+};
 function renderCorrelation(rec,view){
  const c=$('correlation-chart'),rect=c.getBoundingClientRect(),w=Math.max(160,rect.width),h=Math.max(140,rect.height),dpr=Math.min(devicePixelRatio||1,2);
  c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
  const css=getComputedStyle(document.documentElement),color=k=>css.getPropertyValue(k).trim();
  ctx.fillStyle=color('--bg');ctx.fillRect(0,0,w,h);ctx.font='10px system-ui';
- if(!correlationCache||correlationCache.rec!==rec||correlationCache.lo!==view.lo||correlationCache.hi!==view.hi)
-  correlationCache={rec,lo:view.lo,hi:view.hi,data:C.windowCorrelation(rec,view.lo,view.hi)};
+ for(const button of document.querySelectorAll('[data-correlation-mode]')){button.setAttribute('aria-pressed',String(button.dataset.correlationMode===correlationMode));button.disabled=!rec;}
+ prepareCorrelation(rec);
+ const debleached=correlationMode==='debleached',fit=rec&&debleachedCache.get(rec);
+ const paired=debleached?(fit&&!fit.error?{t:rec.t,x:fit.x,y:fit.y}:null):rec;
+ if(!correlationCache||correlationCache.rec!==rec||correlationCache.mode!==correlationMode||correlationCache.lo!==view.lo||correlationCache.hi!==view.hi)
+  correlationCache={rec,mode:correlationMode,lo:view.lo,hi:view.hi,data:C.windowCorrelation(paired,view.lo,view.hi)};
  const a=correlationCache.data,r=Number.isFinite(a?.r)?a.r.toFixed(2):'—';
  $('correlation-r').textContent='r = '+r;
- const summary=a?'Raw paired samples in the displayed window: '+a.n.toLocaleString()+'. Pearson r = '+r+'. Linear least-squares fit uses every finite pair. '+(a.points.length<a.n?'Shown dots are evenly thinned for display.':'Every pair is shown.'):'No paired samples in the displayed window.';
+ const waiting=rec&&debleached&&!fit,empty=waiting?'Fitting whole recording…':debleached&&fit?.error?'Fit unavailable — choose Raw':'No paired samples';
+ const summary=a?(debleached?'Debleached paired samples (independent double-exponential subtraction fitted over the whole recording, before UV regression)':'Raw paired samples')+' in the displayed window: '+a.n.toLocaleString()+'. Pearson r = '+r+'. Linear least-squares fit uses every finite pair. '+(a.points.length<a.n?'Shown dots are evenly thinned for display.':'Every pair is shown.'):empty+(fit?.error?' · '+fit.error:'');
  c.title=summary;c.setAttribute('aria-label','Fluorescence versus isosbestic UV. '+summary);$('correlation-r').title=summary;
- if(!a){ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.fillText('No paired samples',w/2,h/2);return;}
+ if(!a){ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.fillText(empty,w/2,h/2);return;}
  const left=54,right=w-13,top=10,bottom=h-36;
  const pad=(lo,hi)=>Math.max((hi-lo)*.055,Math.abs(lo)*1e-9,1e-9);
  const xp=pad(a.xmin,a.xmax),yp=pad(a.ymin,a.ymax),xa=C.niceAxis(a.xmin-xp,a.xmax+xp,w<270?3:4),ya=C.niceAxis(a.ymin-yp,a.ymax+yp,Math.max(3,Math.min(6,Math.floor((bottom-top)/45))));
@@ -809,8 +829,8 @@ function renderCorrelation(rec,view){
  ctx.fillStyle='#38ad86';ctx.globalAlpha=a.points.length>2000?.22:.45;
  for(const [x,y] of a.points)ctx.fillRect(X(x)-.8,Y(y)-.8,1.6,1.6);
  if(Number.isFinite(a.slope)){ctx.globalAlpha=.95;ctx.strokeStyle=color('--text');ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(X(a.xmin),Y(a.my+a.slope*(a.xmin-a.mx)));ctx.lineTo(X(a.xmax),Y(a.my+a.slope*(a.xmax-a.mx)));ctx.stroke();}
- ctx.restore();ctx.textBaseline='middle';ctx.textAlign='center';ctx.fillStyle='#659df0';ctx.fillText('Isosbestic UV (AU)',(left+right)/2,h-9);
- ctx.save();ctx.fillStyle='#38ad86';ctx.translate(10,(top+bottom)/2);ctx.rotate(-Math.PI/2);ctx.fillText('Fluorescence (AU)',0,0);ctx.restore();
+ ctx.restore();ctx.textBaseline='middle';ctx.textAlign='center';ctx.fillStyle='#659df0';ctx.fillText(debleached?'Debleached UV (AU)':'Isosbestic UV (AU)',(left+right)/2,h-9);
+ ctx.save();ctx.fillStyle='#38ad86';ctx.translate(10,(top+bottom)/2);ctx.rotate(-Math.PI/2);ctx.fillText(debleached?'Debleached F (AU)':'Fluorescence (AU)',0,0);ctx.restore();
 }
 function renderRaw(){
  const r=currentRec(),kind=$('event-type').value,markers=r?Object.entries(r.events).flatMap(([k,ts])=>ts.map(t=>({t,active:k===kind}))):[],view=getRawView();

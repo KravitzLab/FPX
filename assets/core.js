@@ -348,7 +348,14 @@ function traceDisplayStats(y){
  let sum=0,n=0;for(const v of values)if(v>=lo&&v<=hi){sum+=v;n++;}
  return {lo,hi,center:n?sum/n:(lo+hi)/2};
 }
-// Raw-channel Pearson correlation and OLS fit in one inclusive time window.
+// Fit both channels independently over the full recording, before reference correction.
+function debleachedPair(rec){
+ if(!rec?.t?.length||rec.t.length!==rec.y?.length||rec.t.length!==rec.x?.length)throw Error('Paired recording required');
+ const params={model:'double',mode:'subtract'},y=bleach(rec.t,rec.y,params).v,x=bleach(rec.t,rec.x,params).v;
+ if(y.some(v=>!Number.isFinite(v))||x.some(v=>!Number.isFinite(v)))throw Error('Nonfinite bleaching fit');
+ return {x,y};
+}
+// Pearson correlation and OLS fit in one inclusive time window.
 // Fit and bounds use every finite pair; only the displayed dots are thinned.
 function windowCorrelation(rec,lo,hi,maxPoints=5000){
  if(!rec?.t?.length||!rec.x||!rec.y)return null;
@@ -376,6 +383,6 @@ function niceAxis(min,max,target=4,expand=false){
  const ticks=[];for(let i=Math.ceil(lo/step-1e-9),end=Math.floor(hi/step+1e-9);i<=end&&ticks.length<50;i++)ticks.push(i*step||0);
  return {lo,hi,step,ticks};
 }
-const api={VERSION,niceAxis,windowCorrelation,traceDisplayStats,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,compatibleBleaching,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,eventStability,transientThresholds,prepareTransientMetrics,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls,wholeZ,rollingZ,iqrReference,movingAverage,availability};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
+const api={VERSION,niceAxis,windowCorrelation,debleachedPair,traceDisplayStats,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,compatibleBleaching,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,eventStability,transientThresholds,prepareTransientMetrics,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls,wholeZ,rollingZ,iqrReference,movingAverage,availability};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);
 

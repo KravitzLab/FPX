@@ -921,3 +921,5 @@ html[data-theme=light] .entry-arrow,html[data-theme=light] .guide-arrow{backgrou
   .analysis-dashboard .transient-row canvas,.analysis-dashboard .transient-row #peak-chart{height:min(var(--transient-height,232px),max(clamp(165px,19.5vh,205px),calc(40px + var(--kinetic-rows,5)*19px)))}
   .analysis-dashboard .evoked-row .chart{height:clamp(138px,16.2vh,160px)}
 }
+
+.correlation-modes{display:flex;align-items:center;gap:2px;margin:0 0 2px;align-self:flex-start;border:1px solid var(--border);border-radius:5px;padding:1px}.correlation-modes button{font-size:10px;line-height:1.15;padding:2px 7px;border:0;border-radius:3px;background:transparent;color:var(--muted)}.correlation-modes button[aria-pressed=true]{background:var(--panel2);color:var(--accent2);font-weight:600}.correlation-modes button:focus-visible{outline:1px solid var(--accent2)}
