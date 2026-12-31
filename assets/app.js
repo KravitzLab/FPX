@@ -752,19 +752,21 @@ function trialPeakSD(event){
 // A categorical summary strip sits outside the waveform's time axes.
 function outcomePadding(id,count){
  const w=Math.max(180,$(id).getBoundingClientRect().width);
- return count?Math.min(Math.max(108,34+count*17),Math.max(88,w*.40)):14;
+ return count?Math.min(Math.max(112,40+count*20),Math.max(88,w*.43)):14;
 }
-function drawOutcomeSummary({ctx,right,top,bottom,w,color},rows,title,unit){
+function drawOutcomeSummary({ctx,right,top,bottom,w,h,color},rows,title,unit){
  if(!rows.length)return;
  const sl=right+10,sr=w-31,gap=(sr-sl)/rows.length;
  if(gap<=0)return;
  let lo=0,hi=0;
  for(const {center,lower,upper} of rows)for(const v of [center,lower,upper])if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
  if(hi===lo){lo=-.5;hi=.5;}
- const range=hi-lo,low=lo-range*.055,high=hi+range*.055,a=top+5,b=bottom-5;
+ const range=hi-lo,low=lo-range*.055,high=hi+range*.055,a=top+16,b=bottom-4;
  const Y=v=>b-(v-low)/(high-low)*(b-a);
  const target=range*.43,power=10**Math.floor(Math.log10(target)),scale=([5,2,1].find(k=>k*power<=target)??1)*power;
- ctx.save();ctx.globalAlpha=1;ctx.fillStyle=color('--text');ctx.textAlign='center';ctx.textBaseline='top';ctx.font='600 10px system-ui';ctx.fillText(title,(sl+sr)/2+4,2);
+ ctx.save();ctx.globalAlpha=1;ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='10px system-ui';ctx.fillText(title,(sl+sr)/2+4,h-6);
+ ctx.strokeStyle=color('--muted');ctx.lineWidth=.8;ctx.globalAlpha=.65;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(sl,Y(0));ctx.lineTo(sr,Y(0));ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
+ ctx.font='10px system-ui';const maxWidth=Math.max(1,...rows.map(r=>ctx.measureText(r.center.toFixed(1)).width)),labelFont=Math.max(7,Math.min(10,Math.floor(10*(gap-1)/maxWidth)));
  const sx=w-13,anchor=hi>=scale?0:-scale,barBottom=Y(anchor),barTop=Y(anchor+scale);
  ctx.strokeStyle=color('--muted');ctx.lineWidth=1.1;ctx.beginPath();ctx.moveTo(sx,barTop);ctx.lineTo(sx,barBottom);ctx.moveTo(sx-2,barTop);ctx.lineTo(sx+2,barTop);ctx.moveTo(sx-2,barBottom);ctx.lineTo(sx+2,barBottom);ctx.stroke();
  ctx.fillStyle=color('--muted');ctx.font='9px system-ui';ctx.textBaseline='bottom';ctx.textAlign='right';ctx.fillText(Number(scale.toPrecision(2))+' '+unit,w-2,barTop-2);
@@ -772,6 +774,7 @@ function drawOutcomeSummary({ctx,right,top,bottom,w,color},rows,title,unit){
   const x=sl+(i+.5)*gap,y=Y(center);ctx.strokeStyle=w.color;ctx.fillStyle=w.color;ctx.lineWidth=2;ctx.lineCap='round';
   if(Number.isFinite(lower)&&Number.isFinite(upper)){ctx.globalAlpha=.8;ctx.beginPath();ctx.moveTo(x,Y(lower));ctx.lineTo(x,Y(upper));ctx.stroke();}
   ctx.globalAlpha=1;ctx.beginPath();ctx.arc(x,y,Math.min(3.5,Math.max(2,gap*.25)),0,Math.PI*2);ctx.fill();ctx.strokeStyle=color('--bg');ctx.lineWidth=.7;ctx.stroke();
+  ctx.fillStyle=w.color;ctx.font=labelFont+'px system-ui';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(center.toFixed(1),x,Y(Number.isFinite(upper)?Math.max(center,upper):center)-3);
  });ctx.restore();
 }
 function renderEvoked(list,kind){
@@ -779,7 +782,7 @@ function renderEvoked(list,kind){
  let lo=0,hi=0;
  for(const s of ev)for(const v of s.y)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
  const pad=(hi-lo||1)*.055;
- chart('event-chart',ev,{event:true,yLabel:'Fluorescence (Z)',xLabel:'Time (s)',yBounds:[lo-pad,hi+pad],expandY:false,rightPadding:outcomePadding('event-chart',rows.length),topPadding:17,empty:'No aligned events with valid baselines',inset:args=>drawOutcomeSummary(args,rows,'Mean trial peak · SD','Z')});
+ chart('event-chart',ev,{event:true,yLabel:'Fluorescence (Z)',xLabel:'Time (s)',yBounds:[lo-pad,hi+pad],expandY:false,rightPadding:outcomePadding('event-chart',rows.length),topPadding:8,zeroLine:true,empty:'No aligned events with valid baselines',inset:args=>drawOutcomeSummary(args,rows,'Evoked max','Z')});
  const post=runCfg?.post??5,pre=runCfg?.pre??3;
  $('event-chart').setAttribute('aria-label','Mean event-aligned response and mean individual post-event maximum with sample standard deviation in pre-event Z units. '+rows.map(({w,center,sd,n})=>w.name+': '+n+' trials, mean peak '+fmt(center)+' Z, SD '+fmt(sd)).join('; '));
  $('event-chart').title='Mean event-aligned Z response uses the main Y axis. Separate summary: dot = arithmetic mean of individual trial maxima from 0 to '+post+' s; vertical line = ±1 sample SD (omitted for fewer than two trials). Its own Z scale bar is at the right edge. Each trial uses its own '+pre+' s pre-event baseline.';
@@ -829,7 +832,7 @@ function renderRecordingMetrics(){
  expanded.innerHTML=makeTable(labels);
 
 }
-$('more-metrics').onclick=()=>$('metrics-dialog').showModal();
+$('more-metrics').onclick=()=>{$('settings-drawer').close();$('metrics-dialog').showModal();};
 $('metrics-close').onclick=()=>$('metrics-dialog').close();
 for(const id of ['expanded-metrics','workflow-list'])$(id).addEventListener('click',e=>{const b=e.target.closest('[data-workflow-qc]');if(b){const r=results.find(r=>r.recordId===currentRec()?.id&&r.workflowId===b.dataset.workflowQc);showQC(r?.metrics?.qc,workflowBy(r?.workflowId)?.name);}});
 let correlationCache=null,correlationJob=null;
@@ -840,7 +843,7 @@ function prepareCorrelation(rec){
  let w;
  const finish=(data)=>{if(correlationJob?.worker!==w)return;w.terminate();correlationJob=null;debleachedCache.set(rec,data);if(currentRec()===rec){correlationCache=null;renderCorrelation(rec,getProcessedView());}};
  try{
-  w=new Worker('assets/correlation-worker.js?v=0.2.14');correlationJob={rec,worker:w};
+  w=new Worker('assets/correlation-worker.js?v=0.2.15');correlationJob={rec,worker:w};
   w.onmessage=({data})=>finish(data);w.onerror=()=>finish({error:'Bleaching fit could not be calculated'});
   w.postMessage({t:rec.t,x:rec.x,y:rec.y});
  }catch(e){w?.terminate();correlationJob=null;debleachedCache.set(rec,{error:e.message});}
@@ -977,7 +980,7 @@ function renderSpontaneous(list){
  const prominence=rows.filter(({p})=>Number.isFinite(p.prom)).map(({w,p})=>({w,center:p.prom,lower:p.promQ1,upper:p.promQ3}));
  // The categorical prominence strip is outside the waveform's time axes.
  const plotSeries=series.length?series:prominence.length?[{x:[-1,2],y:[NaN,NaN],color:'transparent'}]:[];
- chart('peak-chart',plotSeries,{lo:-1,hi:2,yAxis:axis,yBounds:[axis.lo,axis.hi],event:true,yLabel:'Fluorescence (Z)',xLabel:'Time from peak (s)',xValues:[-1,0,1,2],rightPadding:outcomePadding('peak-chart',prominence.length),topPadding:17,empty:'No detected transients',overlay:({ctx,X,left,right,top,bottom,color})=>{
+ chart('peak-chart',plotSeries,{lo:-1,hi:2,yAxis:axis,yBounds:[axis.lo,axis.hi],event:true,yLabel:'Fluorescence (Z)',xLabel:'Time from peak (s)',xValues:[-1,0,1,2],rightPadding:outcomePadding('peak-chart',prominence.length),topPadding:8,zeroLine:true,empty:'No detected transients',overlay:({ctx,X,left,right,top,bottom,color})=>{
   const kinetics=rows.filter(({p})=>Number.isFinite(p.peakTime)&&(Number.isFinite(p.rise)||Number.isFinite(p.fall)));
   const mid=(top+bottom)/2,slot=Math.max(0,(bottom-mid-13)/Math.max(1,kinetics.length));
   const barHalf=Math.min(6,Math.max(1.6,slot*.42));ctx.font='10px system-ui';

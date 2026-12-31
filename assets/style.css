@@ -1133,3 +1133,14 @@ body:not(.awaiting-recording):not(.rating-recording) .workspace{margin-top:12px}
 /* Method caveats live in a tooltip outside the scrolling sidebar. */
 #workflow-method-tip{position:fixed;z-index:1000;max-width:min(360px,calc(100vw - 16px));padding:9px 11px;border-radius:7px;border:1px solid var(--border);box-shadow:0 5px 20px #0005;background:var(--panel2);color:var(--text);font-size:12px;line-height:1.5;white-space:pre-line;pointer-events:none}
 #workflow-method-tip[hidden]{display:none}
+
+/* Prioritize more vertical plotting area for the two biological outcomes. */
+.analysis-dashboard .outcome-row #peak-chart,.analysis-dashboard .outcome-row #event-chart{height:clamp(180px,29vh,288px)}
+.analysis-dashboard .processed-panel>.prominence-slider{height:min(177px,calc(100% - 40px))}
+@media(min-width:1050px) and (max-height:800px){
+ .analysis-dashboard .outcome-row #peak-chart,.analysis-dashboard .outcome-row #event-chart{height:clamp(135px,24vh,192px)}
+ .analysis-dashboard .processed-panel>.prominence-slider{height:min(142px,calc(100% - 32px))}
+}
+@media(min-width:1050px) and (max-height:600px){
+ .analysis-dashboard .outcome-row #peak-chart,.analysis-dashboard .outcome-row #event-chart{height:clamp(118px,22vh,145px)}
+}
