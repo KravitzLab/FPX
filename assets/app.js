@@ -885,8 +885,7 @@ function renderRecordingMetrics(){
 $('more-metrics').onclick=()=>{$('settings-drawer').close();$('metrics-dialog').showModal();};
 $('metrics-close').onclick=()=>$('metrics-dialog').close();
 for(const id of ['expanded-metrics','workflow-list'])$(id).addEventListener('click',e=>{const b=e.target.closest('[data-workflow-qc]');if(b){const r=results.find(r=>r.recordId===currentRec()?.id&&r.workflowId===b.dataset.workflowQc);showQC(r?.metrics?.qc,workflowBy(r?.workflowId)?.name);}});
-let correlationCache=null,correlationMode='after';
-for(const mode of ['before','after'])$('correlation-'+mode).onclick=()=>{correlationMode=mode;renderCorrelation(currentRec(),getProcessedView());};
+let correlationCache=null;
 function renderCorrelation(rec,view){
  const c=$('correlation-chart'),rect=c.getBoundingClientRect(),w=Math.max(160,rect.width),h=Math.max(112,rect.height),dpr=Math.min(devicePixelRatio||1,2);
  c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
@@ -896,22 +895,19 @@ function renderCorrelation(rec,view){
  $('correlation-method').textContent=method?.name||'Reference overlap';
  $('correlation-method').title='Selected analysis workflow. Click a workflow in the left panel to compare its reference overlap.';
  if(!correlationCache||correlationCache.series!==series||correlationCache.lo!==view.lo||correlationCache.hi!==view.hi)
-  correlationCache={series,lo:view.lo,hi:view.hi,data:C.overlapWindow(series,view.lo,view.hi,rec?.t?.at(-1)??0)};
- const data=correlationCache.data,before=$('correlation-before'),after=$('correlation-after'),badge=$('correlation-score');
- before.textContent='Before r = '+fmt(data?.before?.r,2);after.textContent='After r = '+fmt(data?.after?.r,2);
- before.disabled=!data?.before;after.disabled=!data?.after;
- if(correlationMode==='before'&&!data?.before)correlationMode='after';
- before.setAttribute('aria-pressed',String(correlationMode==='before'));after.setAttribute('aria-pressed',String(correlationMode==='after'));
- before.title=series?.hasRegression===false?'This workflow has no reference-correction step.':series?.beforeError||'Fluorescence before reference correction, with the same workflow filters, against the acquired UV reference. Both are resampled to 5 Hz and detrended using the QC method.';
- after.title='Final processed fluorescence against the acquired UV reference, using the exact 5 Hz resampling and 30-second moving-baseline subtraction used for FPViz QC.';
- badge.textContent='Slice '+(Number.isFinite(data?.points)?fmt(data.points,1)+' / 30':'— / 30');
- badge.title='Reference-overlap points in the displayed time window (30 possible). Not the full QC score.'+(view.span<179.5?' Short windows are provisional.':'')+(stale?' Previous workflow result.':'');
- const a=data?.[correlationMode],r=fmt(a?.r,2);
+  correlationCache={series,lo:view.lo,hi:view.hi,data:C.overlapWindow(series,view.lo,view.hi,rec?.t?.at(-1)??0,row?.metrics?.qc)};
+ const data=correlationCache.data,a=data?.after,r=fmt(a?.r,2),q=data?.qc,badge=$('correlation-score');
+ $('correlation-r').textContent='r = '+r;
+ $('correlation-r').title='Final processed fluorescence vs acquired UV, using FPViz QC preparation.';
+ const scoreText=fmt(q?.value,0);badge.innerHTML='<span class="slice-qc-label">Slice QC</span><span class="qc-shield'+(scoreText.length>=3?' qc-shield-wide':'')+'"><span class="qc-shield-number">'+esc(scoreText)+'</span></span>';
+ const breakdown=Number.isFinite(q?.value)?'FPViz QC for displayed slice: '+fmt(q.value,1)+' / 100. Peak quality '+fmt(q.peakPoints,1)+' / 70; reference overlap '+fmt(q.referencePoints,1)+' / 30.':q?.reason||'FPViz QC for displayed slice unavailable.';
+ badge.title=breakdown+(view.span<179.5?' Short windows are provisional.':'')+(stale?' Previous workflow result.':'');
+ badge.setAttribute('aria-label',badge.title);
  const empty=!rec?'Load a recording':row?'Reference overlap unavailable':'Waiting for selected workflow…';
- const summary=a?(method?.name||'Selected workflow')+' · '+(correlationMode==='before'?'Before reference correction (subsequent filters applied; normalization bypassed)':'After all processing')+' · Both channels use the QC 5 Hz resampling and 30-second detrending, performed over the full recording before selecting the displayed window. '+a.n.toLocaleString()+' pairs. Pearson r = '+r+'. Window overlap '+fmt(data.points,1)+' / 30 (based on after r). '+(a.points.length<a.n?'Dots thinned for display; fit and r use all pairs.':'Every pair shown.')+(stale?' Previous workflow result.':''):empty;
+ const summary=a?(method?.name||'Selected workflow')+' · After all processing. Both channels use the QC 5 Hz resampling and 30-second detrending, performed over the full recording before selecting the displayed window. '+a.n.toLocaleString()+' pairs. Pearson r = '+r+'. '+breakdown+' '+(a.points.length<a.n?'Dots thinned for display; fit and r use all pairs.':'Every pair shown.')+(stale?' Previous workflow result.':''):empty;
  c.title=summary;c.setAttribute('aria-label',summary);
  if(!a){ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.fillText(empty,w/2,Math.max(58,h/2));return;}
- const left=50,right=w-13,top=46,bottom=h-30;
+ const left=50,right=w-13,top=33,bottom=h-30;
  const pad=(lo,hi)=>Math.max((hi-lo)*.055,Math.abs(lo)*1e-9,1e-9);
  const xp=pad(a.xmin,a.xmax),yp=pad(a.ymin,a.ymax),xa=C.niceAxis(a.xmin-xp,a.xmax+xp,w<270?3:4),ya=C.niceAxis(a.ymin-yp,a.ymax+yp,Math.max(2,Math.min(6,Math.floor((bottom-top)/40))));
  const X=x=>left+(x-xa.lo)/(xa.hi-xa.lo)*(right-left),Y=y=>bottom-(y-ya.lo)/(ya.hi-ya.lo)*(bottom-top);

@@ -335,11 +335,21 @@ function score(record,out,display=false,includeReview=true,includeReferenceSerie
   const components=[{key:'peak_quality',name:'Peak quality',max:70,quality:f.peakQuality,raw:f.excess},{key:'reference_overlap',name:'Residual reference overlap',max:30,quality:100*clamp((.85-Math.abs(r))/.8),raw:r}].map(c=>({...c,points:c.max*c.quality/100}));
   let reference=null;
   if(display){const n=Math.min(160,residual.length);reference={x:[],y:[]};for(let i=0;i<n;i++){const j=Math.floor(i*(residual.length-1)/Math.max(1,n-1));reference.x.push(raw.ref[j]);reference.y.push(residual[j]);}}
-  return {...result,features:f,components,value:components.reduce((sum,c)=>sum+c.points,0),...(display?{spectrum:result.review?.spectrum??null,reference}: {}),...(includeReferenceSeries?{referenceSeries:{x:raw.ref,y:residual,rate:5}}:{})};
+  return {...result,features:f,components,value:components.reduce((sum,c)=>sum+c.points,0),...(display?{spectrum:result.review?.spectrum??null,reference}: {}),...(includeReferenceSeries?{referenceSeries:{x:raw.ref,y:residual,peakSignal:z,rate:5}}:{})};
  }catch(e){return {...result,reason:e.message};}
 }
 // Optional diagnostic only; numerical scoring above is unchanged.
 function referenceTrace(record,signal){const rate=Math.abs(record.rate-Math.round(record.rate))/record.rate<.001?Math.round(record.rate):record.rate;return detrend(TechnicalQC.resample5(signal,rate));}
-const api={PROTOCOL,REVIEW_THRESHOLDS,inspect:TechnicalQC.inspect,score,review,referenceTrace};
+// Score the visible portion of the exactly same QC-prepared full-recording
+// signal. Filtering, bleaching and regression are never refitted on the slice.
+function sliceScore(peakSignal,r){
+ if(!peakSignal||peakSignal.length<298||!Number.isFinite(r))return {value:null,reason:'At least 60 seconds of paired samples required'};
+ if(peakSignal.every(v=>v===peakSignal[0]))return {value:null,reason:'Processed slice is flat'};
+ const noise=quietNoise(peakSignal),f=peakFeatures(peakSignal,noise,false);
+ const peakPoints=70*f.peakQuality/100,referencePoints=30*clamp((.85-Math.abs(r))/.8,0,1);
+ const value=peakPoints+referencePoints;
+ return Number.isFinite(value)?{value,peakPoints,referencePoints}:{value:null,reason:'Slice QC unavailable'};
+}
+const api={PROTOCOL,REVIEW_THRESHOLDS,inspect:TechnicalQC.inspect,score,review,referenceTrace,sliceScore};
 root.FPSharedPeakQC=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);

@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.2.18';
+const VERSION='0.2.19';
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2,window:.25},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{mode:'percentile',percentile:25,window:15}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
 const presetName=name=>name==='FPViz legacy'||name==='FPViz original'?'FPViz':name;
@@ -348,32 +348,30 @@ function traceDisplayStats(y){
  let sum=0,n=0;for(const v of values)if(v>=lo&&v<=hi){sum+=v;n++;}
  return {lo,hi,center:n?sum/n:(lo+hi)/2};
 }
-// Diagnostic paired series match the whole-recording QC score exactly. For
-// the before-regression comparison, bypass correction and normalization but
-// apply the workflow's subsequent filters to the pre-regression fluorescence.
+// Diagnostic paired series are the actual whole-recording QC inputs.
 function qcCorrelationSeries(rec,out,w,series){
  if(!series)return null;
- const shared=typeof module!=='undefined'?require('./peak-qc-shared.js'):root.FPSharedPeakQC;
- const index=w.steps.findIndex(s=>s.enabled&&s.type==='regress');
- let before=null,beforeError=null;
- if(index>=0)try{
-  let signal=out.qcInput.signal;
-  for(const s of w.steps.slice(index+1))if(s.enabled&&s.type==='filter')signal=filt(signal,rec.rate,{...defaults.filter,...s.params});
-  before=shared.referenceTrace(rec,signal);
-  if(before.length!==series.x.length)throw Error('Paired diagnostic length mismatch');
- }catch(e){before=null;beforeError=e.message;}
  const t=Float64Array.from({length:series.x.length},(_,i)=>rec.t[0]+i/series.rate);
- return {...series,t,before,beforeError,hasRegression:index>=0};
+ return {...series,t};
 }
-function overlapWindow(series,lo,hi,total){
+function overlapWindow(series,lo,hi,total,wholeQC=null){
  if(!series)return null;
- // When the full recording is selected, include any final resampled point
- // whose time falls just beyond the last original sample.
- if(lo<=series.t[0]+1e-8&&hi>=total-1e-8){lo=-Infinity;hi=Infinity;}
+ const full=lo<=series.t[0]+1e-8&&hi>=total-1e-8;
+ // Include every prepared sample at full extent, even a final resampled point
+ // lying just beyond the last original sample.
+ if(full){lo=-Infinity;hi=Infinity;}
  const xs={t:series.t,x:series.x};
- const after=windowCorrelation({...xs,y:series.y},lo,hi),before=series.before?windowCorrelation({...xs,y:series.before},lo,hi):null;
+ const after=windowCorrelation({...xs,y:series.y},lo,hi);
  const r=after?.r,points=Number.isFinite(r)?30*clamp((.85-Math.abs(r))/.8,0,1):null;
- return {before,after,points};
+ let qc=null;
+ if(full&&wholeQC&&Number.isFinite(wholeQC.value)){
+  qc={value:wholeQC.value,peakPoints:wholeQC.components.find(c=>c.key==='peak_quality')?.points,referencePoints:wholeQC.components.find(c=>c.key==='reference_overlap')?.points};
+ }else if(series.peakSignal){
+  const shared=typeof module!=='undefined'?require('./peak-qc-shared.js'):root.FPSharedPeakQC;
+  const bound=(v,upper)=>{let a=0,b=series.t.length;while(a<b){const m=(a+b)>>1;if(series.t[m]<v||(upper&&series.t[m]===v))a=m+1;else b=m;}return a;};
+  qc=shared.sliceScore(series.peakSignal.subarray(bound(lo,false),bound(hi,true)),r);
+ }
+ return {after,points,qc};
 }
 // Fit both channels independently over the full recording, before reference correction.
 function debleachedPair(rec){
