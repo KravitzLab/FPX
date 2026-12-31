@@ -1129,3 +1129,7 @@ body:not(.awaiting-recording):not(.rating-recording) .workspace{margin-top:12px}
 .workspace aside .workflow-toolbar #restore-defaults{grid-row:1;grid-column:2;justify-self:end;margin:0;padding:2px 0;white-space:nowrap;text-align:right}
 .workspace aside .workflow-toolbar .actions{grid-column:1/-1;grid-row:2;flex-wrap:wrap}
 .workspace aside .workflow-list{grid-column:1/-1;grid-row:3}
+
+/* Method caveats live in a tooltip outside the scrolling sidebar. */
+#workflow-method-tip{position:fixed;z-index:1000;max-width:min(360px,calc(100vw - 16px));padding:9px 11px;border-radius:7px;border:1px solid var(--border);box-shadow:0 5px 20px #0005;background:var(--panel2);color:var(--text);font-size:12px;line-height:1.5;white-space:pre-line;pointer-events:none}
+#workflow-method-tip[hidden]{display:none}
