@@ -1213,3 +1213,14 @@ button.format-help-link.import-format{font-size:11px;font-weight:400;margin-top:
 #settings-drawer .settings-details{font-size:12px;color:var(--muted);margin-top:8px}
 #settings-drawer .settings-details summary{cursor:pointer;text-decoration:underline;text-underline-offset:2px;width:fit-content}
 #settings-drawer .settings-details[open] summary{color:var(--text)}
+
+/* Keep adaptation indicators on the same row; compact presets on larger screens. */
+.workspace aside .workflow-chip [data-edit][data-adapted="true"]::after{content:" *";color:var(--muted);font-weight:400}
+@media(min-width:721px){
+ .workspace aside .workflow-list{gap:1px}
+ .workspace aside .workflow-chip{min-height:26px;padding:1px 3px;gap:4px}
+ .workspace aside .workflow-chip .workflow-qc.qc-score{--qc-size:24px;--qc-font:11px;height:25px;flex:0 0 25px;width:28px;min-width:28px}
+ .workspace aside .workflow-chip .workflow-status{gap:0;flex-basis:40px}
+ .workspace aside .workflow-chip button.workflow-color{width:18px;height:18px;min-width:18px}
+ .workspace aside .workflow-chip .workflow-eye{width:20px;height:20px;flex-basis:20px}
+}

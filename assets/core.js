@@ -1,11 +1,11 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.2.33';
+const VERSION='0.2.34';
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2,window:.25},regress:{method:'ols',tuning:1.4,iterations:100,freqMin:10,freqMax:100},dff:{mode:'prediction'},z:{mode:'percentile',percentile:25,window:15}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
 const presetName=name=>name==='FPViz legacy'||name==='FPViz original'?'FPViz':name;
-const preset=(name)=>({name:presetName(name),steps:presetName(name)==='FPViz'?[step('bleach',{mode:'subtract'}),step('regress'),step('z'),step('filter')]:name==='Keevers 2025'?[step('filter',{cutoff:3}),step('regress',{method:'irls'}),step('dff'),step('z',{mode:'null'})]:name==='GuPPy 2021'?[step('filter',{mode:'moving',window:.25}),step('regress'),step('dff'),step('z',{mode:'whole'})]:name==='pMAT 2021'?[step('regress'),step('z',{mode:'rolling'})]:name==='PhAT 2023'?[step('bleach'),step('regress',{method:'iqr'}),step('dff')]:name==='Pyfiber 2023'?[step('regress',{method:'dual-z'})]:name==='Simpson 2024'?[step('filter',{cutoff:10,syntheticOnly:true}),step('bleach',{mode:'subtract'}),step('regress'),step('z',{mode:'whole'})]:name==='Donka 2025'?[step('regress',{method:'frequency'}),step('dff'),step('filter',{mode:'band',cutoff:.0051,high:2.286,order:3,paddingFraction:.1})]:name==='Direct IRLS'?[step('filter'),step('regress',{method:'irls'}),step('dff'),step('z')]:[step('bleach'),step('filter'),step('regress',{method:name==='Double + IRLS'?'irls':'ols'}),step('dff'),step('z')]});
+const preset=(name)=>({name:presetName(name),steps:presetName(name)==='FPViz'?[step('bleach',{mode:'subtract'}),step('regress'),step('z'),step('filter')]:name==='Keevers 2025'?[step('filter',{cutoff:3}),step('regress',{method:'irls'}),step('dff'),step('z',{mode:'null'})]:name==='GuPPy 2021'?[step('filter',{mode:'moving',window:.25}),step('regress'),step('dff'),step('z',{mode:'whole'})]:name==='pMAT 2021'?[step('regress'),step('z',{mode:'rolling'})]:name==='PhAT 2023'?[step('bleach'),step('regress',{method:'iqr'}),step('dff')]:name==='Pyfiber 2023'?[step('regress',{method:'dual-z'})]:name==='Simpson 2024'?[step('filter',{cutoff:10,nyquistFallback:true}),step('bleach',{mode:'subtract'}),step('regress'),step('z',{mode:'whole'})]:name==='Donka 2025'?[step('regress',{method:'frequency',frequencyFallback:'ols'}),step('dff'),step('filter',{mode:'band',cutoff:.0051,high:2.286,order:3,paddingFraction:.1,nyquistFallback:true})]:name==='Direct IRLS'?[step('filter'),step('regress',{method:'irls'}),step('dff'),step('z')]:[step('bleach'),step('filter'),step('regress',{method:name==='Double + IRLS'?'irls':'ols'}),step('dff'),step('z')]});
 const mean=N.mean,med=a=>N.medianInPlace(Float64Array.from(a)),sd=a=>N.sampleSD(a,mean(a));
 const range=(a,b,dt)=>Float64Array.from({length:Math.floor((b-a)/dt+1e-7)+1},(_,i)=>a+i*dt);
 const finite=a=>a.every(Number.isFinite),max=a=>a.reduce((v,x)=>Math.max(v,x),-Infinity);
@@ -201,9 +201,41 @@ function frequencyReference(x,y,rate,lo=10,hi=100){
  if(!Number.isFinite(scale))throw Error('Invalid frequency scale');
  return {estimated:x.map(v=>ym+scale*(v-xm)),scale};
 }
+// Resolve sampling-rate adaptations without mutating the saved workflow.
+function effectiveStep(rec,s){
+ if(!rec||!s.enabled)return {step:s,note:''};
+ const p={...defaults[s.type],...s.params},rate=rec.rate;
+ const adjusted=(params,note)=>({step:{...s,params:{...p,...params}},note});
+ const hz=v=>Number(v.toPrecision(5))+' Hz';
+ if(s.type==='regress'&&p.method==='frequency'&&p.frequencyFallback==='ols'){
+  if(!rec.x)return {step:s,note:'No UV: reference scaling and ΔF/F bypassed'};
+  if(rate/2<=p.freqMin*(1+1e-9))return adjusted({method:'ols'},'PASTa OLS fallback: '+hz(rate)+' sampling cannot resolve frequencies above '+hz(p.freqMin));
+ }
+ if(s.type==='filter'&&p.nyquistFallback&&p.mode!=='moving'&&rate>0){
+  const limit=rate/2*(1-1e-9),safe=.4*rate;
+  if(p.mode==='band'&&p.high>=limit){
+   const low=p.cutoff<safe?p.cutoff:safe/2;
+   return adjusted({cutoff:low,high:safe},'Band-pass adapted from '+hz(p.cutoff)+'–'+hz(p.high)+' to '+hz(low)+'–'+hz(safe)+' for '+hz(rate)+' sampling');
+  }
+  if(p.mode!=='band'&&p.cutoff>=limit)return adjusted({cutoff:safe},(p.mode==='high'?'High-pass':'Low-pass')+' adapted from '+hz(p.cutoff)+' to '+hz(safe)+' for '+hz(rate)+' sampling');
+ }
+ return {step:s,note:''};
+}
+const adaptationNotes=(rec,w)=>rec?w.steps.map(s=>effectiveStep(rec,s).note).filter(Boolean):[];
+function migrateAdaptivePreset(w){
+ // Upgrade only the known built-ins; keep user-defined workflows and edited cutoffs.
+ if(!['Simpson 2024','Donka 2025'].includes(w.name))return w;
+ return {...w,steps:w.steps.map(s=>{
+  const p=s.params||{};
+  if(w.name==='Simpson 2024'&&s.type==='filter'&&p.syntheticOnly){const {syntheticOnly,...rest}=p;return {...s,params:{...rest,nyquistFallback:true}};}
+  if(w.name==='Donka 2025'&&s.type==='regress'&&p.method==='frequency'&&p.frequencyFallback===undefined)return {...s,params:{...p,frequencyFallback:'ols'}};
+  if(w.name==='Donka 2025'&&s.type==='filter'&&p.paddingFraction===.1&&p.nyquistFallback===undefined)return {...s,params:{...p,nyquistFallback:true}};
+  return s;
+ })};
+}
 function availability(rec,w){
  const frequency=w.steps.find(s=>s.enabled&&s.type==='regress'&&s.params?.method==='frequency');
- if(frequency){const p={...defaults.regress,...frequency.params};if(!rec.x)return 'UV required for frequency scaling';if(rec.rate/2<=p.freqMin*(1+1e-9))return 'Frequency scaling needs >'+(2*p.freqMin)+' Hz sampling';}
+ if(frequency&&frequency.params?.frequencyFallback!=='ols'){const p={...defaults.regress,...frequency.params};if(!rec.x)return 'UV required for frequency scaling';if(rec.rate/2<=p.freqMin*(1+1e-9))return 'Frequency scaling needs >'+(2*p.freqMin)+' Hz sampling';}
  const special=w.steps.some(s=>s.enabled&&s.type==='filter'&&s.params?.syntheticOnly);return special&&rec.source!=='synthetic'?'Synthetic only · published 10 Hz filter requires >20 Hz':special&&rec.rate<=20?'Synthetic sampling must exceed 20 Hz for the 10 Hz filter':'';}
 function filt(v,r,p){
  if(p.mode==='moving')return movingAverage(v,r,p.window);
@@ -234,9 +266,9 @@ function irls(x,y,tuning,limit){
 function zscore(t,y,p,gain){if(t.length<12)throw Error('Recording has fewer than 12 samples');if(p.mode==='null'){const rms=Math.sqrt(mean(y.map(v=>v*v)));if(!(rms>0)||!Number.isFinite(rms))throw Error('Null-Z requires a finite nonzero RMS');scaleGain(gain,rms);return y.map(v=>v/rms);}const v=y.slice(),q=N.quantileInPlace(v,p.percentile/100),base=y.filter(x=>x<=q),avg=mean(base),s=sd(base);if(!(s>0))throw Error('Baseline SD is zero');scaleGain(gain,s);return y.map(x=>(x-avg)/s);}
 function corr(a,b){try{return N.regression(a,b).r;}catch{return NaN;}}
 function run(rec,w,onProgress){
- validateWorkflow(w);const unavailable=availability(rec,w);if(unavailable)throw Error(unavailable);const {t,rate}=rec;let y=rec.y.slice(),x=rec.x?.slice()??null,prediction=null,physical=null,units='AU',single=false,warning=[],traceStages=[],qcInput=null;const gain=new Float64Array(y.length).fill(1);
+ validateWorkflow(w);const unavailable=availability(rec,w);if(unavailable)throw Error(unavailable);const {t,rate}=rec;let y=rec.y.slice(),x=rec.x?.slice()??null,prediction=null,physical=null,units='AU',single=false,warning=adaptationNotes(rec,w),traceStages=[],qcInput=null;const gain=new Float64Array(y.length).fill(1);
  if(!x)warning.push('No UV/reference channel; reference-dependent stages bypassed');
- for(const s of w.steps){if(!s.enabled)continue;if(!x&&['regress','dff'].includes(s.type)){onProgress?.();continue;}const p={...defaults[s.type],...s.params};
+ for(const original of w.steps){const s=effectiveStep(rec,original).step;if(!s.enabled)continue;if(!x&&['regress','dff'].includes(s.type)){onProgress?.();continue;}const p={...defaults[s.type],...s.params};
   if(s.type==='bleach'){const b=bleach(t,y,p);y=b.v;if(x)x=bleach(t,x,p).v;if(p.mode==='divide')for(let i=0;i<gain.length;i++)gain[i]/=b.fitted[i];units=p.mode==='divide'?'ratio':'AU';}
   if(s.type==='filter'){y=filt(y,rate,p);if(!single&&x)x=filt(x,rate,p);if(prediction&&!physical)prediction=filt(prediction,rate,p);if(physical)physical=filt(physical,rate,p);}
   if(s.type==='regress'){qcInput={signal:y,reference:x};if(p.method==='dual-z'){const ref=wholeZ(x);y=wholeZ(y,gain).map((v,i)=>v-ref[i]);single=true;units='Z';}else{let q;if(p.method==='irls'){q=irls(x,y,p.tuning,p.iterations);if(!q.converged)warning.push('IRLS reached iteration limit ('+q.iterations+')');}else if(p.method==='lowess')q=N.lowess(x,y);else if(p.method==='iqr')q={estimated:iqrReference(x,y)};else if(p.method==='frequency'){q=frequencyReference(x,y,rate,p.freqMin,p.freqMax);if(q.scale>3)warning.push('Frequency scale '+q.scale.toFixed(2)+'×; check for overscaling');}else{const f=N.regression(x,y);q={estimated:x.map(v=>f.intercept+f.slope*v)};}prediction=q.estimated;const before=y;y=y.map((v,i)=>v-prediction[i]);if(!finite(y)||!finite(prediction))throw Error('Non-finite regression output');single=true;}}
@@ -449,7 +481,7 @@ function niceAxis(min,max,target=4,expand=false){
  const ticks=[];for(let i=Math.ceil(lo/step-1e-9),end=Math.floor(hi/step+1e-9);i<=end&&ticks.length<50;i++)ticks.push(i*step||0);
  return {lo,hi,step,ticks};
 }
-const api={VERSION,niceAxis,windowCorrelation,qcCorrelationSeries,overlapWindow,debleachedPair,traceDisplayStats,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,compatibleBleaching,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,eventStability,transientThresholds,prepareTransientMetrics,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls,wholeZ,rollingZ,iqrReference,frequencyReference,movingAverage,availability};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
+const api={VERSION,niceAxis,windowCorrelation,qcCorrelationSeries,overlapWindow,debleachedPair,traceDisplayStats,defaults,step,preset,validateWorkflow,orderError,movedSteps,allowedPositions,insertionPositions,workflowLayout,stageInsertion,filterGapInsertion,reorderedGroup,groupPositions,phaseTypes,editorSteps,compatibleBleaching,hadTimeRange,toggleStep,run,analyze,synthetic,randomSyntheticConfig,epochs,eventTrials,eventStability,transientThresholds,prepareTransientMetrics,transientMetrics,halfPeakTimes,recovery,range,med,sd,mean,filt,irls,wholeZ,rollingZ,iqrReference,frequencyReference,movingAverage,availability,effectiveStep,adaptationNotes,migrateAdaptivePreset};root.FPXCore=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);
 
 

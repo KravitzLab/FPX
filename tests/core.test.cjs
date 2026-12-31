@@ -299,8 +299,8 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
   return v-C.med(centers);
  });
  const mean=C.mean(base),scale=C.mean(base.map(v=>Math.abs(v-mean))),rolling=C.rollingZ(input,10,3);assert(rolling.every((v,i)=>Math.abs(v-base[i]/scale)<1e-12));
- assert.match(C.availability(a,C.preset('Simpson 2024')),/> 20 Hz|exceed 20 Hz/);
- assert.match(C.availability({...r,source:'file'},C.preset('Simpson 2024')),/Synthetic only/);
+ assert.equal(C.availability(a,C.preset('Simpson 2024')),'');assert(C.adaptationNotes(a,C.preset('Simpson 2024')).length);
+ assert.equal(C.availability({...r,source:'file'},C.preset('Simpson 2024')),'');
  assert.equal(C.availability(r,C.preset('Simpson 2024')),'');
  for(let i=1;i<=10;i++){
   const raw=zlib.gunzipSync(Buffer.from(fs.readFileSync(__dirname+'/../samples/mason-'+i+'.gz.b64','utf8'),'base64')).toString(),rec=I.parseCSV(raw,'Mason '+i,'s');
@@ -309,9 +309,9 @@ assert(C.niceAxis(.00091,.00108,4,true).ticks.every(Number.isFinite));
    const out=C.run(rec,C.preset(name));assert(out.y.every(Number.isFinite),name+' '+i);
    const m=C.analyze(rec,out,cfg);assert(m.event.pulse100.n>0,name+' '+i);assert(Number.isFinite(m.event.pulse100.meanAUC),name+' '+i);
   }
-  assert.match(C.availability(rec,C.preset('Simpson 2024')),/Synthetic only/);
+  assert.equal(C.availability(rec,C.preset('Simpson 2024')),'');
  }
- console.log('Seven synthetic workflows and 59 real-recording workflows passed; one PhAT fit correctly rejected an unsafe denominator, with Simpson correctly unavailable on real recordings.');
+ console.log('Seven synthetic workflows and 59 real-recording workflows passed; one PhAT fit correctly rejected an unsafe denominator, with Simpson available on real recordings.');
 }
 
 

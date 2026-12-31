@@ -21,13 +21,27 @@ for(const [lo,hi] of [[10,100],[12,28],[10,rate/2]]) {
  assert(Math.abs(C.frequencyReference(x,y,rate,lo,hi).scale-expected)<1e-12);
 }
 assert(Math.abs(C.frequencyReference(x,x.map(v=>500+2.5*(v-400)),rate).scale-2.5)<1e-12);
-for(const r of [5,10,15,20,20+1e-10])assert(C.availability({rate:r,x},preset).includes('>20'));
-assert(C.availability({rate:30,x:null},preset).includes('UV'));
+for(const r of [5,10,15,20,20+1e-10]){
+ const recording={rate:r,x};assert.equal(C.availability(recording,preset),'');assert.equal(C.effectiveStep(recording,preset.steps[0]).step.params.method,'ols');
+}
+assert.equal(C.availability({rate:30,x:null},preset),'');
+assert(C.adaptationNotes({rate:30,x:null},preset).some(n=>n.includes('No UV')));
 assert.throws(()=>C.frequencyReference(new Float64Array(n).fill(400),y,rate),/usable high-frequency power/);
 const rec=C.synthetic({duration:600,rate:30},73),out=C.run(rec,preset);
 assert.equal(C.availability(rec,preset),'');
 assert.deepEqual(out.y,C.run(rec,{...preset,steps:C.editorSteps(preset.steps)}).y);
 assert(out.y.every(Number.isFinite));assert.equal(out.units,'% ΔF/F');assert.deepEqual(out.traceStages,['regress','dff','filter']);
+for(const rate of [5,10,15,20,30]){
+ const r=C.synthetic({duration:120,rate},91);
+ for(const name of ['Simpson 2024','Donka 2025']){
+  const w=C.preset(name),out=C.run({...r,source:'file'},w),notes=C.adaptationNotes(r,w),effective={...w,steps:w.steps.map(s=>C.effectiveStep(r,s).step)};
+  assert(out.y.every(Number.isFinite),name+' at '+rate);
+  assert.deepEqual(out.y,C.run(r,effective).y);
+  assert.equal(notes.length,rate<=20?1:0);
+  assert.equal(C.availability(r,w),'');
+  assert.equal(w.steps[0].params.method,name==='Donka 2025'?'frequency':undefined);
+ }
+}
 const metrics=C.analyze(rec,out,{pre:3,post:5,prominence:2.5,exclude:5},null,true);
 assert(metrics.qc);assert(metrics.peaks);assert(metrics.event.Cue);
 console.log('Donka FFT scaling, Nyquist guards, and complete workflow passed.');
