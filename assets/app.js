@@ -899,9 +899,9 @@ function renderCorrelation(rec,view){
  const data=correlationCache.data,a=data?.after,r=fmt(a?.r,2),q=data?.qc,badge=$('correlation-score');
  $('correlation-r').textContent='r = '+r;
  $('correlation-r').title='Final processed fluorescence vs acquired UV, using FPViz QC preparation.';
- const scoreText=fmt(q?.value,0);badge.innerHTML='<span class="slice-qc-label">Slice QC</span><span class="qc-shield'+(scoreText.length>=3?' qc-shield-wide':'')+'"><span class="qc-shield-number">'+esc(scoreText)+'</span></span>';
+ const scoreText=fmt(q?.value,0),scoreLabel=q?.reason==='Slice QC requires at least 5 minutes'?'Slice QC · ≥5 min':'Slice QC';badge.innerHTML='<span class="slice-qc-label">'+esc(scoreLabel)+'</span><span class="qc-shield'+(scoreText.length>=3?' qc-shield-wide':'')+'"><span class="qc-shield-number">'+esc(scoreText)+'</span></span>';
  const breakdown=Number.isFinite(q?.value)?'FPViz QC for displayed slice: '+fmt(q.value,1)+' / 100. Peak quality '+fmt(q.peakPoints,1)+' / 70; reference overlap '+fmt(q.referencePoints,1)+' / 30.':q?.reason||'FPViz QC for displayed slice unavailable.';
- badge.title=breakdown+(view.span<179.5?' Short windows are provisional.':'')+(stale?' Previous workflow result.':'');
+ badge.title=breakdown+(stale?' Previous workflow result.':'');
  badge.setAttribute('aria-label',badge.title);
  const empty=!rec?'Load a recording':row?'Reference overlap unavailable':'Waiting for selected workflow…';
  const summary=a?(method?.name||'Selected workflow')+' · After all processing. Both channels use the QC 5 Hz resampling and 30-second detrending, performed over the full recording before selecting the displayed window. '+a.n.toLocaleString()+' pairs. Pearson r = '+r+'. '+breakdown+' '+(a.points.length<a.n?'Dots thinned for display; fit and r use all pairs.':'Every pair shown.')+(stale?' Previous workflow result.':''):empty;

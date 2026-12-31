@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
 const N=typeof module!=='undefined'?require('./numerics.js'):root.FPVizNumerics;
-const VERSION='0.2.20';
+const VERSION='0.2.21';
 const defaults={bleach:{model:'double',mode:'divide'},filter:{mode:'low',cutoff:2,high:2,order:2,window:.25},regress:{method:'ols',tuning:1.4,iterations:100},dff:{mode:'prediction'},z:{mode:'percentile',percentile:25,window:15}};
 const step=(type,p={})=>({type,enabled:true,params:{...defaults[type],...p}});
 const presetName=name=>name==='FPViz legacy'||name==='FPViz original'?'FPViz':name;
@@ -352,11 +352,12 @@ function traceDisplayStats(y){
 function qcCorrelationSeries(rec,out,w,series){
  if(!series)return null;
  const t=Float64Array.from({length:series.x.length},(_,i)=>rec.t[0]+i/series.rate);
- return {...series,t};
+ return {...series,t,recordingDuration:rec.t.at(-1)-rec.t[0]+1/rec.rate};
 }
 function overlapWindow(series,lo,hi,total,wholeQC=null){
  if(!series)return null;
  const full=lo<=series.t[0]+1e-8&&hi>=total-1e-8;
+ const span=full?(series.recordingDuration??(total-series.t[0])):hi-lo;
  // Include every prepared sample at full extent, even a final resampled point
  // lying just beyond the last original sample.
  if(full){lo=-Infinity;hi=Infinity;}
@@ -364,7 +365,9 @@ function overlapWindow(series,lo,hi,total,wholeQC=null){
  const after=windowCorrelation({...xs,y:series.y},lo,hi);
  const r=after?.r,points=Number.isFinite(r)?30*clamp((.85-Math.abs(r))/.8,0,1):null;
  let qc=null;
- if(full&&wholeQC&&Number.isFinite(wholeQC.value)){
+ if(span<300-1e-8){
+  qc={value:null,reason:"Slice QC requires at least 5 minutes"};
+ }else if(full&&wholeQC&&Number.isFinite(wholeQC.value)){
   qc={value:wholeQC.value,peakPoints:wholeQC.components.find(c=>c.key==='peak_quality')?.points,referencePoints:wholeQC.components.find(c=>c.key==='reference_overlap')?.points};
  }else if(series.peakSignal){
   const shared=typeof module!=='undefined'?require('./peak-qc-shared.js'):root.FPSharedPeakQC;
