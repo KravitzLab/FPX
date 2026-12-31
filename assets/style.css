@@ -1122,3 +1122,10 @@ body:not(.awaiting-recording):not(.rating-recording) .workspace{margin-top:12px}
 /* Give the peaks/min chart a little vertical breathing room. */
 .analysis-dashboard .threshold-panel #threshold-chart{margin-block:19px}
 @media(max-height:670px){.analysis-dashboard .threshold-panel #threshold-chart{margin-block:12px}}
+
+/* Place the reset action on the workflow heading row. */
+.workspace aside .workflow-toolbar{grid-template-columns:minmax(0,1fr) auto;column-gap:6px}
+.workspace aside .workflow-toolbar h2{grid-row:1;grid-column:1}
+.workspace aside .workflow-toolbar #restore-defaults{grid-row:1;grid-column:2;justify-self:end;margin:0;padding:2px 0;white-space:nowrap;text-align:right}
+.workspace aside .workflow-toolbar .actions{grid-column:1/-1;grid-row:2;flex-wrap:wrap}
+.workspace aside .workflow-list{grid-column:1/-1;grid-row:3}
