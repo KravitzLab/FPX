@@ -722,18 +722,32 @@ function renderTraces(skipRaw=false){
  if(!skipRaw)renderCorrelation(r,v);
  $('trace-chart').title='Drag a box to zoom in time. Swipe or scroll to pan. Double-click to show the full recording. Colored ticks above the signal mark detected spontaneous transients, one row per visible method in legend order. Overlapping ticks may merge at overview zoom. Y axis auto-scales to all visible traces when zoomed or panned. Full recording uses the 0.1st–99.9th percentiles with padding; extreme values may be clipped visually only.'+(mixed?' Mixed workflow units are standardized for display only.':'')+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
 }
-// Signed area across the selected event's entire post-event window.
-// Each jittered dot is one valid trial; the horizontal bar is the arithmetic mean.
-function renderEventAUC(list,kind){
- const rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).map(({w,run})=>({w,units:'Z',trials:(run?.metrics.event[kind]?.trials??[]).filter(t=>Number.isFinite(t.auc))})).filter(r=>r.trials.length);
- const units=new Set(rows.map(r=>r.units)),mixed=units.size>1,post=runCfg?.post??5;
- const series=rows.map(({w,trials},i)=>{
-  const points=trials.map((t,j)=>({x:i+((j*.61803398875)%1-.5)*.30,y:t.auc})).sort((a,b)=>a.x-b.x);
-  return {name:w.name,x:points.map(p=>p.x),y:points.map(p=>p.y),color:w.color,scatterOnly:true,points:true,pointAlpha:.66,meanMarker:{x:i,y:C.mean(trials.map(t=>t.auc))}};
- });
- chart('evoked-auc-chart',mixed?[]:series,{lo:-.5,hi:Math.max(.5,rows.length-.5),categories:rows.map((_,i)=>({x:i,label:''})),leftPadding:36,rightPadding:9,topPadding:22,zeroLine:true,yLabel:'Z·s',inset:({ctx,left,right,color})=>{ctx.fillStyle=color('--text');ctx.font='600 10px system-ui';ctx.textAlign='center';ctx.textBaseline='top';ctx.fillText('AUC · trial mean',(left+right)/2,3);},empty:mixed?'Use workflows with the same output units':'No complete events'});
- $('evoked-auc-note').textContent='';
- $('evoked-auc-chart').setAttribute('aria-label',mixed?'Mixed units cannot be compared directly.':rows.length?'Signed area under pre-event Z-scored response, 0 to '+post+' seconds. '+rows.map(({w,trials,units:u})=>w.name+': '+trials.length+' trials, mean '+C.mean(trials.map(t=>t.auc)).toPrecision(3)+' '+u+' seconds').join('; '):'No complete events for signed response area.');
+// Post-event max on each trial, in the very same pre-event Z units
+// as the mean waveform. Swarm X positions are categorical, not event latencies.
+function trialMeanPeak(event){
+ const peaks=(event?.trials??[]).map(t=>t.peak).filter(Number.isFinite);
+ return peaks.length?C.mean(peaks):null;
+}
+function renderEvoked(list,kind){
+ const ev=curves(list,'event',kind),rows=runWorkflows.map(w=>({w,run:list.find(a=>a.workflowId===w.id)})).map(({w,run})=>({w,peaks:(run?.metrics.event[kind]?.trials??[]).map(t=>t.peak).filter(Number.isFinite)})).filter(r=>r.peaks.length);
+ let lo=0,hi=0;
+ for(const s of ev)for(const v of s.y)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
+ for(const {peaks} of rows)for(const v of peaks){lo=Math.min(lo,v);hi=Math.max(hi,v);}
+ const pad=(hi-lo||1)*.085;
+ chart('event-chart',ev,{event:true,yLabel:'Z',xLabel:'Time (s)',yBounds:[lo-pad,hi+pad],rightPadding:14,topPadding:17,empty:'No aligned events with valid baselines',inset:({ctx,Y,left,right,top,bottom,color})=>{
+  if(!rows.length)return;
+  const span=right-left,band=Math.min(Math.max(84,20+rows.length*17),span*.46),l=right-band,r=right-3,gap=(r-l)/rows.length;
+  ctx.save();ctx.fillStyle=color('--text');ctx.textAlign='center';ctx.textBaseline='top';ctx.font='600 10px system-ui';ctx.fillText('Trial peaks · mean',(l+r)/2,2);
+  ctx.beginPath();ctx.rect(left,top,span,bottom-top);ctx.clip();
+  rows.forEach(({w,peaks},i)=>{
+   const x=l+(i+.5)*gap,half=Math.min(7,gap*.35);ctx.fillStyle=w.color;ctx.globalAlpha=.55;
+   ctx.beginPath();peaks.forEach((v,j)=>{const xx=x+((j*.61803398875)%1-.5)*gap*.55,yy=Y(v),radius=Math.min(2.4,gap*.14);ctx.moveTo(xx+radius,yy);ctx.arc(xx,yy,radius,0,Math.PI*2);});ctx.fill();
+   const yy=Y(C.mean(peaks));ctx.globalAlpha=1;ctx.lineCap='round';ctx.strokeStyle=color('--bg');ctx.lineWidth=4.5;ctx.beginPath();ctx.moveTo(x-half,yy);ctx.lineTo(x+half,yy);ctx.stroke();ctx.strokeStyle=w.color;ctx.lineWidth=2.5;ctx.stroke();ctx.lineCap='butt';
+  });ctx.restore();
+ }});
+ const post=runCfg?.post??5,pre=runCfg?.pre??3;
+ $('event-chart').setAttribute('aria-label','Mean event-aligned response and individual post-event maxima in pre-event Z units. '+rows.map(({w,peaks})=>w.name+': '+peaks.length+' trials, mean peak '+C.mean(peaks).toPrecision(3)+' Z').join('; '));
+ $('event-chart').title='Mean event-aligned Z response. Colored dots: individual trial maxima from 0 to '+post+' s; horizontal bars: arithmetic means. Swarm horizontal positions are categorical, not peak latencies. Each trial uses its own '+pre+' s pre-event baseline.';
 }
 function renderRecordingMetrics(){
  syncWorkflowQC();
@@ -755,6 +769,7 @@ function renderRecordingMetrics(){
  else{
   const stability=m=>m?.event[kind]?.stability;
   labels.splice(7,0,
+   ['Mean trial peak (Z)','Arithmetic mean of individual post-event maximum amplitudes (the overlaid trial-peak bars).',m=>fmt(trialMeanPeak(m?.event[kind]))],
    ['First 5 mean trial peak (Z)','Mean peak of the first five valid events. Requires at least ten valid events.',m=>fmt(stability(m)?.first)],
    ['Last 5 mean trial peak (Z)','Mean peak of the last five valid events. Requires at least ten valid events.',m=>fmt(stability(m)?.last)],
    ['Last − first mean peak (Z)','Last five minus first five mean trial peak.',m=>fmt(stability(m)?.delta)],
@@ -961,11 +976,11 @@ prominenceSlider.max=String(C.transientThresholds.length-1);
 prominenceSlider.value=String(C.transientThresholds.indexOf(peakThreshold));
 prominenceSlider.oninput=()=>choosePeakThreshold(C.transientThresholds[Number(prominenceSlider.value)]);
 function renderPlots(){if(entryMode==='rate'){renderRate();return;}renderTraces();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
- const list=visibleRuns(valid),kind=$('event-type').value,ev=curves(list,'event',kind);chart('event-chart',ev,{event:true,yLabel:'Mean (Z)',xLabel:'Time (s)',empty:'No aligned events with valid baselines'});renderRecordingMetrics();renderSpontaneous(list);renderEventAUC(list,kind);
- const pre=runCfg?.pre??3,post=runCfg?.post??5,skipped=list.reduce((n,r)=>n+(r.metrics.event[kind]?.excludedBaseline??0),0);$('event-note').textContent=skipped?skipped+' trial'+(skipped===1?'':'s')+' excluded across visible workflows (invalid pre-event SD).':'';const norm=' Each trial is Z-scored using its own '+pre+' s pre-event baseline.';$('event-chart').title='Mean event-aligned response.'+norm;$('evoked-auc-chart').title='Signed area from event onset to '+post+' s. Dots: individual trials; horizontal bar: mean.'+norm;
+ const list=visibleRuns(valid),kind=$('event-type').value;renderRecordingMetrics();renderSpontaneous(list);renderEvoked(list,kind);
+ const pre=runCfg?.pre??3,post=runCfg?.post??5,skipped=list.reduce((n,r)=>n+(r.metrics.event[kind]?.excludedBaseline??0),0);$('event-note').textContent=skipped?skipped+' trial'+(skipped===1?'':'s')+' excluded across visible workflows (invalid pre-event SD).':'';
 }
-function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.peaks.rise,m?.peaks.fall,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late,m?.peaks.count,v?.stability?.first,v?.stability?.last,v?.stability?.delta,v?.stability?.percent,v?.meanAUC];}
-const columns=['Events','Evoked peak (Z)','Evoked effect','Early response (Z)','Late response (Z)','Peaks/min','Prom. SD','Rise (s)','Fall (s)','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained','Spontaneous peaks','First 5 mean trial peak (Z)','Last 5 mean trial peak (Z)','Last − first mean trial peak (Z)','Evoked peak change (%)','Mean signed evoked AUC (Z·s)'];
+function metrics(row,kind){const m=row.metrics,v=m?.event[kind],rec=m?.recovery;return [v?.n,v?.peak,v?.effect,v?.early,v?.late,m?.peaks.rate,m?.peaks.prom,m?.peaks.rise,m?.peaks.fall,m?.referenceR,rec?.traceNRMSE,rec?.evoked?.error,rec?.spontaneous?.error,rec?.evoked?.early,rec?.evoked?.late,m?.peaks.count,v?.stability?.first,v?.stability?.last,v?.stability?.delta,v?.stability?.percent,v?.meanAUC,trialMeanPeak(v)];}
+const columns=['Events','Evoked peak (Z)','Evoked effect','Early response (Z)','Late response (Z)','Peaks/min','Prom. SD','Rise (s)','Fall (s)','Ref r','GT trace error','GT evoked error','GT spont. error','GT early retained','GT late retained','Spontaneous peaks','First 5 mean trial peak (Z)','Last 5 mean trial peak (Z)','Last − first mean trial peak (Z)','Evoked peak change (%)','Mean signed evoked AUC (Z·s)','Mean trial peak (Z)'];
 function syncMetricExports(){['export-metrics','export-session'].forEach(id=>$(id).disabled=stale||!results.length);}
 const csvVal=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
 function metricsCSV(){const kind=$('event-type').value;return [['Recording','Workflow','Units','Event type','Evoked normalization','Evoked baseline (s)','Evoked excluded baseline trials','Prominence threshold (SD)',...columns,'FPViz QC','Review flags','Status'],...results.map(r=>[recordBy(r.recordId)?.name,workflowBy(r.workflowId)?.name,r.metrics?.units,kind,r.metrics?.event[kind]?.normalization,r.metrics?.event[kind]?.baselineSeconds,r.metrics?.event[kind]?.excludedBaseline,runCfg?.prominence,...metrics(r,kind),r.metrics?.qc?.value,r.metrics?.qc?.review?.flags?.map(f=>f.label+' — '+f.detail).join('; '),r.error||r.metrics?.warning.join('; ')||'OK'])].map(r=>r.map(csvVal).join(',')).join('\n');}
