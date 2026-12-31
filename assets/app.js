@@ -578,7 +578,7 @@ const traceRightPadding=()=>parseFloat(getComputedStyle(document.documentElement
 // One thin row per visible workflow, above (not over) the signal.
 const peakRasterHeight=n=>n?6*n+7:0;
 function chart(id,series,opt={}){
- const c=$(id),rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(id==='evoked-auc-chart'?145:180,rect.width),h=Math.max(90,rect.height);
+ const c=$(id),rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(id==='threshold-chart'?110:id==='evoked-auc-chart'?145:180,rect.width),h=Math.max(90,rect.height);
  c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
  const css=getComputedStyle(document.documentElement),color=k=>css.getPropertyValue(k).trim();
  ctx.fillStyle=color('--bg');ctx.fillRect(0,0,w,h);ctx.font='10px system-ui';ctx.fillStyle=color('--muted');
@@ -880,11 +880,10 @@ function plotKey(e,mode){
  e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?v.total-v.span:v.lo+(e.key==='ArrowLeft'?-1:1)*v.span*(e.shiftKey?1:.1);panView(mode,next);
 }
 rawCanvas.onkeydown=e=>plotKey(e,'raw');processedCanvas.onkeydown=e=>plotKey(e,'processed');
-// Shifted logarithmic coordinate preserves 0 while expanding sub-1 SD.
-const thresholdX=t=>Math.log1p(t/.1),thresholdFromX=x=>.1*Math.expm1(x);
+// The range traverses the existing threshold grid (finer steps below 1 SD).
 function setPeakThreshold(value){
  if(!Number.isFinite(value))return;
- peakThreshold=C.transientThresholds.reduce((best,t)=>Math.abs(t-value)<Math.abs(best-value)?t:best,0);$('threshold-selection').textContent=peakThreshold+' SD';$('threshold-chart').setAttribute('aria-valuenow',String(peakThreshold));
+ peakThreshold=C.transientThresholds.reduce((best,t)=>Math.abs(t-value)<Math.abs(best-value)?t:best,0);$('threshold-selection').textContent=peakThreshold+' SD';$('prominence-slider').value=String(C.transientThresholds.indexOf(peakThreshold));$('prominence-slider').setAttribute('aria-valuetext',peakThreshold+' SD');
 }
 function refreshTransientResults(){
  if(!runCfg)return;
@@ -911,17 +910,20 @@ const briefName=w=>w.name.replace(/\s+\d{4}$/,'');
 function renderSpontaneous(list){
  const allRuns=ok().filter(a=>a.recordId===currentRec()?.id),series=curves(list,'peak'),all=curves(allRuns,'peak');
  const rows=runWorkflows.flatMap(w=>list.filter(r=>r.workflowId===w.id).map(r=>({w,p:r.metrics.peaks})));
- const valid=rows.filter(r=>r.p.sweep?.some(v=>Number.isFinite(v.rate)));
- $('threshold-chart').setAttribute('aria-disabled',String(!valid.length));$('threshold-chart').tabIndex=valid.length?0:-1;
+ const valid=rows.filter(r=>Number.isFinite(r.p.rate));
+ $('prominence-slider').disabled=!valid.length;
  const rowHeight=Math.max(220,130+rows.length*14);const transientRow=document.querySelector('.transient-row');transientRow.style.setProperty('--transient-height',rowHeight+'px');transientRow.style.setProperty('--kinetic-rows',String(rows.length));
- const lo=0,hi=thresholdX(10),thresholdWidth=$('threshold-chart').getBoundingClientRect().width,thresholdTicks=thresholdWidth<280?[0,.25,1,2,5,10]:[0,.1,.25,.5,1,2,5,10];
- const thresholdSeries=valid.map(({w,p})=>({x:p.sweep.map(v=>thresholdX(v.threshold)),y:p.sweep.map(v=>v.rate??NaN),color:w.color,width:1.6,alpha:.85}));
- const rateMax=Math.max(1,...valid.flatMap(({p})=>p.sweep.filter(v=>Number.isFinite(v.rate)).map(v=>v.rate)));
- chart('threshold-chart',thresholdSeries,{lo,hi,yBounds:[0,rateMax*1.08],leftPadding:45,yLabel:'Peaks/min',xLabel:'Prominence (SD)',categories:thresholdTicks.map(t=>({x:thresholdX(t),label:String(t)})),empty:'No valid peak rates',overlay:({ctx,X,Y,top,bottom,color})=>{
-  const x=X(thresholdX(peakThreshold));ctx.strokeStyle=color('--accent2');ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
-  ctx.fillStyle=color('--accent2');ctx.beginPath();ctx.moveTo(x-6,top);ctx.lineTo(x+6,top);ctx.lineTo(x,top+9);ctx.closePath();ctx.fill();
-  for(const {w,p} of valid){if(!Number.isFinite(p.rate))continue;ctx.fillStyle=w.color;ctx.strokeStyle=color('--bg');ctx.lineWidth=1;ctx.beginPath();ctx.arc(x,Y(p.rate),3.5,0,Math.PI*2);ctx.fill();ctx.stroke();}
+ const rateSeries=valid.map(({w,p},i)=>({x:[i],y:[p.rate],color:w.color,scatterOnly:true}));
+ const rateMax=Math.max(1,...valid.map(({p})=>p.rate));
+ chart('threshold-chart',rateSeries,{lo:-.5,hi:Math.max(.5,valid.length-.5),yBounds:[0,rateMax*1.15],leftPadding:42,rightPadding:7,topPadding:13,yLabel:'Peaks/min',categories:[],empty:'No peak rates',overlay:({ctx,X,Y,left,right,top,color})=>{
+  const gap=(right-left)/Math.max(1,valid.length),barWidth=Math.min(28,gap*.7);
+  valid.forEach(({w,p},i)=>{const x=X(i),y=Y(p.rate),bottom=Y(0);
+   ctx.fillStyle=w.color;ctx.globalAlpha=.85;ctx.fillRect(x-barWidth/2,y,barWidth,Math.max(0,bottom-y));
+   if(gap>=23){const label=fmt(p.rate,p.rate>=10?0:1);ctx.globalAlpha=1;ctx.font='9px system-ui';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillStyle=w.color;ctx.fillText(label,x,Math.max(top+9,y-2));}
+  });ctx.globalAlpha=1;
  }});
+ $('threshold-chart').setAttribute('aria-label','Spontaneous peaks per minute at '+peakThreshold+' SD. '+valid.map(({w,p})=>w.name+': '+fmt(p.rate)+' peaks/min').join('; '));
+ $('threshold-chart').title=valid.length?'Peak rate at '+peakThreshold+' SD. '+valid.map(({w,p})=>w.name+': '+fmt(p.rate)+' peaks/min').join(' · '):'No valid peak rates';
  const axis=spontaneousAxis(currentRec()?.id,all,allRuns);
  const prominence=rows.filter(({p})=>Number.isFinite(p.prom));
  // Reserve a narrow right-hand strip for categorical prominence, rather than
@@ -949,34 +951,17 @@ function renderSpontaneous(list){
  }});
  $('peak-chart').setAttribute('aria-label','Mean transient and median prominence (SD). '+rows.map(({w,p})=>w.name+': rise '+fmt(p.rise)+' s, fall '+fmt(p.fall)+' s; median prominence '+fmt(p.prom)+' (IQR '+fmt(p.promQ1)+'–'+fmt(p.promQ3)+')').join('; '));
  $('peak-chart').title='Bars align to the peak of each mean transient: darker = half-height rise, lighter = peak to half-height fall. Right inset: median and interquartile range of individual peak prominences on the same SD scale, not the absolute mean waveform amplitude. Colors match the processed trace legend.';
- $('threshold-chart').setAttribute('aria-valuetext',peakThreshold+' SD. '+valid.map(({w,p})=>w.name+': '+fmt(p.rate)+' peaks/min').join('; '));
+ $('prominence-slider').setAttribute('aria-valuetext',peakThreshold+' SD');
 }
 function updatePeakThreshold(){
  peakThresholdFrame=0;if(!runCfg||runCfg.prominence===peakThreshold)return;
  refreshTransientResults();renderTraces(true);renderRecordingMetrics();renderSpontaneous(visibleRuns(ok().filter(a=>a.recordId===currentRec()?.id)));
 }
 function choosePeakThreshold(value){setPeakThreshold(value);if(runCfg?.prominence!==peakThreshold&&!peakThresholdFrame)peakThresholdFrame=requestAnimationFrame(updatePeakThreshold);}
-const thresholdCanvas=$('threshold-chart');let thresholdPointer=null;
-function thresholdAtPointer(e,clamp=false){
- const p=thresholdCanvas._plot;if(!p||thresholdCanvas.getAttribute('aria-disabled')==='true')return null;
- const x=e.clientX-thresholdCanvas.getBoundingClientRect().left;
- if(!clamp&&(x<p.left||x>p.right))return null;
- return thresholdFromX(p.lo+Math.max(0,Math.min(1,(x-p.left)/(p.right-p.left)))*(p.hi-p.lo));
-}
-thresholdCanvas.onpointerdown=e=>{
- if(!e.isPrimary||e.button!==0)return;
- const v=thresholdAtPointer(e);if(v===null)return;
- e.preventDefault();thresholdPointer=e.pointerId;thresholdCanvas.setPointerCapture(e.pointerId);thresholdCanvas.focus({preventScroll:true});thresholdCanvas.classList.add('dragging');choosePeakThreshold(v);
-};
-thresholdCanvas.onpointermove=e=>{if(thresholdPointer!==e.pointerId)return;const v=thresholdAtPointer(e,true);if(v!==null)choosePeakThreshold(v);};
-function endThresholdDrag(e,commit){if(thresholdPointer!==e.pointerId)return;
- if(commit){const v=thresholdAtPointer(e,true);if(v!==null)choosePeakThreshold(v);}
- thresholdPointer=null;thresholdCanvas.classList.remove('dragging');if(thresholdCanvas.hasPointerCapture(e.pointerId))thresholdCanvas.releasePointerCapture(e.pointerId);
-}
-thresholdCanvas.onpointerup=e=>endThresholdDrag(e,true);
-thresholdCanvas.onpointercancel=e=>endThresholdDrag(e,false);
-thresholdCanvas.onlostpointercapture=e=>endThresholdDrag(e,false);
-thresholdCanvas.onkeydown=e=>{if(thresholdCanvas.getAttribute('aria-disabled')==='true'||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return;e.preventDefault();const grid=C.transientThresholds,i=grid.indexOf(peakThreshold),next=e.key==='Home'?0:e.key==='End'?grid.length-1:i+(['ArrowLeft','ArrowDown'].includes(e.key)?-1:1);choosePeakThreshold(grid[Math.max(0,Math.min(grid.length-1,next))]);};
+const prominenceSlider=$('prominence-slider');
+prominenceSlider.max=String(C.transientThresholds.length-1);
+prominenceSlider.value=String(C.transientThresholds.indexOf(peakThreshold));
+prominenceSlider.oninput=()=>choosePeakThreshold(C.transientThresholds[Number(prominenceSlider.value)]);
 function renderPlots(){if(entryMode==='rate'){renderRate();return;}renderTraces();const r=currentRec(),valid=ok().filter(a=>a.recordId===r?.id);
  const list=visibleRuns(valid),kind=$('event-type').value,ev=curves(list,'event',kind);chart('event-chart',ev,{event:true,yLabel:'Mean (Z)',xLabel:'Time (s)',empty:'No aligned events with valid baselines'});renderRecordingMetrics();renderSpontaneous(list);renderEventAUC(list,kind);
  const pre=runCfg?.pre??3,post=runCfg?.post??5,skipped=list.reduce((n,r)=>n+(r.metrics.event[kind]?.excludedBaseline??0),0);$('event-note').textContent=skipped?skipped+' trial'+(skipped===1?'':'s')+' excluded across visible workflows (invalid pre-event SD).':'';const norm=' Each trial is Z-scored using its own '+pre+' s pre-event baseline.';$('event-chart').title='Mean event-aligned response.'+norm;$('evoked-auc-chart').title='Signed area from event onset to '+post+' s. Dots: individual trials; horizontal bar: mean.'+norm;
