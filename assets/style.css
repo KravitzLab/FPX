@@ -1103,7 +1103,7 @@ body:not(.awaiting-recording):not(.rating-recording) .workspace{margin-top:12px}
  .analysis-dashboard .transient-row canvas,.analysis-dashboard .transient-row #peak-chart{height:clamp(112px,17vh,150px)}
  .analysis-dashboard .transient-row.outcome-row>.card{padding:5px 7px 4px}
  .analysis-dashboard .correlation-view{min-height:96px}
- .analysis-dashboard .trace-pair>.threshold-panel{min-height:110px}
+ .analysis-dashboard .trace-pair>.threshold-panel{min-height:149px}
  .analysis-dashboard .processed-panel>.prominence-slider{height:min(180px,calc(100% - 32px))}
 }
 
@@ -1123,6 +1123,9 @@ body:not(.awaiting-recording):not(.rating-recording) .workspace{margin-top:12px}
    Spare vertical space stays below the chart, rather than stretching the bars. */
 .analysis-dashboard .threshold-panel .analysis-section-heading{flex:none;margin:0 0 3px}
 .analysis-dashboard .threshold-panel #threshold-chart{flex:0 1 auto;height:max(90px,calc(100% - 62px));min-height:90px;margin:0}
+/* Use the reserved space below the peak-rate chart to move its title and
+   canvas down by 1 cm without changing the canvas dimensions. */
+.analysis-dashboard .threshold-panel .analysis-section-heading,.analysis-dashboard .threshold-panel #threshold-chart{position:relative;top:1cm}
 
 /* Place the reset action on the workflow heading row. */
 .workspace aside .workflow-toolbar{grid-template-columns:minmax(0,1fr) auto;column-gap:6px}
