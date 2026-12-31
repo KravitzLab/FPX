@@ -972,3 +972,29 @@ html[data-theme=light] .entry-arrow,html[data-theme=light] .guide-arrow{backgrou
 @container(max-width:480px){
  .analysis-dashboard .outcome-row .evoked-composite{grid-template-columns:minmax(0,1fr)}
 }
+
+/* More breathing room and a full-width shared navigation row between traces. */
+body:not(.awaiting-recording):not(.rating-recording) .app-header{padding-bottom:16px}
+.analysis-dashboard .trace-pair>.raw-panel{display:flex;flex-direction:column;align-items:stretch;gap:0}
+.analysis-dashboard .raw-panel .analysis-plot-heading{margin-bottom:3px}
+.analysis-dashboard .raw-panel .timeline{margin:5px 0 3px;gap:7px;min-height:24px}
+.analysis-dashboard .timeline #window{width:auto;min-width:60px;font-size:11px;padding:1px 3px;flex:none}
+.analysis-dashboard .timeline #play-speed{width:54px;font-size:11px}
+.analysis-dashboard .timeline #time-label{font-size:10px}
+.analysis-dashboard .timeline #time-slider{flex:1;min-width:28px}
+.analysis-dashboard .trace-pair{row-gap:12px}
+.analysis-dashboard{row-gap:14px}
+.correlation-view{height:clamp(140px,20vh,190px);position:relative}
+.correlation-view .correlation-r{position:absolute;right:13px;top:1px;font-size:12px;line-height:1.2;pointer-events:none}
+@media(min-width:1050px) and (max-height:850px){
+ .correlation-view{height:clamp(112px,18vh,150px)}
+ .analysis-dashboard .trace-pair{row-gap:8px}
+ .analysis-dashboard{row-gap:10px}
+ body:not(.awaiting-recording):not(.rating-recording) .app-header{padding-bottom:12px}
+}
+@media(max-width:720px){
+ body:not(.awaiting-recording):not(.rating-recording) .app-header{padding-bottom:10px}
+ .analysis-dashboard .raw-panel .timeline{gap:3px}
+ .analysis-dashboard .timeline #window{min-width:50px;font-size:10px}
+ .analysis-dashboard .timeline #play-speed{width:48px}
+}
