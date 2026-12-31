@@ -1270,6 +1270,8 @@ button.format-help-link.import-format{font-size:11px;font-weight:400;margin-top:
 .analysis-dashboard .reference-fit-help{font:inherit;color:inherit;border:0;background:none;padding:0;line-height:inherit;cursor:help;text-align:left}
 .analysis-dashboard .reference-fit-help:hover,.analysis-dashboard .reference-fit-help:focus-visible{background:none;text-decoration:underline dotted;text-underline-offset:3px}
 
-/* Inline zoom guidance stays in the raw heading row rather than taking chart space. */
-.analysis-dashboard .raw-panel .trace-zoom-hint{font-size:11px;line-height:1.2;font-weight:400;color:var(--muted);text-align:right;min-width:0}
-@container(max-width:480px){.analysis-dashboard .raw-panel .trace-zoom-hint{font-size:10px}}
+/* End the guidance at the plot's right edge, not at the far end of its axis/legend gutter. */
+.analysis-dashboard .raw-panel .analysis-plot-heading{padding-right:var(--trace-right-gutter)}
+.analysis-dashboard .raw-panel .analysis-plot-heading>.analysis-section-heading{flex:none}
+.analysis-dashboard .raw-panel .trace-zoom-hint{font-size:9px;line-height:1.1;font-weight:400;color:color-mix(in srgb,var(--muted) 65%,var(--bg));text-align:right;min-width:0;overflow-wrap:anywhere}
+@container(max-width:480px){.analysis-dashboard .raw-panel .trace-zoom-hint{font-size:8px}}
