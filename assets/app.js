@@ -247,7 +247,7 @@ function setRecording(r,mode='explore',keepBatch=false){
  if(!keepBatch){rateCards.clear();$('rate-results').replaceChildren();batchRecords=r?[{...r,id:uid(),selected:true}]:[];batchIndex=0;batchRates=new Map();batchErrors=[];ratingIndex=-1;}
  entryMode=r?mode:'explore';rateStageFraction=0;
  if(r){r=batchRecords[batchIndex]||{...r,id:uid(),selected:true};records=[r]}else records=[];
- pausePlayback();spontaneousScale=null;if($('window').selectedOptions[0]?.dataset.custom)setWindowValue($('window'),60);$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
+ pausePlayback();if($('window').selectedOptions[0]?.dataset.custom)setWindowValue($('window'),60);$('time-slider').value=0;stopPending();committedKey=null;results=[];baseResults=[];runRecords=[];runWorkflows=[];runCfg=null;cache.clear();markStale(false);
  renderRecords();syncWorkflowVisibility();renderPlots();syncMetricExports();validate();
  if(r&&entryMode==='rate'){$('rate-result-heading').focus({preventScroll:true});rateNext();}else queueComparison();
 }
@@ -610,8 +610,8 @@ function chart(id,series,opt={}){
  if(dual){ctx.textAlign='left';ctx.globalAlpha=split?1:.72;ctx.fillStyle=split?aux[0].color:color('--muted');for(const a of rawAxis.ticks){const b=Y(a,rawLim);if(split){ctx.beginPath();ctx.moveTo(left,b);ctx.lineTo(right,b);ctx.stroke();}ctx.fillText(numLabel(a,rawAxis.step),right+4,b);}ctx.globalAlpha=1;}
  ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='top';for(const a of opt.categories??opt.xValues??xAxis.ticks){const b=X(opt.categories?a.x:a*xUnit);ctx.beginPath();ctx.moveTo(b,top);ctx.lineTo(b,bottom);ctx.stroke();let label=opt.categories?a.label:numLabel(a,xAxis.step);if(opt.fitCategoryLabels&&opt.categories){const maxWidth=(right-left)/Math.max(1,opt.categories.length)-7;while(label.length>2&&ctx.measureText(label).width>maxWidth)label=label.endsWith('…')?label.slice(0,-2)+'…':label.slice(0,-1)+'…';ctx.fillStyle=a.color||color('--muted');}ctx.fillText(label,b,bottom+4);}
  ctx.fillStyle=color('--muted');ctx.textAlign='center';ctx.textBaseline='middle';
- if(opt.yLabel){ctx.save();ctx.fillStyle=split?primary[0].color:color('--muted');ctx.translate(9,(top+bottom)/2);ctx.rotate(-Math.PI/2);ctx.fillText(opt.yLabel,0,0);ctx.restore();}
- if(split&&opt.rightYLabel){ctx.save();ctx.fillStyle=aux[0].color;ctx.translate(Math.min(w-9,right+69),(top+bottom)/2);ctx.rotate(Math.PI/2);ctx.fillText(opt.rightYLabel,0,0);ctx.restore();}
+ if(opt.yLabel){ctx.save();ctx.fillStyle=split?primary[0].color:color('--muted');const labelX=split?Math.max(9,left-15-Math.max(0,...yAxis.ticks.map(v=>ctx.measureText(numLabel(v,yAxis.step)).width))):9;ctx.translate(labelX,(top+bottom)/2);ctx.rotate(-Math.PI/2);ctx.fillText(opt.yLabel,0,0);ctx.restore();}
+ if(split&&opt.rightYLabel){ctx.save();ctx.fillStyle=aux[0].color;const labelX=Math.min(w-9,right+12+Math.max(0,...rawAxis.ticks.map(v=>ctx.measureText(numLabel(v,rawAxis.step)).width)));ctx.translate(labelX,(top+bottom)/2);ctx.rotate(Math.PI/2);ctx.fillText(opt.rightYLabel,0,0);ctx.restore();}
  if(opt.xLabel)ctx.fillText(opt.xLabel,(left+right)/2,h-6);
  if(opt.event&&lo<=0&&hi>=0){ctx.strokeStyle=color('--muted');ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(X(0),top);ctx.lineTo(X(0),bottom);ctx.stroke();ctx.setLineDash([]);}
  ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
@@ -718,7 +718,8 @@ function renderTraces(skipRaw=false){
  $('trace-chart').parentElement.style.setProperty('--peak-raster-height',peakRasterHeight(visible.length)+'px');
  const units=new Set(visible.map(a=>a.out.units));const mixed=units.size>1;const normalized=out=>{if(!normalizedCache.has(out)){const m=C.mean(out.y),s=C.sd(out.y);normalizedCache.set(out,out.y.map(v=>(v-m)/Math.max(s,1e-15)));}return normalizedCache.get(out);};
  const processed=visible.map(a=>({x:r.t,y:mixed?normalized(a.out):a.out.y,color:workflowBy(a.workflowId).color,alpha:workflowTraceAlpha,peaks:a.metrics.peaks.indices}));
- chart('trace-chart',processed,{lo,hi,...(win<maxT?{expandY:false}:fixedTraceScale(processed)),markers,showPeaks:true,rightPadding:traceRightPadding(),yLabel:visible.length?(mixed?'Display SD':[...units][0]):'Processed',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
+ chart('trace-chart',processed,{lo,hi,...(win<maxT?{expandY:false}:fixedTraceScale(processed)),markers,showPeaks:true,rightPadding:traceRightPadding(),yLabel:visible.length?(mixed||units.has('Z')?'Fluorescence (z)':'Fluorescence ('+[...units][0]+')'):'Fluorescence (z)',xLabel:'Time (min)',xUnit:60,xTicks:4,empty:valid.length?'All traces hidden':r?'Results update automatically':'Load a recording'});
+ const traceCanvas=$('trace-chart'),plot=traceCanvas._plot;traceCanvas.parentElement.style.setProperty('--trace-legend-center',plot?(plot.top+plot.bottom)/2+'px':'50%');traceCanvas.parentElement.style.setProperty('--trace-legend-height',plot?Math.max(24,plot.bottom-plot.top)+'px':'100%');
  if(!skipRaw)renderCorrelation(r,v);
  $('trace-chart').title='Drag a box to zoom in time. Swipe or scroll to pan. Double-click to show the full recording. Colored ticks above the signal mark detected spontaneous transients, one row per visible method in legend order. Overlapping ticks may merge at overview zoom. Y axis auto-scales to all visible traces when zoomed or panned. Full recording uses the 0.1st–99.9th percentiles with padding; extreme values may be clipped visually only.'+(mixed?' Mixed workflow units are standardized for display only.':'')+(differentZScales(visible)?' Z scales differ: baseline Z vs zero-relative RMS (Null-Z).':'');
 }
@@ -733,20 +734,19 @@ function renderEvoked(list,kind){
  let lo=0,hi=0,trialLo=0,trialHi=0;
  for(const s of ev)for(const v of s.y)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
  for(const {peaks} of rows)for(const v of peaks){trialLo=Math.min(trialLo,v);trialHi=Math.max(trialHi,v);}
- const pad=(hi-lo||1)*.085;
- chart('event-chart',ev,{event:true,yLabel:'Z',xLabel:'Time (s)',yBounds:[lo-pad,hi+pad],rightPadding:14,topPadding:17,empty:'No aligned events with valid baselines',inset:({ctx,left,right,top,bottom,color})=>{
+ const pad=(hi-lo||1)*.055;
+ chart('event-chart',ev,{event:true,yLabel:'Z',xLabel:'Time (s)',yBounds:[lo-pad,hi+pad],expandY:false,rightPadding:30,topPadding:17,empty:'No aligned events with valid baselines',inset:({ctx,left,right,top,bottom,color})=>{
   if(!rows.length)return;
-  const span=right-left,band=Math.min(Math.max(110,34+rows.length*17),span*.48),l=right-band,r=right-3,sl=l+28,gap=(r-sl)/rows.length;
+  const span=right-left,band=Math.min(Math.max(110,34+rows.length*17),span*.48),l=right-band,r=right-3,sl=l+4,gap=(r-sl)/rows.length;
   const a=top+5,b=Math.min(bottom-8,top+Math.max(48,(bottom-top)*.56)),range=trialHi-trialLo||1,low=trialHi===trialLo?-.5:trialLo-range*.07,high=trialHi===trialLo?.5:trialHi+range*.07;
   const Y=v=>b-(v-low)/Math.max(high-low,1e-9)*(b-a);
   const stepTarget=range*.48,pow=10**Math.floor(Math.log10(stepTarget)),scale=([5,2,1].find(k=>k*pow<=stepTarget)??1)*pow;
   ctx.save();ctx.fillStyle=color('--text');ctx.textAlign='center';ctx.textBaseline='top';ctx.font='600 10px system-ui';ctx.fillText('Trial peaks · mean',(l+r)/2,2);
-  ctx.beginPath();ctx.rect(left,top,span,bottom-top);ctx.clip();
-  // An independent inset scale avoids compressing the waveform; zero and a labeled unit bar identify it.
-  const sy=Y(0),barBottom=b-2,barTop=barBottom-(Y(0)-Y(scale)),sx=l+9;
-  ctx.strokeStyle=color('--muted');ctx.globalAlpha=.7;ctx.lineWidth=.8;ctx.setLineDash([2,3]);ctx.beginPath();ctx.moveTo(sl,sy);ctx.lineTo(r,sy);ctx.stroke();ctx.setLineDash([]);
+  // Independent amplitude scale is placed beyond the waveform axes, never on the lines.
+  const barBottom=trialHi>=scale?Y(0):b-2,barTop=barBottom-(Y(0)-Y(scale)),sx=right+14;
   ctx.globalAlpha=1;ctx.strokeStyle=color('--muted');ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(sx,barTop);ctx.lineTo(sx,barBottom);ctx.moveTo(sx-2,barTop);ctx.lineTo(sx+2,barTop);ctx.moveTo(sx-2,barBottom);ctx.lineTo(sx+2,barBottom);ctx.stroke();
-  ctx.fillStyle=color('--muted');ctx.font='9px system-ui';ctx.textBaseline='bottom';ctx.fillText(Number(scale.toPrecision(2))+' Z',sx,barTop-2);ctx.textAlign='right';ctx.textBaseline='middle';ctx.fillText('0',sl-3,sy);
+  ctx.fillStyle=color('--muted');ctx.font='9px system-ui';ctx.textBaseline='bottom';ctx.fillText(Number(scale.toPrecision(2))+' Z',sx,barTop-2);
+  ctx.beginPath();ctx.rect(left,top,span,bottom-top);ctx.clip();
   rows.forEach(({w,peaks},i)=>{
    const x=sl+(i+.5)*gap,half=Math.min(7,gap*.35);ctx.fillStyle=w.color;ctx.globalAlpha=.55;
    ctx.beginPath();peaks.forEach((v,j)=>{const xx=x+((j*.61803398875)%1-.5)*gap*.55,yy=Y(v),radius=Math.min(2.4,gap*.14);ctx.moveTo(xx+radius,yy);ctx.arc(xx,yy,radius,0,Math.PI*2);});ctx.fill();
@@ -755,7 +755,7 @@ function renderEvoked(list,kind){
  }});
  const post=runCfg?.post??5,pre=runCfg?.pre??3;
  $('event-chart').setAttribute('aria-label','Mean event-aligned response and independently scaled individual post-event maxima in pre-event Z units. '+rows.map(({w,peaks})=>w.name+': '+peaks.length+' trials, mean peak '+C.mean(peaks).toPrecision(3)+' Z').join('; '));
- $('event-chart').title='Mean event-aligned Z response uses the main Y axis. Inset: colored dots are individual trial maxima from 0 to '+post+' s; horizontal bars are arithmetic means. The inset has its own Z scale bar and dashed zero baseline. Swarm horizontal positions are categorical, not peak latencies. Each trial uses its own '+pre+' s pre-event baseline.';
+ $('event-chart').title='Mean event-aligned Z response uses the main Y axis. Inset: colored dots are individual trial maxima from 0 to '+post+' s; horizontal bars are arithmetic means. The inset has its own Z scale bar at the right edge. Swarm horizontal positions are categorical, not peak latencies. Each trial uses its own '+pre+' s pre-event baseline.';
 }
 function renderRecordingMetrics(){
  syncWorkflowQC();
@@ -812,7 +812,7 @@ function prepareCorrelation(rec){
  let w;
  const finish=(data)=>{if(correlationJob?.worker!==w)return;w.terminate();correlationJob=null;debleachedCache.set(rec,data);if(currentRec()===rec){correlationCache=null;renderCorrelation(rec,getProcessedView());}};
  try{
-  w=new Worker('assets/correlation-worker.js?v=0.2.8');correlationJob={rec,worker:w};
+  w=new Worker('assets/correlation-worker.js?v=0.2.9');correlationJob={rec,worker:w};
   w.onmessage=({data})=>finish(data);w.onerror=()=>finish({error:'Bleaching fit could not be calculated'});
   w.postMessage({t:rec.t,x:rec.x,y:rec.y});
  }catch(e){w?.terminate();correlationJob=null;debleachedCache.set(rec,{error:e.message});}
@@ -920,16 +920,13 @@ function refreshTransientResults(){
  });
  runCfg={...runCfg,prominence:peakThreshold};
 }
-let spontaneousScale=null;
 function spontaneousAxis(recordId,all,rows){
- let lo=-1,hi=3,waveHi=0;
- for(const a of all)for(let i=0;i<a.x.length;i++)if(a.x[i]>=-1&&a.x[i]<=2&&Number.isFinite(a.y[i])){lo=Math.min(lo,a.y[i]-.25);waveHi=Math.max(waveHi,a.y[i]+.15);}
- for(const r of rows){const p=r.metrics.peaks;if(Number.isFinite(p.promQ3))hi=Math.max(hi,p.promQ3+.25);}
- // Reserve room above the mean waveform for one kinetics bar per workflow.
- hi=Math.max(hi,lo+(waveHi-lo)/.58);
- if(spontaneousScale?.recordId===recordId){lo=Math.min(lo,spontaneousScale.lo);hi=Math.max(hi,spontaneousScale.hi);}
- spontaneousScale={recordId,lo,hi};
- return C.niceAxis(lo,hi,5,true);
+ let lo=0,hi=0,seen=false;
+ for(const s of all)for(let i=0;i<s.x.length;i++)if(s.x[i]>=-1&&s.x[i]<=2&&Number.isFinite(s.y[i])){lo=Math.min(lo,s.y[i]);hi=Math.max(hi,s.y[i]);seen=true;}
+ for(const r of rows){const p=r.metrics.peaks;for(const v of [p.promQ1,p.prom,p.promQ3])if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);seen=true;}}
+ if(!seen)return C.niceAxis(-1,3,4);
+ const pad=Math.max(.08,(hi-lo)*.055);
+ return C.niceAxis(lo-pad,hi+pad,5,false);
 }
 const briefName=w=>w.name.replace(/\s+\d{4}$/,'');
 function renderSpontaneous(list){
@@ -956,10 +953,10 @@ function renderSpontaneous(list){
  const plotSeries=series.length?series:prominence.length?[{x:[-1,2],y:[NaN,NaN],color:'transparent'}]:[];
  chart('peak-chart',plotSeries,{lo:-1,hi:2,yAxis:axis,yBounds:[axis.lo,axis.hi],event:true,yLabel:'SD',xLabel:'Time from peak (s)',xValues:[-1,0,1,2],rightPadding:14,topPadding:17,empty:'No detected transients',overlay:({ctx,X,left,right,top,bottom,color})=>{
   const kinetics=rows.filter(({p})=>Number.isFinite(p.peakTime)&&(Number.isFinite(p.rise)||Number.isFinite(p.fall)));
-  const slot=Math.min(14,(bottom-top)*.39/Math.max(1,kinetics.length));
-  const barHalf=Math.min(4,Math.max(1.5,slot*.36));ctx.font='10px system-ui';ctx.textBaseline='middle';ctx.fillStyle=color('--muted');ctx.textAlign='left';if(kinetics.length)ctx.fillText('Rise / fall',left+3,top+6);
+  const slot=Math.min(6,(bottom-top)*.19/Math.max(1,kinetics.length));
+  const barHalf=Math.min(3.5,Math.max(1.5,slot*.67));ctx.font='10px system-ui';ctx.textBaseline='middle';ctx.fillStyle=color('--muted');ctx.textAlign='left';if(kinetics.length)ctx.fillText('Rise / fall',left+3,top+6);
   kinetics.forEach(({w,p},i)=>{
-   const y=top+slot*(i+.5),x=X(p.peakTime),a=Number.isFinite(p.rise)?X(p.peakTime-p.rise):x,b=Number.isFinite(p.fall)?X(p.peakTime+p.fall):x;
+   const y=top+3+slot*(i+.5),x=X(p.peakTime),a=Number.isFinite(p.rise)?X(p.peakTime-p.rise):x,b=Number.isFinite(p.fall)?X(p.peakTime+p.fall):x;
    ctx.fillStyle=w.color;ctx.globalAlpha=.55;ctx.fillRect(Math.min(a,x),y-barHalf,Math.max(0,x-a),barHalf*2);ctx.globalAlpha=.27;ctx.fillRect(x,y-barHalf,Math.max(0,b-x),barHalf*2);ctx.globalAlpha=.92;ctx.fillRect(x-.65,y-barHalf,1.3,barHalf*2);
   });
  },inset:({ctx,Y,left,right,top,bottom,color})=>{
