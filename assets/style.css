@@ -251,8 +251,8 @@ html[data-theme=light]{--bleach:#dce1c9;--filter:#c8dcd3;--regress:#e5d5b5;--dff
 /* Match the FPViz header hierarchy; settings stays reachable before loading. */
 .app-header .header-right{display:flex;flex-direction:column;align-items:flex-end;gap:0;text-align:right;line-height:1.35;font-size:11px;color:var(--muted)}
 .source-meta{display:flex;justify-content:flex-end;align-items:center;gap:7px}
-.source-meta .source-link{display:inline-flex;align-items:center;gap:4px;color:var(--text);text-decoration:underline}
-.source-meta .source-link:hover{color:var(--accent2)}
+.source-meta .source-link{display:inline-flex;align-items:center;gap:4px;color:var(--muted);text-decoration:underline}
+.source-meta .source-link:hover,.source-meta .source-link:focus-visible{color:var(--text)}
 #settings-drawer{inset:0 auto 0 0;border-left:0;border-right:1px solid var(--border)}
 @media(max-width:720px){.privacy-statement{max-width:235px;font-size:9px}.app-header .header-right{font-size:10px}.source-meta .source-link,.source-meta .version{font-size:10px}.brand{align-self:center}}
 
@@ -1201,7 +1201,7 @@ button.format-help-link.import-format{font-size:11px;font-weight:400;margin-top:
 /* Consistent header links: keep version with the source link and icon. */
 .source-meta #kl-feedback-open,.source-meta .source-link-label{font:inherit;font-weight:400;text-decoration:underline;text-underline-offset:2px}
 .source-meta #kl-feedback-open{background:transparent;border:0;padding:0;color:var(--muted);cursor:pointer}
-.source-meta #kl-feedback-open:hover:hover{color:var(--text)}
+.source-meta #kl-feedback-open:hover,.source-meta #kl-feedback-open:focus-visible{color:var(--text)}
 .source-meta .source-link{white-space:nowrap}
 .source-meta .source-link-label .version{color:inherit;font-size:inherit}
 
