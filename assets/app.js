@@ -1044,7 +1044,7 @@ function renderSpontaneous(list,zeroFraction=.2){
  const rowHeight=Math.max(220,130+rows.length*14);const transientRow=document.querySelector('.transient-row');transientRow.style.setProperty('--transient-height',rowHeight+'px');transientRow.style.setProperty('--kinetic-rows',String(rows.length));
  const rateSeries=valid.map(({w,p},i)=>({x:[i],y:[p.rate],color:w.color,scatterOnly:true}));
  const rateMax=Math.max(1,...valid.map(({p})=>p.rate));
- chart('threshold-chart',rateSeries,{lo:-.5,hi:Math.max(.5,valid.length-.5),yBounds:[0,rateMax*1.15],leftPadding:42,rightPadding:7,topPadding:13,yLabel:'Peaks/min',categories:[],empty:'No peak rates',overlay:({ctx,X,Y,left,right,top,color})=>{
+ chart('threshold-chart',rateSeries,{lo:-.5,hi:Math.max(.5,valid.length-.5),yBounds:[0,rateMax*1.15],leftPadding:30,rightPadding:7,topPadding:13,categories:[],empty:'No peak rates',overlay:({ctx,X,Y,left,right,top,color})=>{
   const gap=(right-left)/Math.max(1,valid.length),barWidth=Math.min(28,gap*.7);
   valid.forEach(({w,p},i)=>{const x=X(i),y=Y(p.rate),bottom=Y(0);
    ctx.fillStyle=w.color;ctx.globalAlpha=.85;ctx.fillRect(x-barWidth/2,y,barWidth,Math.max(0,bottom-y));
@@ -1096,7 +1096,7 @@ $('settings-close').onclick=()=>$('settings-drawer').close();
 $('settings-drawer').onclick=e=>{if(e.target===$('settings-drawer')&&(e.clientX>$('settings-drawer').getBoundingClientRect().right))$('settings-drawer').close()};
 $('theme-light-switch').onchange=e=>{const mode=e.target.checked?'light':'dark';document.documentElement.dataset.theme=mode;try{localStorage.setItem('fpx-theme',mode)}catch{}themeUI();renderPlots()};
 const appHeader=document.querySelector('.app-header');const sizeHeader=()=>document.documentElement.style.setProperty('--header-height',appHeader.getBoundingClientRect().height+'px');sizeHeader();new ResizeObserver(sizeHeader).observe(appHeader);
-let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview,.processed-panel .chart-container.large,.rate-panel,.correlation-view,.transient-row'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
+let timer;const plotResize=new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(renderPlots,80)});for(const el of document.querySelectorAll('.results,.raw-overview,.processed-panel .chart-container.large,.rate-panel,.correlation-view,.transient-row,#threshold-chart'))plotResize.observe(el);renderWorkflows();renderRecords();renderPlots();syncMetricExports();
 
 
 

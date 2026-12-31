@@ -1119,9 +1119,10 @@ body:not(.awaiting-recording):not(.rating-recording) .workspace{margin-top:12px}
 #prominence-slider::-moz-range-progress{background:transparent}
 #prominence-slider::-moz-range-thumb{box-sizing:border-box;width:12px;height:12px;border:1px solid var(--slider-outline);border-radius:50%;background:var(--slider-thumb)}
 
-/* Give the peaks/min chart a little vertical breathing room. */
-.analysis-dashboard .threshold-panel #threshold-chart{margin-block:19px}
-@media(max-height:670px){.analysis-dashboard .threshold-panel #threshold-chart{margin-block:12px}}
+/* A compact peak-rate chart with the same heading as the neighboring plots.
+   Spare vertical space stays below the chart, rather than stretching the bars. */
+.analysis-dashboard .threshold-panel .analysis-section-heading{flex:none;margin:0 0 3px}
+.analysis-dashboard .threshold-panel #threshold-chart{flex:0 1 auto;height:max(90px,calc(100% - 62px));min-height:90px;margin:0}
 
 /* Place the reset action on the workflow heading row. */
 .workspace aside .workflow-toolbar{grid-template-columns:minmax(0,1fr) auto;column-gap:6px}
