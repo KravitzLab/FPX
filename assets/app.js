@@ -473,7 +473,7 @@ const returnToStart=()=>{++loadEpoch;loadStatus();setRecording(null)};
 $('clear-recordings').onclick=returnToStart;$('home-brand').onclick=()=>{if(currentRec())returnToStart();};
 function bindDrop(id,mode){
  const uploadZone=$(id),browse=kind=>{fileMode=mode;$(kind==='folder'?'folders':'files').click();};
- uploadZone.onclick=e=>{const button=e.target.closest('[data-browse]');browse(button?.dataset.browse||'files');};
+ uploadZone.onclick=e=>{if(e.target.closest('[data-format-help]'))return;const button=e.target.closest('[data-browse]');browse(button?.dataset.browse||'files');};
  // Match FPViz's drop event and directory traversal; only the final import differs.
  uploadZone.ondragover=event=>{
   event.preventDefault();

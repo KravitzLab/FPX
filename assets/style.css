@@ -1173,7 +1173,7 @@ body:not(.awaiting-recording):not(.rating-recording) .workspace{margin-top:12px}
 /* Import help and missing-reference state. Keep links lightweight. */
 button.format-help-link{background:none;border:0;padding:0;color:var(--muted);font-size:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer;white-space:nowrap}
 button.format-help-link:hover,button.format-help-link:focus-visible{color:var(--text)}
-.landing-format{display:block;margin:10px auto 0;font-size:12px!important}
+button.format-help-link.import-format{font-size:11px;font-weight:400;margin-top:4px;line-height:1.4}
 #format-dialog{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 32px);overflow:auto}
 #format-dialog p,#format-dialog li{line-height:1.5}
 #format-dialog ul{padding-left:20px}
@@ -1199,8 +1199,8 @@ button.format-help-link:hover,button.format-help-link:focus-visible{color:var(--
 @media(max-width:430px){.format-columns{grid-template-columns:1fr;gap:3px}.format-columns dd{margin-bottom:5px}}
 
 /* Consistent header links: keep version with the source link and icon. */
-.source-meta button.format-help-link,.source-meta #kl-feedback-open,.source-meta .source-link-label{font:inherit;font-weight:400;text-decoration:underline;text-underline-offset:2px}
-.source-meta #kl-feedback-open,.source-meta button.format-help-link{background:transparent;border:0;padding:0;color:var(--muted);cursor:pointer}
-.source-meta #kl-feedback-open:hover,.source-meta button.format-help-link:hover{color:var(--text)}
+.source-meta #kl-feedback-open,.source-meta .source-link-label{font:inherit;font-weight:400;text-decoration:underline;text-underline-offset:2px}
+.source-meta #kl-feedback-open{background:transparent;border:0;padding:0;color:var(--muted);cursor:pointer}
+.source-meta #kl-feedback-open:hover:hover{color:var(--text)}
 .source-meta .source-link{white-space:nowrap}
 .source-meta .source-link-label .version{color:inherit;font-size:inherit}
