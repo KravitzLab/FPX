@@ -341,22 +341,6 @@ require('./zoom.test.cjs');
  console.log('Fixed mean spontaneous transient Y-axis across workflow and threshold changes passed.');
 }
 
-// Batch rating progress includes the current worker's real processing stages.
-{
- const vm=require('node:vm'),source=fs.readFileSync(__dirname+'/../assets/app.js','utf8'),nodes=new Map(),workers=[];
- const $=id=>{if(!nodes.has(id))nodes.set(id,{hidden:false,setAttribute(){}});return nodes.get(id)};
- const ctx={batchRecords:[{id:'a'},{id:'b'},{id:'c'}],batchRates:new Map(),entryMode:'rate',ratingIndex:-1,rateStageFraction:0,$,performance:{now:()=>0},worker:null,busy:false,FPXAnalytics:{analyzed(){}},C:{VERSION:'test'},status(){},renderRate(){ctx.updateRateProgress()},stopPending(){ctx.worker=null},setProcessingProgress(){},Worker:class{constructor(){workers.push(this)}postMessage(){}}};
- vm.runInNewContext(source.slice(source.indexOf('function updateRateProgress('),source.indexOf('function qcRawSpectrum(')),ctx);
- ctx.rateNext();assert.equal($('rate-progress-wrap').hidden,false);assert.equal($('rate-batch-progress').max,3);assert.equal($('rate-batch-progress').value,0);
- workers[0].onmessage({data:{type:'progress',doneUnits:2,totalUnits:4}});assert.equal($('rate-batch-progress').value,.5);
- workers[0].onmessage({data:{type:'rated',qc:{value:90}}});assert.equal($('rate-batch-progress').value,1);assert.equal($('rate-progress-count').textContent,'Rating 2 of 3…');
- workers[1].onmessage({data:{type:'rating-error',error:'test'}});assert.equal($('rate-batch-progress').value,2);
- workers[2].onmessage({data:{type:'progress',doneUnits:3,totalUnits:4}});assert.equal($('rate-batch-progress').value,2.75);
- workers[2].onmessage({data:{type:'rated',qc:{value:80}}});assert.equal($('rate-batch-progress').value,3);assert.equal($('rate-progress-count').textContent,'All 3 recordings rated');assert.equal($('rate-progress-wrap').hidden,true);
- ctx.batchRecords=[{id:'a'}];ctx.updateRateProgress();assert.equal($('rate-progress-wrap').hidden,true);
- console.log('Batch rating progress, stage updates, errors and single-recording visibility passed.');
-}
-
 // The FPX rating report uses the exact FPViz renderer with a data adapter.
 (async()=>{
  const vm=require('node:vm'),adapter=require('../assets/rate-report.js');
